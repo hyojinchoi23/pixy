@@ -306,3 +306,35 @@ fn is_local_path_classifies_sources() {
     assert!(!is_local_path("git://repo"));
     assert!(!is_local_path("https://example.com"));
 }
+
+#[test]
+fn strip_verbatim_prefix_converts_extended_length_paths() {
+    use pixy_core::utils::paths::strip_verbatim_prefix;
+    assert_eq!(
+        strip_verbatim_prefix(Path::new(r"\\?\C:\Users\dev\project")),
+        Path::new(r"C:\Users\dev\project")
+    );
+    assert_eq!(
+        strip_verbatim_prefix(Path::new(r"\\?\UNC\host\share\dir")),
+        Path::new(r"\\host\share\dir")
+    );
+    assert_eq!(
+        strip_verbatim_prefix(Path::new(r"\\?\Volume{1234}\dir")),
+        Path::new(r"\\?\Volume{1234}\dir")
+    );
+    assert_eq!(
+        strip_verbatim_prefix(Path::new(r"C:\plain")),
+        Path::new(r"C:\plain")
+    );
+}
+
+#[test]
+fn plugin_path_text_accepts_forward_slashes_on_windows_only() {
+    use pixy_core::utils::paths::plugin_path_text;
+    assert_eq!(
+        plugin_path_text(r"\\?\C:\work/src/index.ts", true),
+        r"C:\work\src\index.ts"
+    );
+    assert_eq!(plugin_path_text("src/index.ts", true), r"src\index.ts");
+    assert_eq!(plugin_path_text("src/index.ts", false), "src/index.ts");
+}

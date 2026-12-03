@@ -1,17 +1,43 @@
-use crate::types::{Content, InputContent, SystemMessage};
+use crate::types::{AssistantContent, Content, InputContent, SystemMessage};
 
-pub(crate) fn content_text(content: &Content) -> String {
+pub fn content_text(content: &Content) -> String {
+    content_text_with_separator(content, "\n")
+}
+
+pub fn content_text_with_separator(content: &Content, separator: &str) -> String {
     match content {
         Content::Text(text) => text.clone(),
-        Content::Blocks(blocks) => blocks
-            .iter()
-            .filter_map(|block| match block {
-                InputContent::Text(block) => Some(block.text.as_str()),
-                InputContent::Image(_) => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
+        Content::Blocks(blocks) => input_content_text(blocks, separator),
     }
+}
+
+pub fn input_content_text(blocks: &[InputContent], separator: &str) -> String {
+    blocks
+        .iter()
+        .filter_map(|block| match block {
+            InputContent::Text(block) => Some(block.text.as_str()),
+            InputContent::Image(_) => None,
+        })
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+pub fn assistant_content_text(blocks: &[AssistantContent], separator: &str) -> String {
+    blocks
+        .iter()
+        .filter_map(|block| match block {
+            AssistantContent::Text(block) => Some(block.text.as_str()),
+            AssistantContent::Thinking(_) | AssistantContent::ToolCall(_) => None,
+        })
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+pub fn owned_slice(text: &str, start: usize, end: Option<usize>) -> String {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let end = end.unwrap_or(units.len()).min(units.len());
+    let start = start.min(end);
+    String::from_utf16_lossy(&units[start..end])
 }
 
 pub fn get_system_message_text(message: &SystemMessage) -> String {

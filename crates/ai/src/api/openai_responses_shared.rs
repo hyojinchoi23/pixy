@@ -18,7 +18,7 @@ use crate::{
     utils::{
         hash::short_hash,
         text::{get_system_message_text, render_system_message_update},
-        transcript::resolve_transcript_tools,
+        transcript::{TranscriptToolSupport, resolve_transcript_tools},
     },
 };
 
@@ -86,20 +86,19 @@ pub(super) fn prepare_responses_prompt(
         .flags
         .and_then(|c| c.supports_tool_search)
         .unwrap_or(false);
-    let (tools, folded_system_messages) = if changes {
-        (Vec::new(), 0)
+    let support = if changes {
+        TranscriptToolSupport::Changes
     } else {
-        let transcript = resolve_transcript_tools(&context.messages, search);
-        (
-            convert_tools(
-                transcript.request_tools.iter().map(AsRef::as_ref),
-                compat,
-                codex,
-                false,
-            )?,
-            transcript.folded_system_messages,
-        )
+        search.into()
     };
+    let transcript = resolve_transcript_tools(&context.messages, support);
+    let tools = convert_tools(
+        transcript.request_tools.iter().map(AsRef::as_ref),
+        compat,
+        codex,
+        false,
+    )?;
+    let folded_system_messages = transcript.folded_system_messages;
     let instruction_role =
         if model.reasoning && compat.flags.and_then(|c| c.supports_developer_role) != Some(false) {
             "developer"

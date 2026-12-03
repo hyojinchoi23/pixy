@@ -14,6 +14,7 @@ mod provider_retry;
 mod session_limits;
 mod sse_decoder;
 mod streaming_json;
+mod streaming_json_changes;
 mod system_message_replay;
 mod text;
 mod transcript_tool_boundary;

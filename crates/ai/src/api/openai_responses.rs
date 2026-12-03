@@ -104,6 +104,7 @@ pub fn stream(
                 fetch,
                 &request,
                 RetryOptions {
+                    no_retry_statuses: &[],
                     max_retries: base.max_retries,
                     max_retry_delay_ms: base.max_retry_delay_ms,
                     timeout_ms: base.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS),

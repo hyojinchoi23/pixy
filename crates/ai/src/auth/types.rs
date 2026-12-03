@@ -301,9 +301,11 @@ impl AuthError {
         message: impl Into<String>,
         cause: impl Error + Send + Sync + 'static,
     ) -> Self {
+        let message =
+            crate::utils::models_error::with_cause_detail(message.into(), Some(&cause.to_string()));
         Self {
             kind,
-            message: message.into(),
+            message,
             cause: Some(Arc::new(cause)),
         }
     }

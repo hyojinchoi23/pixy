@@ -77,6 +77,7 @@ fn options(
     signal: Option<&CancellationToken>,
 ) -> RetryOptions<'_> {
     RetryOptions {
+        no_retry_statuses: &[],
         max_retries,
         max_retry_delay_ms: max_delay,
         timeout_ms: 600_000,
@@ -121,6 +122,15 @@ async fn retries_retryable_provider_errors() {
 async fn does_not_retry_errors_the_provider_marks_as_non_retryable() {
     let fetch = Sequence::new(vec![(429, vec![("x-should-retry", "false")])]);
     assert!(run(&fetch, options(2, None, None), None).await.is_err());
+    assert_eq!(fetch.calls(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn does_not_retry_statuses_listed_in_no_retry_statuses() {
+    let fetch = Sequence::new(vec![(504, vec![("retry-after-ms", "0")])]);
+    let mut listed = options(2, None, None);
+    listed.no_retry_statuses = &[504];
+    assert!(run(&fetch, listed, None).await.is_err());
     assert_eq!(fetch.calls(), 1);
 }
 

@@ -180,7 +180,35 @@ struct Frame {
     slot: Option<Slot>,
     phase: Phase,
     key: Option<String>,
+    path: Option<Vec<PathSegment>>,
+    reports_inside: bool,
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PathSegment {
+    Key(String),
+    Index(usize),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum JsonChange {
+    Set {
+        path: Vec<PathSegment>,
+        value: Value,
+    },
+    Append {
+        path: Vec<PathSegment>,
+        text: String,
+    },
+}
+
+enum OpenChange {
+    Set(Vec<PathSegment>, Value),
+    SetText(Vec<PathSegment>, Vec<u16>),
+    Append(Vec<PathSegment>, Vec<u16>),
+}
+
+const MAX_REPORTED_DEPTH: usize = 32;
 
 #[derive(Default)]
 struct OpenString {
@@ -188,10 +216,14 @@ struct OpenString {
     escape: String,
     key: bool,
     slot: Option<Slot>,
+    path: Option<Vec<PathSegment>>,
+    change: Option<usize>,
+    delta: Vec<u16>,
+    held_high: Option<u16>,
 }
 
 #[derive(Default)]
-pub(crate) struct StreamingJsonParser {
+pub struct StreamingJsonParser {
     frames: Vec<Frame>,
     root: Option<Arc<Node>>,
     string: Option<OpenString>,
@@ -202,6 +234,7 @@ pub(crate) struct StreamingJsonParser {
     credit: usize,
     dirty: bool,
     cache: Option<Arc<Node>>,
+    changes: Vec<OpenChange>,
 }
 
 const CREDIT_PER_APPEND: usize = 256;
@@ -210,7 +243,98 @@ const MAX_PENDING_SCALAR_LENGTH: usize = 64;
 const MAX_VALUE_DEPTH: usize = 128;
 
 impl StreamingJsonParser {
+    pub fn append_changes(&mut self, text: &str) -> Vec<JsonChange> {
+        self.append(text);
+        self.changes
+            .iter()
+            .map(|change| match change {
+                OpenChange::Set(path, value) => JsonChange::Set {
+                    path: path.clone(),
+                    value: value.clone(),
+                },
+                OpenChange::SetText(path, units) => JsonChange::Set {
+                    path: path.clone(),
+                    value: Value::String(String::from_utf16_lossy(units)),
+                },
+                OpenChange::Append(path, units) => JsonChange::Append {
+                    path: path.clone(),
+                    text: String::from_utf16_lossy(units),
+                },
+            })
+            .collect()
+    }
+
+    fn reported_path(&self, slot: Option<&Slot>) -> Option<Vec<PathSegment>> {
+        let slot = slot?;
+        if matches!(slot, Slot::Root) {
+            return Some(Vec::new());
+        }
+        let frame = self.frames.last()?;
+        if !frame.reports_inside {
+            return None;
+        }
+        let mut path = frame.path.clone()?;
+        path.push(match slot {
+            Slot::Member(key) => PathSegment::Key(key.clone()),
+            _ => PathSegment::Index(frame.value.array_len().unwrap_or(0)),
+        });
+        Some(path)
+    }
+
+    fn flush_delta(&mut self, ending: bool) {
+        let Some(string) = &mut self.string else {
+            return;
+        };
+        if ending && let Some(high) = string.held_high.take() {
+            let _ = high;
+            string.delta.push(0xFFFD);
+        }
+        if string.delta.is_empty() {
+            return;
+        }
+        let delta = std::mem::take(&mut string.delta);
+        let Some(path) = string.path.clone() else {
+            string.held_high = None;
+            return;
+        };
+        let mut text = Vec::with_capacity(delta.len());
+        for unit in delta {
+            if let Some(high) = string.held_high.take() {
+                if (0xDC00..=0xDFFF).contains(&unit) {
+                    text.push(high);
+                    text.push(unit);
+                    continue;
+                }
+                text.push(0xFFFD);
+            }
+            if (0xD800..=0xDBFF).contains(&unit) {
+                string.held_high = Some(unit);
+            } else {
+                text.push(unit);
+            }
+        }
+        if text.is_empty() {
+            return;
+        }
+        let newest = self.changes.len().checked_sub(1);
+        if let Some(index) = string.change.filter(|index| Some(*index) == newest) {
+            match &mut self.changes[index] {
+                OpenChange::SetText(_, units) | OpenChange::Append(_, units) => {
+                    units.extend(text);
+                }
+                OpenChange::Set(..) => {}
+            }
+            return;
+        }
+        self.changes.push(OpenChange::Append(path, text));
+        string.change = Some(self.changes.len() - 1);
+    }
+
     pub(crate) fn append(&mut self, text: &str) -> bool {
+        self.changes.clear();
+        if let Some(string) = &mut self.string {
+            string.change = None;
+        }
         self.credit = self
             .credit
             .saturating_add(CREDIT_PER_APPEND + CREDIT_PER_CHARACTER * text.len());
@@ -236,6 +360,9 @@ impl StreamingJsonParser {
                 }
                 let slot = self.scalar_slot.take();
                 if let Some(value) = scalar_value(&self.scalar, false) {
+                    if let Some(path) = self.reported_path(slot.as_ref()) {
+                        self.changes.push(OpenChange::Set(path, value.clone()));
+                    }
                     self.place(slot, Arc::new(Node::Leaf(Box::new(value))));
                 }
                 self.scalar.clear();
@@ -252,31 +379,62 @@ impl StreamingJsonParser {
                         frame.value.is_object() && matches!(frame.phase, Phase::Key | Phase::Comma)
                     });
                     let slot = if key { None } else { self.value_slot() };
+                    let path = self.reported_path(slot.as_ref());
+                    let mut change = None;
+                    if let Some(path) = &path {
+                        self.changes
+                            .push(OpenChange::SetText(path.clone(), Vec::new()));
+                        change = Some(self.changes.len() - 1);
+                    }
                     self.string = Some(OpenString {
                         key,
                         slot,
+                        path,
+                        change,
                         ..OpenString::default()
                     });
                 }
                 '{' | '[' => {
                     let slot = self.value_slot();
+                    let path = self.reported_path(slot.as_ref());
                     let (value, phase) = if ch == '{' {
                         (Node::Object(Box::default()), Phase::Key)
                     } else {
                         (Node::Array(Vec::new()), Phase::Value)
                     };
+                    if let Some(path) = &path {
+                        self.changes.push(OpenChange::Set(
+                            path.clone(),
+                            if ch == '{' {
+                                Value::Object(Map::new())
+                            } else {
+                                Value::Array(Vec::new())
+                            },
+                        ));
+                    }
+                    let reports_inside = path
+                        .as_ref()
+                        .is_some_and(|path| path.len() < MAX_REPORTED_DEPTH);
                     self.path_cost += 1;
                     self.frames.push(Frame {
                         value,
                         phase,
                         slot,
                         key: None,
+                        path,
+                        reports_inside,
                     });
                 }
                 '}' | ']' => {
                     if let Some(frame) = self.frames.pop() {
                         self.path_cost -= frame.value.len() + 1;
-                        self.place(frame.slot, Arc::new(frame.value));
+                        let node = Arc::new(frame.value);
+                        if let (Some(path), false) = (frame.path, frame.reports_inside)
+                            && let Some(value) = node.build_value(MAX_VALUE_DEPTH)
+                        {
+                            self.changes.push(OpenChange::Set(path, value));
+                        }
+                        self.place(frame.slot, node);
                         self.value_ended();
                     }
                 }
@@ -333,7 +491,7 @@ impl StreamingJsonParser {
         }
     }
 
-    pub(crate) fn snapshot_value(&mut self) -> Option<Value> {
+    pub fn snapshot_value(&mut self) -> Option<Value> {
         self.snapshot()
             .and_then(|shared| shared.value_within_depth())
     }
@@ -386,11 +544,16 @@ impl StreamingJsonParser {
             return;
         };
         if !string.escape.is_empty() && string.continue_escape(ch) {
+            self.flush_delta(false);
             return;
         }
         match ch {
-            '\\' => string.escape.push('\\'),
+            '\\' => {
+                string.escape.push('\\');
+                self.flush_delta(false);
+            }
             '"' => {
+                self.flush_delta(true);
                 let Some(string) = self.string.take() else {
                     return;
                 };
@@ -408,7 +571,10 @@ impl StreamingJsonParser {
                     self.value_ended();
                 }
             }
-            ch => string.units.extend_from_slice(ch.encode_utf16(&mut [0; 2])),
+            ch => {
+                string.push_units(ch.encode_utf16(&mut [0; 2]));
+                self.flush_delta(false);
+            }
         }
     }
 
@@ -447,6 +613,11 @@ impl StreamingJsonParser {
 }
 
 impl OpenString {
+    fn push_units(&mut self, units: &[u16]) {
+        self.units.extend_from_slice(units);
+        self.delta.extend_from_slice(units);
+    }
+
     fn continue_escape(&mut self, ch: char) -> bool {
         if self.escape.len() == 1 {
             let decoded = match ch {
@@ -463,7 +634,7 @@ impl OpenString {
                 _ => None,
             };
             if let Some(decoded) = decoded {
-                self.units.push(decoded as u16);
+                self.push_units(&[decoded as u16]);
                 self.escape.clear();
                 return true;
             }
@@ -471,14 +642,15 @@ impl OpenString {
             self.escape.push(ch);
             if self.escape.len() == 6 {
                 if let Ok(code) = u16::from_str_radix(&self.escape[2..], 16) {
-                    self.units.push(code);
+                    self.push_units(&[code]);
                 }
                 self.escape.clear();
             }
             return true;
         }
 
-        self.units.extend(self.escape.encode_utf16());
+        let literal: Vec<u16> = self.escape.encode_utf16().collect();
+        self.push_units(&literal);
         self.escape.clear();
         false
     }

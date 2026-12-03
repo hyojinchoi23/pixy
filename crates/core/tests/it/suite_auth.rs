@@ -327,10 +327,11 @@ async fn availability_refresh_keeps_only_the_newest_credential_snapshot_and_clea
     let failure = runtime
         .get_available(None, AuthOperationOptions::default())
         .await;
-    assert_eq!(
-        failure.err().map(|error| error.message),
-        Some("Credential store read failed for failing-command".to_owned())
-    );
+    assert!(failure.err().is_some_and(|error| {
+        error
+            .message
+            .starts_with("Credential store read failed for failing-command")
+    }));
     assert!(runtime.get_error().is_some());
 
     flaky.fail_reads.store(false, Ordering::SeqCst);

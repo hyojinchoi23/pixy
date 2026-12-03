@@ -94,7 +94,7 @@ fn build_params(
     properties: &HashMap<String, String>,
 ) -> Result<JsonObject, StreamError> {
     let overrides = compat.overrides;
-    let transcript = resolve_transcript_tools(&context.messages, compat.tool_additions());
+    let transcript = resolve_transcript_tools(&context.messages, compat.tool_additions().into());
     let mut messages = convert_messages(
         model,
         context,

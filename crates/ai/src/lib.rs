@@ -6,6 +6,7 @@ pub mod types;
 pub mod utils;
 
 pub mod cache_warming;
+pub mod cli;
 pub mod image_models;
 pub mod images;
 pub mod images_api_registry;
@@ -16,3 +17,4 @@ pub mod models_generated;
 pub mod models_store;
 
 pub mod session_resources;
+pub mod telemetry;

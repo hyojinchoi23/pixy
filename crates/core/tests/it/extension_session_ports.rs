@@ -380,17 +380,21 @@ export default function (pi) {
         messages: [{ role: "user", content: "Hello", timestamp: 1 }],
       });
       const seen = [];
-      for await (const event of stream) {
-        seen.push({ type: event.type, at: Date.now() - started });
-        if (MODE === "break" && event.type === "text_delta") break;
+      try {
+        for await (const event of stream) {
+          seen.push({ type: event.type, at: Date.now() - started });
+          if (MODE !== "full" && event.type === "text_delta") break;
+        }
+      } catch (error) {
+        seen.push({ type: "throw", message: String(error.message) });
       }
       let result = "none";
       if (MODE === "break") {
         try {
-          await stream.result();
-          result = "resolved";
+          const message = await stream.result();
+          result = "resolved:" + message.stopReason + ":" + message.content.map((part) => part.text ?? "").join("");
         } catch (error) {
-          result = String(error.message);
+          result = "rejected:" + String(error.message);
         }
       }
       await pi.fs.writeFile(OUT, JSON.stringify({ seen, result }));
@@ -419,7 +423,7 @@ async fn paced_run(mode: &str) -> (serde_json::Value, Vec<pixy_ai::types::Simple
         recorded.lock().push(request.options.clone());
         Box::pin(async move {
             Ok(faux_assistant_message(
-                "a long paced response that arrives in many small chunks over time",
+                PACED_TEXT,
                 FauxAssistantMessageOptions::default(),
             ))
         })
@@ -450,18 +454,104 @@ async fn delivers_model_registry_stream_events_as_they_are_produced() {
     );
 }
 
+const PACED_TEXT: &str = "a long paced response that arrives in many small chunks over time";
+
 #[tokio::test]
-async fn cancels_the_model_stream_when_the_plugin_stops_iterating() {
+async fn keeps_the_model_stream_running_when_the_plugin_stops_iterating() {
     let (seen, requests) = paced_run("break").await;
 
     assert_eq!(requests.len(), 1);
-    let signal = requests[0].stream.signal.clone().unwrap();
+    assert_eq!(seen["result"], format!("resolved:stop:{PACED_TEXT}"));
+    let events = seen["seen"].as_array().unwrap();
+    assert_eq!(events.last().unwrap()["type"], "text_delta");
+}
+
+const SIGNAL_STREAM: &str = r#"
+import { Type } from "typebox";
+export default function (pi) {
+  pi.registerTool({
+    name: "streamer",
+    label: "Streamer",
+    description: "Streams a model response until aborted",
+    parameters: Type.Object({}),
+    async execute(_id, _params, signal, _update, ctx) {
+      const model = ctx.modelRegistry.find(ctx.model.provider, ctx.model.id);
+      const stream = ctx.modelRegistry.stream(
+        model,
+        { messages: [{ role: "user", content: "Hello", timestamp: 1 }] },
+        { signal },
+      );
+      try {
+        await stream.result();
+      } catch {}
+      return { content: [{ type: "text", text: "streamed" }] };
+    },
+  });
+}
+"#;
+
+#[tokio::test]
+async fn cancels_the_model_stream_when_the_plugin_signal_aborts() {
+    let plugins = Plugins::new();
+    let path = plugins.write("signal-stream.ts", SIGNAL_STREAM);
+    let loaded = pixy_core::core::extensions::extension_factory(path, plugins.environment());
+    let harness = create_harness(HarnessOptions {
+        extension_factories: vec![factory(move |api| loaded(api))],
+        tokens_per_second: Some(10.0),
+        ..Default::default()
+    })
+    .await;
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let recorded = requests.clone();
+    harness.set_responses(vec![
+        crate::suite_support::tool_calls(vec![("streamer", json!({}))]),
+        FauxResponseStep::Factory(Arc::new(move |request| {
+            recorded.lock().push(request.options.clone());
+            Box::pin(async move {
+                Ok(faux_assistant_message(
+                    PACED_TEXT,
+                    FauxAssistantMessageOptions::default(),
+                ))
+            })
+        })),
+        text_response(),
+    ]);
+
+    let session = harness.session.clone();
+    let run = tokio::spawn(async move {
+        session
+            .prompt(
+                "go",
+                pixy_core::core::agent_session::PromptOptions::default(),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while requests.lock().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the plugin never started the model stream");
+    let signal = requests.lock()[0].stream.signal.clone().unwrap();
+    assert!(!signal.is_cancelled());
+    harness.session.abort().await;
     tokio::time::timeout(Duration::from_secs(5), signal.cancelled())
         .await
         .expect("the provider request was not cancelled");
-    assert_eq!(seen["result"], "The model stream was cancelled");
-    let events = seen["seen"].as_array().unwrap();
-    assert_eq!(events.last().unwrap()["type"], "text_delta");
+    let _ = run.await;
+}
+
+#[tokio::test]
+async fn releases_an_abandoned_model_stream_when_the_handler_ends() {
+    let (seen, requests) = paced_run("abandon").await;
+
+    assert_eq!(requests.len(), 1);
+    assert_eq!(seen["result"], "none");
+    let signal = requests[0].stream.signal.clone().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), signal.cancelled())
+        .await
+        .expect("the abandoned model stream was not released");
 }
 
 #[tokio::test]

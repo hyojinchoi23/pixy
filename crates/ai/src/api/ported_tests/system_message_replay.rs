@@ -180,7 +180,7 @@ fn normalizes_the_legacy_prompt_and_tool_fields_into_a_leading_system_message() 
 fn detects_non_additive_tool_history_and_redefinitions() {
     let folded = |messages: Value| {
         let context = context(json!({"messages": messages}));
-        resolve_transcript_tools(&context.messages, true).folded_system_messages
+        resolve_transcript_tools(&context.messages, true.into()).folded_system_messages
     };
     assert_eq!(
         folded(serde_json::to_value(&transcript().messages).expect("messages")),

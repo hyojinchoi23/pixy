@@ -31,6 +31,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
+use crate::utils::paths::plugin_path_text;
+
 use super::{ExtShared, bridge::signal_of};
 
 type Reply = Result<Value, String>;
@@ -91,7 +93,7 @@ pub(super) fn resolve_path(cwd: &Path, arg: &Value) -> Result<PathBuf, String> {
     if raw.is_empty() {
         return Err("The path must not be empty".to_owned());
     }
-    Ok(cwd.join(raw))
+    Ok(cwd.join(plugin_path_text(&raw, cfg!(windows))))
 }
 
 fn io_error(action: &str, path: &Path, error: &std::io::Error) -> String {

@@ -340,7 +340,6 @@
     const streamOf = (model, context, options) => {
       const queue = [];
       let finished = false;
-      let cancelled = false;
       let failure;
       let outcome;
       let started;
@@ -381,13 +380,6 @@
           });
         return inflight;
       };
-      const cancel = () => {
-        if (finished || cancelled) return;
-        cancelled = true;
-        finished = true;
-        failure = { error: new Error("The model stream was cancelled") };
-        if (streamId !== undefined) callAsync("models.streamCancel", scope, { id: streamId }).catch(() => {});
-      };
       const result = async () => {
         while (!finished) await pull();
         if (failure) throw failure.error;
@@ -396,16 +388,12 @@
       return {
         result,
         async *[Symbol.asyncIterator]() {
-          try {
-            while (true) {
-              if (queue.length > 0) yield queue.shift();
-              else if (finished) {
-                if (failure && !cancelled) throw failure.error;
-                return;
-              } else await pull();
-            }
-          } finally {
-            cancel();
+          while (true) {
+            if (queue.length > 0) yield queue.shift();
+            else if (finished) {
+              if (failure) throw failure.error;
+              return;
+            } else await pull();
           }
         },
       };

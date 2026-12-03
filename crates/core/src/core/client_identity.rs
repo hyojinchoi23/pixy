@@ -15,5 +15,6 @@ pub fn get_client_identity(version: &str) -> ClientIdentity {
             url: PI_ATTRIBUTION_URL.to_owned(),
             categories: vec![PI_ATTRIBUTION_CATEGORY.to_owned()],
         }),
+        attribution_disabled: false,
     }
 }

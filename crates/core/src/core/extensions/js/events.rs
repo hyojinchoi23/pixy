@@ -60,7 +60,7 @@ fn typed(kind: &str, fields: Value) -> Value {
 }
 
 fn path(path: &std::path::Path) -> Value {
-    json!(path.to_string_lossy())
+    json!(crate::utils::paths::strip_verbatim_prefix(path).to_string_lossy())
 }
 
 fn optional_path(path: &Option<PathBuf>) -> Value {

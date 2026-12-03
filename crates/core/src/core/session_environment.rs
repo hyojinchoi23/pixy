@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use crate::config::AppConfig;
+use crate::{config::AppConfig, utils::paths::strip_verbatim_prefix};
 
 use super::session_manager::{DefaultSessionStorage, SessionStorageFactory};
 use super::tools::file_mutation_queue::FileMutationQueue;
@@ -66,8 +66,8 @@ impl SessionEnvironment {
         env: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
     ) -> Self {
         Self {
-            cwd: cwd.into(),
-            home_dir: home_dir.into(),
+            cwd: strip_verbatim_prefix(&cwd.into()),
+            home_dir: strip_verbatim_prefix(&home_dir.into()),
             env: Arc::new(env),
             file_mutation_queue: FileMutationQueue::new(),
             app_config: Arc::default(),
@@ -222,7 +222,7 @@ impl SessionEnvironment {
     }
 
     pub fn with_cwd(mut self, cwd: impl Into<PathBuf>) -> Self {
-        self.cwd = cwd.into();
+        self.cwd = strip_verbatim_prefix(&cwd.into());
         self
     }
 

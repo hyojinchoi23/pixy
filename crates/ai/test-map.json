@@ -910,9 +910,7 @@
     "Models runtime > serializes concurrent OAuth refreshes through store.modify (no double refresh)": "tests/it/models_runtime.rs::serializes_concurrent_oauth_refreshes_through_store_modify",
     "Models runtime > valid oauth tokens resolve without touching modify": "tests/it/models_runtime.rs::valid_oauth_tokens_resolve_without_touching_modify",
     "Models runtime > wraps credential store failures in ModelsError": "tests/it/models_runtime.rs::wraps_credential_store_failures_in_the_auth_error_kind",
-    "Models runtime > keeps the underlying reason in wrapped oauth refresh errors": {
-      "deferred": "TS ModelsError는 원인 문구를 메시지에 덧붙이지만 Rust AuthError(auth/types)는 원인을 source로만 보관한다. 메시지 형식을 바꾸면 다른 crate 기대값에 영향이 있어 auth 단위에서 결정해 옮김"
-    },
+    "Models runtime > keeps the underlying reason in wrapped oauth refresh errors": "tests/it/models_runtime.rs::keeps_the_underlying_reason_in_wrapped_oauth_refresh_errors",
     "Models runtime > wraps api-key auth failures in ModelsError": "tests/it/models_runtime.rs::wraps_api_key_auth_failures_in_the_auth_error_kind",
     "Models runtime > uses explicit request api key and env during provider auth resolution": "tests/it/models_runtime.rs::uses_explicit_request_api_key_and_env_during_provider_auth_resolution",
     "Models runtime > merges resolved auth into stream options; explicit options win per field": "tests/it/models_runtime.rs::merges_resolved_auth_into_stream_options_explicit_options_win_per_field",
@@ -955,23 +953,15 @@
     "builtin providers > resolves vertex via ADC file plus project and location": "tests/it/providers.rs::resolves_vertex_via_adc_file_plus_project_and_location",
     "envApiKeyAuth > prefers the stored credential key and falls back through env vars in order": "tests/it/providers.rs::env_api_key_auth_prefers_the_stored_credential_key_and_falls_back_through_env_vars_in_order",
     "envApiKeyAuth > login prompts for a secret and returns an api-key credential": "tests/it/providers.rs::env_api_key_auth_login_prompts_for_a_secret_and_returns_an_api_key_credential",
-    "createProvider > lazily exposes only declared deferred capabilities": {
-      "deferred": "지연 로딩 래퍼(lazyApi)와 지연 응답(deferred) 처리는 Rust에 해당 타입(DeferredHandle)이 아직 없어 deferred 단위 이식 때 옮김"
-    },
+    "createProvider > lazily exposes only declared deferred capabilities": "tests/it/deferred.rs::lazily_exposes_only_declared_deferred_capabilities",
     "createProvider > dispatches on model.api for mixed-API providers": "tests/it/providers.rs::create_provider_dispatches_on_model_api_for_mixed_api_providers",
     "createProvider > merges provider-resolved env into stream options": "tests/it/providers.rs::create_provider_merges_provider_resolved_env_into_stream_options",
-    "createProvider > applies resolved request options to deferred fetch and cancellation": {
-      "deferred": "DeferredHandle과 Models의 fetchDeferred·cancelDeferred·streamDeferred가 Rust 타입에 아직 없어 deferred 단위 이식 때 옮김"
-    },
+    "createProvider > applies resolved request options to deferred fetch and cancellation": "tests/it/deferred.rs::applies_resolved_request_options_to_deferred_fetch_and_cancellation",
     "createProvider > produces a stream error for a model whose api has no implementation": "tests/it/providers.rs::create_provider_produces_a_stream_error_for_a_model_whose_api_has_no_implementation",
     "createProvider > lets a newer dynamic refresh bypass and supersede older network work": "tests/it/providers.rs::create_provider_lets_a_newer_dynamic_refresh_bypass_and_supersede_older_network_work",
     "fauxProvider > streams queued responses through a Models collection": "tests/it/providers.rs::faux_provider_streams_queued_responses_through_a_models_collection",
-    "fauxProvider > submits, polls, and redeems deferred responses": {
-      "deferred": "faux 제공자의 deferred 제출·조회(DeferredHandle)는 Rust 타입이 없어 deferred 단위 이식 때 옮김"
-    },
-    "fauxProvider > records cancellation and returns deferred fetch failures in-band": {
-      "deferred": "faux 제공자의 deferred 취소 기록(DeferredHandle)은 Rust 타입이 없어 deferred 단위 이식 때 옮김"
-    }
+    "fauxProvider > submits, polls, and redeems deferred responses": "tests/it/deferred.rs::faux_submits_polls_and_redeems_deferred_responses",
+    "fauxProvider > records cancellation and returns deferred fetch failures in-band": "tests/it/deferred.rs::faux_records_cancellation_and_returns_deferred_fetch_failures_in_band"
   },
   "test/radius-provider.test.ts": {
     "Radius provider catalogs > ships a static public catalog for the default gateway": "tests/it/radius_provider.rs::ships_a_static_public_catalog_for_the_default_gateway",
@@ -990,83 +980,33 @@
     }
   },
   "test/telemetry-options.test.ts": {
-    "ProviderRequestOptions.telemetry > is inherited by every request option surface and simple-stream conversion": {
-      "deferred": "StreamOptions에 telemetry 스팬 필드가 없고 telemetry.ts(observeModelRequest)를 pixy-telemetry에 연결하는 단위를 따로 이식함. Models.stream의 관찰자 자리(LazyStreamObserver)만 마련됨"
-    },
-    "ProviderRequestOptions.telemetry > survives provider and Models stream/deferred dispatch": {
-      "deferred": "StreamOptions에 telemetry 스팬 필드가 없고 telemetry.ts(observeModelRequest)를 pixy-telemetry에 연결하는 단위를 따로 이식함. Models.stream의 관찰자 자리(LazyStreamObserver)만 마련됨"
-    },
-    "ProviderRequestOptions.telemetry > survives direct and Models image dispatch": {
-      "deferred": "StreamOptions에 telemetry 스팬 필드가 없고 telemetry.ts(observeModelRequest)를 pixy-telemetry에 연결하는 단위를 따로 이식함. Models.stream의 관찰자 자리(LazyStreamObserver)만 마련됨"
-    }
+    "ProviderRequestOptions.telemetry > is inherited by every request option surface and simple-stream conversion": "tests/it/telemetry_options.rs::is_inherited_by_every_request_option_surface_and_simple_stream_conversion",
+    "ProviderRequestOptions.telemetry > survives provider and Models stream/deferred dispatch": "tests/it/telemetry_options.rs::survives_provider_and_models_stream_deferred_dispatch",
+    "ProviderRequestOptions.telemetry > survives direct and Models image dispatch": "tests/it/telemetry_options.rs::survives_direct_and_models_image_dispatch"
   },
   "test/telemetry.test.ts": {
-    "AI telemetry > observes stream without changing delivered events or results": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > observes streamSimple without changing delivered events or results": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > observes streamDeferred without changing delivered events or results": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > reports error status without error attributes or events": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > reports aborted status without error attributes or events": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > bounds poll error messages, including missing messages (missing=false)": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > bounds poll error messages, including missing messages (missing=true)": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > keeps a bounded error message that does not hold the provider's whole message alive": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > includes setup failures and omits non-scalar native reasoning": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > counts interleaved tool deltas independently without reading arguments": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > supports a tracing-only span without metric capabilities": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > defaults to no-op telemetry": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > records low-cardinality metrics with monotonic durations": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > records usage for a pending poll only when final": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > records usage for a deferred poll only when final": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > records usage for a stop poll only when final": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > records usage for a error poll only when final": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "AI telemetry > creates instruments once per metrics object across root and child requests": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "lazyStream observation > uses one source iterator and observes after push, once per terminal result": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "lazyStream observation > reports a terminal result from an iterable without a result method": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "lazyStream observation > observes a result-only source once": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    },
-    "lazyStream observation > reports setup failure events and the result once": {
-      "deferred": "telemetry.ts(AI_TELEMETRY_SCHEMA·observeModelRequest)는 pixy-telemetry 연결과 StreamOptions.telemetry 필드가 필요해 별도 단위로 이식함. lazy_stream의 LazyStreamObserver 훅은 이미 있음"
-    }
+    "AI telemetry > observes stream without changing delivered events or results": "tests/it/telemetry.rs::observes_stream_without_changing_delivered_events_or_results",
+    "AI telemetry > observes streamSimple without changing delivered events or results": "tests/it/telemetry.rs::observes_stream_simple_without_changing_delivered_events_or_results",
+    "AI telemetry > observes streamDeferred without changing delivered events or results": "tests/it/telemetry.rs::observes_stream_deferred_without_changing_delivered_events_or_results",
+    "AI telemetry > reports error status without error attributes or events": "tests/it/telemetry.rs::reports_error_status_without_error_attributes_or_events",
+    "AI telemetry > reports aborted status without error attributes or events": "tests/it/telemetry.rs::reports_aborted_status_without_error_attributes_or_events",
+    "AI telemetry > bounds poll error messages, including missing messages (missing=false)": "tests/it/telemetry.rs::bounds_poll_error_messages_including_missing_messages_missing_false",
+    "AI telemetry > bounds poll error messages, including missing messages (missing=true)": "tests/it/telemetry.rs::bounds_poll_error_messages_including_missing_messages_missing_true",
+    "AI telemetry > keeps a bounded error message that does not hold the provider's whole message alive": "tests/it/telemetry.rs::keeps_a_bounded_error_message_that_does_not_hold_the_providers_whole_message_alive",
+    "AI telemetry > includes setup failures and omits non-scalar native reasoning": "tests/it/telemetry.rs::includes_setup_failures_and_omits_non_scalar_native_reasoning",
+    "AI telemetry > counts interleaved tool deltas independently without reading arguments": "tests/it/telemetry.rs::counts_interleaved_tool_deltas_independently_without_reading_arguments",
+    "AI telemetry > supports a tracing-only span without metric capabilities": "tests/it/telemetry.rs::supports_a_tracing_only_span_without_metric_capabilities",
+    "AI telemetry > defaults to no-op telemetry": "tests/it/telemetry.rs::defaults_to_no_op_telemetry",
+    "AI telemetry > records low-cardinality metrics with monotonic durations": "tests/it/telemetry.rs::records_low_cardinality_metrics_with_monotonic_durations",
+    "AI telemetry > records usage for a pending poll only when final": "tests/it/telemetry.rs::records_usage_for_a_pending_poll_only_when_final",
+    "AI telemetry > records usage for a deferred poll only when final": "tests/it/telemetry.rs::records_usage_for_a_deferred_poll_only_when_final",
+    "AI telemetry > records usage for a stop poll only when final": "tests/it/telemetry.rs::records_usage_for_a_stop_poll_only_when_final",
+    "AI telemetry > records usage for a error poll only when final": "tests/it/telemetry.rs::records_usage_for_a_error_poll_only_when_final",
+    "AI telemetry > creates instruments once per metrics object across root and child requests": "tests/it/telemetry.rs::creates_instruments_once_per_metrics_object_across_root_and_child_requests",
+    "lazyStream observation > uses one source iterator and observes after push, once per terminal result": "tests/it/telemetry.rs::lazy_stream_observes_after_push_once_per_terminal_result",
+    "lazyStream observation > reports a terminal result from an iterable without a result method": "tests/it/telemetry.rs::lazy_stream_reports_a_terminal_result_from_an_iterable_without_a_result",
+    "lazyStream observation > observes a result-only source once": "tests/it/telemetry.rs::lazy_stream_observes_a_result_only_source_once",
+    "lazyStream observation > reports setup failure events and the result once": "tests/it/telemetry.rs::lazy_stream_reports_setup_failure_events_and_the_result_once"
   },
   "test/together-models.test.ts": {
     "Together models > registers the default Kimi K3 model via OpenAI-compatible Chat Completions API": "tests/it/model_catalog.rs::registers_the_default_kimi_k3_model_via_openai_compatible_chat_completions_api",
@@ -1158,15 +1098,9 @@
     "xAI OAuth device flow > surfaces the upstream error code and description on refresh failure": "tests/it/xai_oauth.rs::surfaces_the_upstream_error_code_and_description_on_refresh_failure"
   },
   "test/github-copilot-oauth.test.ts": {
-    "GitHub Copilot OAuth device flow > filters models to the authenticated account picker catalog": {
-      "deferred": "Models.getAvailable 필터링은 github-copilot provider 이식 때 옮김. 자격 증명 쪽은 tests/it/github_copilot_oauth.rs::filters_models_to_the_authenticated_account_picker_catalog가 확인"
-    },
-    "GitHub Copilot OAuth device flow > filters classifier models to the decision models in the account catalog": {
-      "deferred": "Models.getAvailableOfType·getAllAvailable 필터링은 github-copilot provider 이식 때 옮김. 자격 증명 쪽은 tests/it/github_copilot_oauth.rs::filters_classifier_models_to_the_decision_models_in_the_account_catalog가 확인"
-    },
-    "GitHub Copilot OAuth device flow > falls back to explicitly enabled policy models when the picker catalog is empty": {
-      "deferred": "Models.getAvailable 필터링은 github-copilot provider 이식 때 옮김. 자격 증명 쪽은 tests/it/github_copilot_oauth.rs::falls_back_to_explicitly_enabled_policy_models_when_the_picker_catalog_is_empty가 확인"
-    },
+    "GitHub Copilot OAuth device flow > filters models to the authenticated account picker catalog": "tests/it/github_copilot_oauth.rs::models_filters_models_to_the_authenticated_account_picker_catalog",
+    "GitHub Copilot OAuth device flow > filters classifier models to the decision models in the account catalog": "tests/it/github_copilot_oauth.rs::models_filters_classifier_models_to_the_decision_models_in_the_account_catalog",
+    "GitHub Copilot OAuth device flow > falls back to explicitly enabled policy models when the picker catalog is empty": "tests/it/github_copilot_oauth.rs::models_falls_back_to_explicitly_enabled_policy_models_when_the_picker_catalog_is_empty",
     "GitHub Copilot OAuth device flow > does not fall back to policy models for non-Individual accounts": "tests/it/github_copilot_oauth.rs::does_not_fall_back_to_policy_models_for_non_individual_accounts",
     "GitHub Copilot OAuth device flow > does not retry model catalog throttling during credential refresh": "tests/it/github_copilot_oauth.rs::does_not_retry_model_catalog_throttling_during_credential_refresh",
     "GitHub Copilot OAuth device flow > reports device-code details through onDeviceCode": "tests/it/github_copilot_oauth.rs::reports_device_code_details_through_the_device_code_event",
@@ -1180,12 +1114,8 @@
     "GitHub Copilot OAuth device flow > times out after repeated slow_down responses": "tests/it/github_copilot_oauth.rs::times_out_after_repeated_slow_down_responses"
   },
   "test/openrouter-oauth.test.ts": {
-    "OpenRouter OAuth > is exposed alongside API-key auth": {
-      "deferred": "openrouter provider(providers/openrouter) 이식 때 옮김. 어댑터 라벨은 tests/it/openrouter_oauth.rs::keeps_the_permanent_credential_on_refresh_and_derives_the_api_key가 확인"
-    },
-    "OpenRouter OAuth > resolves the same stored OAuth key for chat and image models": {
-      "deferred": "openrouter provider의 채팅·이미지 모델 목록과 Models.getModelsOfType 이식 때 옮김"
-    },
+    "OpenRouter OAuth > is exposed alongside API-key auth": "tests/it/openrouter_oauth.rs::the_provider_exposes_oauth_alongside_api_key_auth",
+    "OpenRouter OAuth > resolves the same stored OAuth key for chat and image models": "tests/it/openrouter_oauth.rs::resolves_the_same_stored_oauth_key_for_chat_and_image_models",
     "OpenRouter OAuth > runs PKCE on a one-shot loopback callback and exchanges the code for a permanent API key": "tests/it/openrouter_oauth.rs::runs_pkce_on_a_one_shot_loopback_callback_and_exchanges_the_code_for_a_permanent_api_key",
     "OpenRouter OAuth > reports token exchange failures through both the callback page and login": "tests/it/openrouter_oauth.rs::reports_token_exchange_failures_through_both_the_callback_page_and_login",
     "OpenRouter OAuth > allows only one token exchange for a callback": "tests/it/openrouter_oauth.rs::allows_only_one_token_exchange_for_a_callback",
@@ -1703,18 +1633,12 @@
     "client identity > does not attribute NVIDIA models routed through gateways to NVIDIA": "src/api/ported_tests/identity.rs::does_not_attribute_nvidia_models_routed_through_gateways_to_nvidia",
     "client identity in requests > applies the identity below model and request headers": "tests/it/identity.rs::applies_the_identity_below_model_and_request_headers",
     "client identity in requests > keeps impersonating model headers over the identity User-Agent": "tests/it/identity.rs::keeps_impersonating_model_headers_over_the_identity_user_agent",
-    "client identity in requests > merges request identity over the Models and wrapper identities": {
-      "deferred": "Rust Models에는 withClientIdentity 래퍼가 없고 요청 identity 병합만 있음. 래퍼를 이식할 때 옮김"
-    },
+    "client identity in requests > merges request identity over the Models and wrapper identities": "tests/it/identity.rs::merges_request_identity_over_the_models_and_wrapper_identities",
     "client identity in requests > sends the OpenCode session header to custom providers pointing at OpenCode": "src/api/ported_tests/identity.rs::sends_the_open_code_session_header_to_custom_providers_pointing_at_open_code"
   },
   "test/text.test.ts": {
-    "contentText > extracts assistant text blocks": {
-      "deferred": "Rust ai에는 AssistantContent용 contentText 공개 함수가 없음(core가 따로 가진 assistant_text만 있음). 공개 API 정리 때 옮김"
-    },
-    "contentText > supports custom separators": {
-      "deferred": "Rust ai에는 구분자를 받는 contentText가 없음(content_text는 줄바꿈 고정). 공개 API 정리 때 옮김"
-    },
+    "contentText > extracts assistant text blocks": "tests/it/text.rs::extracts_assistant_text_blocks",
+    "contentText > supports custom separators": "tests/it/text.rs::supports_custom_separators",
     "contentText > passes string content through": "src/api/ported_tests/text.rs::passes_string_content_through",
     "contentText > extracts text from tool-result content": "src/api/ported_tests/text.rs::extracts_text_from_tool_result_content"
   },
@@ -1768,32 +1692,20 @@
     "connection error cause detail > surfaces the reason from a real openai SDK connection failure": "tests/it/connection_error.rs::surfaces_the_reason_from_a_real_connection_failure"
   },
   "test/uuid.test.ts": {
-    "uuidv7 > generates ordered UUIDv7s while preserving follower timestamps": {
-      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
-    },
-    "uuidv7 > uses fresh randomness for every UUID tail": {
-      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
-    },
-    "uuidv7 > accepts timestamp boundary 0": {
-      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
-    },
-    "uuidv7 > accepts timestamp boundary 281474976710655": {
-      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
-    },
-    "uuidv7 > rejects invalid timestamp -1": {
-      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
-    },
-    "uuidv7 > rejects invalid timestamp 281474976710656": {
-      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
-    },
+    "uuidv7 > generates ordered UUIDv7s while preserving follower timestamps": "tests/it/uuid.rs::generates_ordered_uuid_v7s_while_preserving_follower_timestamps",
+    "uuidv7 > uses fresh randomness for every UUID tail": "tests/it/uuid.rs::uses_fresh_randomness_for_every_uuid_tail",
+    "uuidv7 > accepts timestamp boundary 0": "tests/it/uuid.rs::accepts_timestamp_boundary_0",
+    "uuidv7 > accepts timestamp boundary 281474976710655": "tests/it/uuid.rs::accepts_timestamp_boundary_281474976710655",
+    "uuidv7 > rejects invalid timestamp -1": "tests/it/uuid.rs::rejects_invalid_timestamp_minus_one",
+    "uuidv7 > rejects invalid timestamp 281474976710656": "tests/it/uuid.rs::rejects_invalid_timestamp_281474976710656",
     "uuidv7 > rejects invalid timestamp 1.5": {
-      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+      "excluded": "Rust UuidV7Generator::next는 i64를 받아 정수가 아닌 값(1.5·NaN·Infinity)이 타입으로 표현되지 않음. 범위 밖 값은 -1·2^48 시험이 확인함"
     },
     "uuidv7 > rejects invalid timestamp NaN": {
-      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+      "excluded": "Rust UuidV7Generator::next는 i64를 받아 정수가 아닌 값(1.5·NaN·Infinity)이 타입으로 표현되지 않음. 범위 밖 값은 -1·2^48 시험이 확인함"
     },
     "uuidv7 > rejects invalid timestamp Infinity": {
-      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+      "excluded": "Rust UuidV7Generator::next는 i64를 받아 정수가 아닌 값(1.5·NaN·Infinity)이 타입으로 표현되지 않음. 범위 밖 값은 -1·2^48 시험이 확인함"
     }
   },
   "test/compat-env.test.ts": {
@@ -2181,21 +2093,11 @@
     "Qwen Token Plan models > sends qwen3.8 xhigh reasoning_effort for 'qwen-token-plan-individual-cn'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen3_8_xhigh_reasoning_effort"
   },
   "test/streaming-json.test.ts": {
-    "StreamingJsonParser differential fuzzing > matches the reference after every piece, at every chunk size, with insignificant whitespace": {
-      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
-    },
-    "StreamingJsonParser differential fuzzing > matches today's parseStreamingJson at every prefix of compact documents": {
-      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
-    },
-    "StreamingJsonParser differential fuzzing > reads complete documents exactly like JSON.parse": {
-      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
-    },
-    "StreamingJsonParser differential fuzzing > never changes a snapshot once it is returned": {
-      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
-    },
-    "StreamingJsonParser differential fuzzing > repairs raw control characters and invalid escapes like parseStreamingJson, and shows them while streaming": {
-      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
-    },
+    "StreamingJsonParser differential fuzzing > matches the reference after every piece, at every chunk size, with insignificant whitespace": "src/api/ported_tests/streaming_json_changes.rs::matches_the_reference_after_every_piece_at_every_chunk_size_with_insignificant_whitespace",
+    "StreamingJsonParser differential fuzzing > matches today's parseStreamingJson at every prefix of compact documents": "src/api/ported_tests/streaming_json_changes.rs::matches_today_s_parse_streaming_json_at_every_prefix_of_compact_documents",
+    "StreamingJsonParser differential fuzzing > reads complete documents exactly like JSON.parse": "src/api/ported_tests/streaming_json_changes.rs::reads_complete_documents_exactly_like_json_parse",
+    "StreamingJsonParser differential fuzzing > never changes a snapshot once it is returned": "src/api/ported_tests/streaming_json_changes.rs::never_changes_a_snapshot_once_it_is_returned",
+    "StreamingJsonParser differential fuzzing > repairs raw control characters and invalid escapes like parseStreamingJson, and shows them while streaming": "src/api/ported_tests/streaming_json_changes.rs::repairs_raw_control_characters_and_invalid_escapes_like_parse_streaming_json_and_shows_them_while_streaming",
     "StreamingJsonParser strings > holds an escape back until it is complete, at every split position": "src/api/ported_tests/streaming_json.rs::holds_an_escape_back_until_it_is_complete_at_every_split_position",
     "StreamingJsonParser strings > joins surrogate pairs split across pieces, escaped or raw": "src/api/ported_tests/streaming_json.rs::joins_surrogate_pairs_split_across_pieces_escaped_or_raw",
     "StreamingJsonParser strings > keeps trailing whitespace of an unterminated string": "src/api/ported_tests/streaming_json.rs::keeps_trailing_whitespace_of_an_unterminated_string",
@@ -2279,46 +2181,26 @@
     "StreamingJsonParser ported test vectors > reads every JSONTestSuite document JSON.parse accepts exactly like it, and never throws on the rest": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
     "StreamingJsonParser malformed text > never throws, keeps snapshots plain JSON and unchanged, at every chunk size": "src/api/ported_tests/streaming_json.rs::never_throws_keeps_snapshots_plain_json_and_unchanged_at_every_chunk_size",
     "StreamingJsonParser malformed text > tolerates missing commas and colons and drops values in invalid positions": "src/api/ported_tests/streaming_json.rs::tolerates_missing_commas_and_colons_and_drops_values_in_invalid_positions",
-    "StreamingJsonParser malformed text > survives random corruption of valid documents": {
-      "deferred": "시드 난수 문서 생성기와 변경 미러(Mirror)가 필요한 무작위 훼손 시험. 생성기 이식 때 옮김"
-    },
-    "StreamingJsonParser changes > keep a copy equal to the value read so far, at every chunk size, and to JSON.parse at the end": {
-      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
-    },
-    "StreamingJsonParser changes > report a number that ends and a string that starts in one piece, in order": {
-      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
-    },
-    "StreamingJsonParser changes > report nested objects and arrays as empty containers, then their members and items": {
-      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
-    },
-    "StreamingJsonParser changes > hold split escapes back and report their decoded text once complete": {
-      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
-    },
-    "StreamingJsonParser changes > report a container nested deeper than 32 levels once, whole, when it closes": {
-      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
-    },
-    "StreamingJsonParser changes > report nothing for values in invalid positions and text after the root": {
-      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
-    },
-    "StreamingJsonParser cost > allocates linearly in the streamed text, never per accumulated text": {
-      "excluded": "V8 힙 할당 바이트를 재는 시험(allocatedBytes)이라 Rust에는 해당 없음. 선형 비용은 큰 입력 시험이 시간 상한으로 확인함"
-    },
+    "StreamingJsonParser malformed text > survives random corruption of valid documents": "src/api/ported_tests/streaming_json_changes.rs::survives_random_corruption_of_valid_documents",
+    "StreamingJsonParser changes > keep a copy equal to the value read so far, at every chunk size, and to JSON.parse at the end": "src/api/ported_tests/streaming_json_changes.rs::changes_keep_a_copy_equal_to_the_value_read_so_far_at_every_chunk_size_and_to_json_parse_at_the_end",
+    "StreamingJsonParser changes > report a number that ends and a string that starts in one piece, in order": "src/api/ported_tests/streaming_json_changes.rs::changes_report_a_number_that_ends_and_a_string_that_starts_in_one_piece_in_order",
+    "StreamingJsonParser changes > report nested objects and arrays as empty containers, then their members and items": "src/api/ported_tests/streaming_json_changes.rs::changes_report_nested_objects_and_arrays_as_empty_containers_then_their_members_and_items",
+    "StreamingJsonParser changes > hold split escapes back and report their decoded text once complete": "src/api/ported_tests/streaming_json_changes.rs::changes_hold_split_escapes_back_and_report_their_decoded_text_once_complete",
+    "StreamingJsonParser changes > report a container nested deeper than 32 levels once, whole, when it closes": "src/api/ported_tests/streaming_json_changes.rs::changes_report_a_container_nested_deeper_than_32_levels_once_whole_when_it_closes",
+    "StreamingJsonParser changes > report nothing for values in invalid positions and text after the root": "src/api/ported_tests/streaming_json_changes.rs::changes_report_nothing_for_values_in_invalid_positions_and_text_after_the_root",
+    "StreamingJsonParser cost > allocates linearly in the streamed text, never per accumulated text": "src/api/ported_tests/streaming_json_changes.rs::allocates_linearly_in_the_streamed_text_never_per_accumulated_text",
     "StreamingJsonParser cost > keeps very large open arrays linear by letting their preview lag": "src/api/ported_tests/streaming_json.rs::keeps_very_large_open_arrays_linear_by_letting_their_preview_lag",
     "StreamingJsonParser cost > reads deep nesting without recursion and in linear time": "src/api/ported_tests/streaming_json.rs::reads_deep_nesting_without_recursion_and_in_linear_time",
     "StreamingJsonParser cost > reads one huge piece, such as a provider's complete arguments, in linear time": "src/api/ported_tests/streaming_json.rs::reads_one_huge_piece_such_as_a_provider_s_complete_arguments_in_linear_time",
     "ToolCallArgumentsStream > shows partial arguments as an object and finishes with one full parse": "src/api/ported_tests/streaming_json.rs::shows_partial_arguments_as_an_object_and_finishes_with_one_full_parse",
     "ToolCallArgumentsStream > shows non-object roots as no arguments yet": "src/api/ported_tests/streaming_json.rs::shows_non_object_roots_as_no_arguments_yet",
     "ToolCallArgumentsStream > replaces the text with the provider's complete text, returning the missing piece": "src/api/ported_tests/streaming_json.rs::replaces_the_text_with_the_provider_s_complete_text_returning_the_missing_piece",
-    "ToolCallArgumentsStream > is collected with its snapshots once the stream is dropped": {
-      "excluded": "JS 가비지 컬렉션(WeakRef) 수명을 보는 시험이라 Rust에는 해당 없음(소유권이 수명을 정함)"
-    }
+    "ToolCallArgumentsStream > is collected with its snapshots once the stream is dropped": "src/api/ported_tests/streaming_json_changes.rs::is_collected_with_its_snapshots_once_the_stream_is_dropped"
   },
   "test/provider-retry.test.ts": {
     "provider request retries > retries retryable provider errors": "src/api/ported_tests/provider_retry.rs::retries_retryable_provider_errors",
     "provider request retries > does not retry errors the provider marks as non-retryable": "src/api/ported_tests/provider_retry.rs::does_not_retry_errors_the_provider_marks_as_non_retryable",
-    "provider request retries > does not retry statuses listed in noRetryStatuses": {
-      "deferred": "Rust fetch_with_retries의 RetryOptions에 noRetryStatuses가 없음. 이 옵션을 쓰는 제공자 이식 때 옮김"
-    },
+    "provider request retries > does not retry statuses listed in noRetryStatuses": "src/api/ported_tests/provider_retry.rs::does_not_retry_statuses_listed_in_no_retry_statuses",
     "provider request retries > rejects a provider-requested retry delay above the limit": "src/api/ported_tests/provider_retry.rs::rejects_a_provider_requested_retry_delay_above_the_limit",
     "provider request retries > allows disabling the provider-requested retry delay cap": "src/api/ported_tests/provider_retry.rs::allows_disabling_the_provider_requested_retry_delay_cap",
     "provider request retries > aborts a provider-requested retry delay": "src/api/ported_tests/provider_retry.rs::aborts_a_provider_requested_retry_delay",
@@ -2349,12 +2231,8 @@
     "system message replay > a late full patch on a transcript without a leading message replays as the prompt": "src/api/ported_tests/system_message_replay.rs::a_late_full_patch_on_a_transcript_without_a_leading_message_replays_as_the_prompt",
     "system message replay > renders complete prompts and framed updates": "src/api/ported_tests/system_message_replay.rs::renders_complete_prompts_and_framed_updates",
     "system message replay > normalizes the legacy prompt and tool fields into a leading system message": "src/api/ported_tests/system_message_replay.rs::normalizes_the_legacy_prompt_and_tool_fields_into_a_leading_system_message",
-    "system message replay > compares tool declarations without executable or undefined fields": {
-      "deferred": "Rust ai에는 declarationsEqual이 없음. 도구 선언 비교와 상태 변경 계산은 core 세션(agent_session/hooks)이 맡으므로 그 쪽 시험과 함께 옮김"
-    },
-    "system message replay > tool state changes treat changed definitions as removal plus addition": {
-      "deferred": "Rust ai에는 getToolStateChanges가 없음. core 세션(agent_session/hooks)의 도구 변경 계산과 함께 옮김"
-    },
+    "system message replay > compares tool declarations without executable or undefined fields": "tests/it/transcript_tools.rs::compares_tool_declarations_without_executable_or_undefined_fields",
+    "system message replay > tool state changes treat changed definitions as removal plus addition": "tests/it/transcript_tools.rs::tool_state_changes_treat_changed_definitions_as_removal_plus_addition",
     "system message replay > detects non-additive tool history and redefinitions": "src/api/ported_tests/system_message_replay.rs::detects_non_additive_tool_history_and_redefinitions"
   },
   "test/transform-messages-cross-model-thinking.test.ts": {
@@ -2384,21 +2262,11 @@
     }
   },
   "test/node-http-proxy.test.ts": {
-    "node HTTP proxy resolution > respects NO_PROXY exclusions": {
-      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
-    },
-    "node HTTP proxy resolution > resolves HTTP and HTTPS proxy URLs": {
-      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
-    },
-    "node HTTP proxy resolution > prefers scoped proxy env aliases before process env aliases": {
-      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
-    },
-    "node HTTP proxy resolution > rejects SOCKS and PAC proxy URLs explicitly": {
-      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
-    },
-    "node HTTP proxy resolution > handles subdomain wildcards, IPv6, and ports in NO_PROXY": {
-      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
-    }
+    "node HTTP proxy resolution > respects NO_PROXY exclusions": "tests/it/node_http_proxy.rs::respects_no_proxy_exclusions",
+    "node HTTP proxy resolution > resolves HTTP and HTTPS proxy URLs": "tests/it/node_http_proxy.rs::resolves_http_and_https_proxy_urls",
+    "node HTTP proxy resolution > prefers scoped proxy env aliases before process env aliases": "tests/it/node_http_proxy.rs::prefers_scoped_proxy_env_aliases_before_process_env_aliases",
+    "node HTTP proxy resolution > rejects SOCKS and PAC proxy URLs explicitly": "tests/it/node_http_proxy.rs::rejects_socks_and_pac_proxy_urls_explicitly",
+    "node HTTP proxy resolution > handles subdomain wildcards, IPv6, and ports in NO_PROXY": "tests/it/node_http_proxy.rs::handles_subdomain_wildcards_ipv6_and_ports_in_no_proxy"
   },
   "test/validation.test.ts": {
     "validateToolArguments > still validates when Function constructor is unavailable": {

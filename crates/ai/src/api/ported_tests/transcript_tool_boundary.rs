@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::context;
-use crate::utils::transcript::resolve_transcript_tools;
+use crate::utils::transcript::{TranscriptToolSupport, resolve_transcript_tools};
 
 fn tool(name: &str, description: &str) -> Value {
     json!({"name": name, "description": description, "parameters": {"type": "object", "properties": {}}})
@@ -17,9 +17,9 @@ fn messages() -> Vec<Value> {
     ]
 }
 
-fn resolved(count: usize, additions: bool) -> (Vec<Value>, usize) {
+fn resolved(count: usize, support: TranscriptToolSupport) -> (Vec<Value>, usize) {
     let context = context(json!({"messages": messages()[..count].to_vec()}));
-    let tools = resolve_transcript_tools(&context.messages, additions);
+    let tools = resolve_transcript_tools(&context.messages, support);
     (
         tools
             .request_tools
@@ -36,13 +36,13 @@ fn described(name: &str, description: &str) -> Value {
 
 #[test]
 fn resolves_the_top_level_tool_boundary_per_transport() {
-    let (tools, folded) = resolved(2, true);
+    let (tools, folded) = resolved(2, TranscriptToolSupport::Additions);
     assert_eq!(
         (tools, folded),
         (vec![described("base_tool", "base_tool tool")], 2)
     );
 
-    let (tools, folded) = resolved(4, true);
+    let (tools, folded) = resolved(4, TranscriptToolSupport::Additions);
     assert_eq!(
         (tools, folded),
         (
@@ -59,6 +59,10 @@ fn resolves_the_top_level_tool_boundary_per_transport() {
         described("drop_tool", "drop_tool tool"),
         described("late_tool", "y"),
     ];
-    assert_eq!(resolved(5, true), (expected.clone(), 5));
-    assert_eq!(resolved(5, false), (expected, 5));
+    assert_eq!(
+        resolved(5, TranscriptToolSupport::Additions),
+        (expected.clone(), 5)
+    );
+    assert_eq!(resolved(5, TranscriptToolSupport::None), (expected, 5));
+    assert_eq!(resolved(5, TranscriptToolSupport::Changes), (Vec::new(), 0));
 }

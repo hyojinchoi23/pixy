@@ -775,6 +775,7 @@ pub struct StreamOptions {
     pub transport: Option<String>,
     pub max_retries: u32,
     pub max_retry_delay_ms: Option<u64>,
+    pub deferred: Option<DeferredRequest>,
     pub env: ProviderEnv,
     #[serde(skip)]
     pub session_env: ProviderEnv,
@@ -794,6 +795,8 @@ pub struct StreamOptions {
     pub extra_ca: Arc<crate::utils::http::ExtraCa>,
     #[serde(skip)]
     pub hooks: Option<Arc<dyn StreamHooks>>,
+    #[serde(skip)]
+    pub telemetry: Option<pixy_telemetry::SpanHandle>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -818,6 +821,34 @@ pub struct DeferredFetchOptions {
 }
 
 pub type DeferredCancelOptions = StreamOptions;
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum DeferredRequest {
+    Flag(bool),
+    Window {
+        #[serde(default)]
+        window: Option<String>,
+    },
+}
+
+impl DeferredRequest {
+    pub fn is_requested(&self) -> bool {
+        !matches!(self, Self::Flag(false))
+    }
+}
+
+impl AssistantMessage {
+    pub fn deferred(&self) -> Option<DeferredHandle> {
+        serde_json::from_value(self.metadata.get("deferred")?.clone()).ok()
+    }
+
+    pub fn set_deferred(&mut self, handle: &DeferredHandle) {
+        if let Ok(value) = serde_json::to_value(handle) {
+            self.metadata.insert("deferred".into(), value);
+        }
+    }
+}
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

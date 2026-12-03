@@ -48,3 +48,177 @@ async fn keeps_impersonating_model_headers_over_the_identity_user_agent() {
         Some("GitHubCopilotChat/0.35.0")
     );
 }
+
+mod models_wrapper {
+    use std::sync::Arc;
+
+    use pixy_ai::{
+        auth::types::ProviderAuth,
+        models::{
+            ApiStreamOptions, CreateModelsOptions, CreateProviderOptions, ModelsRequestTransforms,
+            ProviderApis, ProviderStreams, create_models, create_provider,
+        },
+        types::{
+            AnyModel, AssistantMessageEventStream, SimpleStreamOptions, StreamError,
+            TranscriptContext,
+        },
+        utils::identity::{ClientIdentity, with_client_identity},
+    };
+    use serde_json::json;
+
+    use crate::{
+        completions_support::{completions_model, ok_script},
+        provider_support::Script,
+        support::models::{AmbientAuth, chat_context},
+    };
+
+    struct Completions;
+
+    impl ProviderStreams for Completions {
+        fn stream(
+            &self,
+            model: Arc<pixy_ai::types::Model>,
+            context: TranscriptContext,
+            options: ApiStreamOptions,
+        ) -> Result<AssistantMessageEventStream, StreamError> {
+            pixy_ai::api::openai_completions::stream_simple(
+                model,
+                context,
+                SimpleStreamOptions {
+                    stream: options.stream,
+                    ..Default::default()
+                },
+            )
+        }
+
+        fn stream_simple(
+            &self,
+            model: Arc<pixy_ai::types::Model>,
+            context: TranscriptContext,
+            options: SimpleStreamOptions,
+        ) -> Result<AssistantMessageEventStream, StreamError> {
+            pixy_ai::api::openai_completions::stream_simple(model, context, options)
+        }
+    }
+
+    fn identity(value: serde_json::Value) -> ClientIdentity {
+        serde_json::from_value(value).expect("identity")
+    }
+
+    fn attribution(name: &str) -> serde_json::Value {
+        json!({"name": name, "url": "https://acme.example"})
+    }
+
+    async fn send(
+        script: Arc<Script>,
+        run: impl AsyncFnOnce(SimpleStreamOptions),
+    ) -> pixy_ai::utils::http::HttpRequest {
+        let mut options = SimpleStreamOptions::default();
+        options.stream.fetch = Some(script.clone());
+        options.stream.api_key = Some("key".into());
+        run(options).await;
+        script.requests().remove(0)
+    }
+
+    #[tokio::test]
+    async fn merges_request_identity_over_the_models_and_wrapper_identities() {
+        let model = Arc::new(completions_model(json!({
+            "provider": "openrouter",
+            "baseUrl": "https://openrouter.ai/api/v1",
+        })));
+        let mut provider = CreateProviderOptions::new(
+            "openrouter",
+            ProviderAuth {
+                api_key: Some(Arc::new(AmbientAuth)),
+                oauth: None,
+            },
+        );
+        provider.models = vec![AnyModel::Chat(model.clone())];
+        provider.api = Some(ProviderApis::Single(Arc::new(Completions)));
+        let mut models = create_models(CreateModelsOptions {
+            identity: Some(identity(
+                json!({"attribution": attribution("models"), "userAgent": "short"}),
+            )),
+            ..Default::default()
+        });
+        models.set_provider(create_provider(provider).expect("provider"));
+        let models = Arc::new(models);
+
+        let direct = send(ok_script(), async |options| {
+            models
+                .complete_simple(
+                    model.clone(),
+                    chat_context(),
+                    options,
+                    ModelsRequestTransforms::default(),
+                )
+                .await
+                .expect("result");
+        })
+        .await;
+        assert_eq!(
+            direct.headers.get("user-agent").map(String::as_str),
+            Some("pi")
+        );
+        assert_eq!(
+            direct.headers.get("x-openrouter-title").map(String::as_str),
+            Some("models")
+        );
+
+        let wrapped = with_client_identity(
+            models.clone(),
+            identity(json!({"attribution": attribution("wrapper")})),
+        );
+        let through_wrapper = send(ok_script(), async |options| {
+            wrapped
+                .complete_simple(
+                    model.clone(),
+                    chat_context(),
+                    options,
+                    ModelsRequestTransforms::default(),
+                )
+                .await
+                .expect("result");
+        })
+        .await;
+        assert_eq!(
+            through_wrapper
+                .headers
+                .get("user-agent")
+                .map(String::as_str),
+            Some("pi")
+        );
+        assert_eq!(
+            through_wrapper
+                .headers
+                .get("x-openrouter-title")
+                .map(String::as_str),
+            Some("wrapper")
+        );
+        assert!(Arc::ptr_eq(
+            &wrapped
+                .get_model("openrouter", "test-model")
+                .expect("model"),
+            &model
+        ));
+
+        let from_request = send(ok_script(), async |mut options| {
+            options.stream.identity = identity(json!({"attribution": null}));
+            wrapped
+                .complete_simple(
+                    model.clone(),
+                    chat_context(),
+                    options,
+                    ModelsRequestTransforms::default(),
+                )
+                .await
+                .expect("result");
+        })
+        .await;
+        assert!(!from_request.headers.contains_key("x-openrouter-title"));
+        assert_eq!(
+            from_request.headers.get("user-agent").map(String::as_str),
+            Some("pi")
+        );
+    }
+}

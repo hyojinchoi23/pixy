@@ -282,5 +282,6 @@ pub(super) fn folded_system_messages(
     context: &TranscriptContext,
     compat: &ResolvedCompat<'_>,
 ) -> usize {
-    resolve_transcript_tools(&context.messages, compat.tool_additions()).folded_system_messages
+    resolve_transcript_tools(&context.messages, compat.tool_additions().into())
+        .folded_system_messages
 }

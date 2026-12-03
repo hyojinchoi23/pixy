@@ -63,6 +63,7 @@ pub(super) struct ScopeGuard {
 impl Drop for ScopeGuard {
     fn drop(&mut self) {
         self.shared.scopes.lock().remove(&self.id);
+        self.shared.reg.release_model_streams(Some(self.id));
     }
 }
 
@@ -192,6 +193,7 @@ impl ExtShared {
 
     fn rebind(self: &Arc<Self>, api: ExtensionAPI) -> ExtensionResult<()> {
         *self.api.lock() = api;
+        self.reg.release_model_streams(None);
         let stale: Vec<Subscription> = self.subscriptions.lock().drain().map(|(_, s)| s).collect();
         for subscription in stale {
             subscription.unsubscribe();
@@ -303,6 +305,7 @@ fn start_extension(
 
 impl Drop for ExtShared {
     fn drop(&mut self) {
+        self.reg.release_model_streams(None);
         if let Some(stop) = self.stop.lock().take() {
             let _ = stop.send(());
         }

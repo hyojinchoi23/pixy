@@ -2601,3 +2601,32 @@ async fn cancels_login_while_the_credential_store_is_still_waiting_for_its_lock(
     assert_eq!(failure(result).kind, AuthErrorKind::Cancelled);
     assert_eq!(updated.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn keeps_the_underlying_reason_in_wrapped_oauth_refresh_errors() {
+    let credentials = Arc::new(InMemoryCredentialStore::default());
+    put(&credentials, "p1", expired("old", "r")).await;
+    let mut models = create_models(CreateModelsOptions {
+        credentials: Some(credentials),
+        ..Default::default()
+    });
+    models.set_provider(
+        oauth_provider("p1", |_| {
+            Box::pin(async {
+                Err(AuthError::new(
+                    AuthErrorKind::Auth,
+                    "token refresh failed (400): invalid_grant",
+                ))
+            })
+        })
+        .build(),
+    );
+    let error = match models.get_auth("p1", Default::default()).await {
+        Err(error) => error,
+        Ok(_) => panic!("refresh should fail"),
+    };
+    assert_eq!(
+        error.message,
+        "OAuth refresh failed for p1: token refresh failed (400): invalid_grant"
+    );
+}

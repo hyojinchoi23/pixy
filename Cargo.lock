@@ -1898,6 +1898,7 @@ dependencies = [
  "indexmap",
  "percent-encoding",
  "pixy-schema",
+ "pixy-telemetry",
  "rand 0.9.5",
  "rcgen",
  "regex",

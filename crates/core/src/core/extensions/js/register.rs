@@ -114,8 +114,26 @@ pub(super) struct RegState {
 }
 
 struct ModelStreamEntry {
+    scope: u64,
     stream: tokio::sync::Mutex<AssistantMessageEventStream>,
     cancel: CancellationToken,
+}
+
+impl RegState {
+    pub(super) fn release_model_streams(&self, scope: Option<u64>) {
+        let released: Vec<Arc<ModelStreamEntry>> = {
+            let mut streams = self.model_streams.lock();
+            let ids: Vec<u64> = streams
+                .iter()
+                .filter(|(_, entry)| scope.is_none_or(|scope| entry.scope == scope))
+                .map(|(id, _)| *id)
+                .collect();
+            ids.iter().filter_map(|id| streams.remove(id)).collect()
+        };
+        for entry in released {
+            entry.cancel.cancel();
+        }
+    }
 }
 
 pub struct JsRenderComponent {
@@ -200,7 +218,6 @@ pub(super) fn dispatch(
         "models.complete" => models_complete(shared, scope, arg),
         "models.stream" => models_stream_start(shared, scope, arg),
         "models.streamNext" => models_stream_next(shared, arg),
-        "models.streamCancel" => ready(models_stream_cancel(shared, arg)),
         "models.classify" => models_classify(shared, scope, arg),
         "models.getApiKeyAndHeaders" => models_auth(shared, scope, arg, false),
         "models.getApiKeyForProvider" => models_auth(shared, scope, arg, true),
@@ -1757,6 +1774,7 @@ fn models_stream_start(shared: &Arc<ExtShared>, scope: u64, arg: &Value) -> Brid
         shared.reg.model_streams.lock().insert(
             id,
             Arc::new(ModelStreamEntry {
+                scope,
                 stream: tokio::sync::Mutex::new(stream),
                 cancel,
             }),
@@ -1787,14 +1805,6 @@ fn models_stream_next(shared: &Arc<ExtShared>, arg: &Value) -> BridgeReply {
             }
         }
     })
-}
-
-fn models_stream_cancel(shared: &Arc<ExtShared>, arg: &Value) -> Reply {
-    let id = arg.get("id").and_then(Value::as_u64).unwrap_or_default();
-    if let Some(entry) = shared.reg.model_streams.lock().remove(&id) {
-        entry.cancel.cancel();
-    }
-    Ok(Value::Null)
 }
 
 fn models_classify(shared: &Arc<ExtShared>, scope: u64, arg: &Value) -> BridgeReply {

@@ -10,7 +10,10 @@ use tokio_util::sync::CancellationToken;
 mod lazy;
 mod provider;
 
-pub use lazy::{LazyStreamObserver, lazy_stream};
+pub use crate::telemetry::ai_telemetry_schema;
+pub use lazy::{
+    LazyApi, LazyApiCapabilities, LazyApiLoad, LazyStreamObserver, lazy_api, lazy_stream,
+};
 pub use provider::{
     ApiStreamOptions, ConfiguredProvider, CreateProviderOptions, FetchModels, FetchModelsFuture,
     FilterAllModels, FilterModels, ModelsPersistence, ModelsPublication, Provider, ProviderApis,
@@ -564,6 +567,7 @@ pub struct Models {
     providers: IndexMap<String, Arc<dyn Provider>>,
     session_resources: Arc<crate::session_resources::SessionResources>,
     identity: Option<ClientIdentity>,
+    telemetry_instruments: crate::telemetry::TelemetryInstruments,
 }
 
 pub fn create_models(options: CreateModelsOptions) -> Models {
@@ -586,6 +590,7 @@ pub fn create_models(options: CreateModelsOptions) -> Models {
         providers: IndexMap::new(),
         session_resources: Arc::default(),
         identity: options.identity,
+        telemetry_instruments: Default::default(),
     }
 }
 
@@ -1297,6 +1302,16 @@ impl Models {
     ) -> AssistantMessageEventStream {
         let transcript = normalize_context(context);
         let signal = options.stream.signal.clone();
+        let observer = crate::telemetry::observe_model_request(
+            &self.telemetry_instruments,
+            &model,
+            options.stream.telemetry.as_ref(),
+            options
+                .api
+                .get("reasoning")
+                .and_then(serde_json::Value::as_str),
+            false,
+        );
         let models = self.clone();
         let setup_model = model.clone();
         lazy_stream(
@@ -1311,7 +1326,7 @@ impl Models {
                     .stream(request_model, transcript, options)
                     .map_err(|error| AuthError::new(AuthErrorKind::Stream, error.message))
             },
-            None,
+            Some(observer),
             signal,
         )
     }
@@ -1337,6 +1352,17 @@ impl Models {
     ) -> AssistantMessageEventStream {
         let transcript = normalize_context(context);
         let signal = options.stream.signal.clone();
+        let reasoning = options
+            .reasoning
+            .and_then(|level| serde_json::to_value(level).ok())
+            .and_then(|value| value.as_str().map(str::to_owned));
+        let observer = crate::telemetry::observe_model_request(
+            &self.telemetry_instruments,
+            &model,
+            options.stream.telemetry.as_ref(),
+            reasoning.as_deref(),
+            false,
+        );
         let models = self.clone();
         let setup_model = model.clone();
         lazy_stream(
@@ -1351,7 +1377,7 @@ impl Models {
                     .stream_simple(request_model, transcript, options)
                     .map_err(|error| AuthError::new(AuthErrorKind::Stream, error.message))
             },
-            None,
+            Some(observer),
             signal,
         )
     }
@@ -1376,6 +1402,13 @@ impl Models {
         transforms: ModelsRequestTransforms,
     ) -> AssistantMessageEventStream {
         let signal = options.stream.signal.clone();
+        let observer = crate::telemetry::observe_model_request(
+            &self.telemetry_instruments,
+            &model,
+            options.stream.telemetry.as_ref(),
+            None,
+            true,
+        );
         let models = self.clone();
         let setup_model = model.clone();
         lazy_stream(
@@ -1399,7 +1432,7 @@ impl Models {
                     })?
                     .map_err(|error| AuthError::new(AuthErrorKind::Stream, error.message))
             },
-            None,
+            Some(observer),
             signal,
         )
     }

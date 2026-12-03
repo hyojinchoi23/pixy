@@ -145,7 +145,9 @@ fn exec(shared: &Arc<ExtShared>, arg: Value) -> BridgeReply {
             signal_of(&shared, scope, reference.get("source")?)
         });
         let options = ExecOptions {
-            cwd: text(&arg, "cwd").map(PathBuf::from),
+            cwd: text(&arg, "cwd").map(|cwd| {
+                PathBuf::from(crate::utils::paths::plugin_path_text(&cwd, cfg!(windows)))
+            }),
             timeout: timeout_of(&arg),
             max_buffer: arg
                 .get("maxBuffer")
@@ -763,7 +765,9 @@ fn session_call(shared: &Arc<ExtShared>, name: &str, scope: u64, arg: Value) -> 
         "id" => Ok(json!(sm.get_session_id())),
         "name" => Ok(sm.get_session_name().map_or(Value::Null, Value::String)),
         "dir" => Ok(json!(sm.get_session_dir().to_string_lossy())),
-        "cwd" => Ok(json!(sm.get_cwd().to_string_lossy())),
+        "cwd" => Ok(json!(
+            crate::utils::paths::strip_verbatim_prefix(sm.get_cwd()).to_string_lossy()
+        )),
         "header" => Ok(entry_json(sm.get_header())),
         "persisted" => Ok(json!(sm.is_persisted())),
         other => Err(format!("Unknown host call \"session.{other}\"")),
@@ -780,7 +784,9 @@ fn ctx_call(shared: &Arc<ExtShared>, name: &str, scope: u64, arg: Value) -> Repl
             ExtensionMode::Print => "print",
         })),
         "hasUI" => Ok(json!(ctx.has_ui()?)),
-        "cwd" => Ok(json!(ctx.cwd()?.to_string_lossy())),
+        "cwd" => Ok(json!(
+            crate::utils::paths::strip_verbatim_prefix(&ctx.cwd()?).to_string_lossy()
+        )),
         "model" => match ctx.model()? {
             Some(model) => encode(&*model),
             None => Ok(Value::Null),

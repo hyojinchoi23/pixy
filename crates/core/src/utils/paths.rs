@@ -209,19 +209,46 @@ fn is_unicode_space(ch: char) -> bool {
     )
 }
 
+/// Turn a Windows extended-length path (`\\?\C:\dir`, `\\?\UNC\host\share`) into the plain form Node reports.
+/// Other paths, including verbatim paths that have no plain equivalent, are returned unchanged.
+pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path.to_owned();
+    };
+    let Some(rest) = text.strip_prefix(r"\\?\") else {
+        return path.to_owned();
+    };
+    if let Some(share) = rest.strip_prefix("UNC\\") {
+        return PathBuf::from(format!(r"\\{share}"));
+    }
+    let bytes = rest.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return PathBuf::from(rest);
+    }
+    path.to_owned()
+}
+
+/// Path text a plugin passes to `pi.fs` or `pi.exec`: Node accepts `/` as a separator on Windows,
+/// so it is mapped to `\` there, and extended-length prefixes are dropped.
+pub fn plugin_path_text(raw: &str, windows: bool) -> String {
+    if !windows {
+        return raw.to_owned();
+    }
+    let plain = strip_verbatim_prefix(Path::new(raw));
+    let text = plain.to_string_lossy();
+    if text.starts_with(r"\\?\") {
+        return text.into_owned();
+    }
+    text.replace('/', "\\")
+}
+
 /// Resolve a path to its canonical (real) form, following symlinks.
 /// Falls back to the raw path if resolution fails, so callers never crash on missing entries.
+/// On Windows the extended-length prefix is removed.
 pub fn canonicalize_path(path: &Path) -> PathBuf {
     match fs::canonicalize(path) {
-        Ok(real) => {
-            let text = real.to_string_lossy();
-            match text.strip_prefix(r"\\?\") {
-                Some(stripped) if cfg!(windows) && !stripped.starts_with("UNC\\") => {
-                    PathBuf::from(stripped)
-                }
-                _ => real,
-            }
-        }
+        Ok(real) if cfg!(windows) => strip_verbatim_prefix(&real),
+        Ok(real) => real,
         Err(_) => path.to_owned(),
     }
 }

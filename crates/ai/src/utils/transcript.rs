@@ -3,7 +3,9 @@ use std::{collections::HashSet, sync::Arc};
 use indexmap::IndexMap;
 
 use super::text::content_text;
-use crate::types::{Content, Context, Message, SystemMessage, Tool, TranscriptContext};
+use crate::types::{
+    Content, Context, Message, SystemMessage, Tool, ToolReference, TranscriptContext,
+};
 
 pub fn normalize_context(context: Context) -> TranscriptContext {
     let Context {
@@ -105,10 +107,36 @@ pub(crate) struct TranscriptTools {
     pub folded_system_messages: usize,
 }
 
-pub(crate) fn resolve_transcript_tools(messages: &[Message], additions: bool) -> TranscriptTools {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TranscriptToolSupport {
+    None,
+    Additions,
+    Changes,
+}
+
+impl From<bool> for TranscriptToolSupport {
+    fn from(additions: bool) -> Self {
+        if additions {
+            Self::Additions
+        } else {
+            Self::None
+        }
+    }
+}
+
+pub(crate) fn resolve_transcript_tools(
+    messages: &[Message],
+    support: TranscriptToolSupport,
+) -> TranscriptTools {
+    if support == TranscriptToolSupport::Changes {
+        return TranscriptTools {
+            request_tools: Vec::new(),
+            folded_system_messages: 0,
+        };
+    }
     let system_messages: Vec<_> = messages.iter().filter_map(system_message).collect();
     let mut folded = system_messages.len();
-    if additions {
+    if support == TranscriptToolSupport::Additions {
         folded = usize::from(matches!(messages.first(), Some(Message::System(_))));
         let mut declared = HashSet::new();
         for (index, message) in system_messages.iter().enumerate() {
@@ -125,5 +153,53 @@ pub(crate) fn resolve_transcript_tools(messages: &[Message], additions: bool) ->
     TranscriptTools {
         request_tools: current_tools(system_messages[..folded].iter().copied()),
         folded_system_messages: folded,
+    }
+}
+
+pub fn to_tool_declaration(tool: &Tool) -> Tool {
+    tool.clone()
+}
+
+pub fn declarations_equal(left: &Tool, right: &Tool) -> bool {
+    serde_json::to_string(&to_tool_declaration(left)).ok()
+        == serde_json::to_string(&to_tool_declaration(right)).ok()
+}
+
+#[derive(Clone, Debug)]
+pub struct ToolStateChanges {
+    pub tools_added: Vec<Tool>,
+    pub tools_removed: Vec<ToolReference>,
+}
+
+pub fn get_tool_state_changes(previous: &[Tool], current: &[Tool]) -> ToolStateChanges {
+    let previous_tools: IndexMap<&str, &Tool> = previous
+        .iter()
+        .map(|tool| (tool.name.as_str(), tool))
+        .collect();
+    let current_tools: IndexMap<&str, &Tool> = current
+        .iter()
+        .map(|tool| (tool.name.as_str(), tool))
+        .collect();
+    ToolStateChanges {
+        tools_added: current
+            .iter()
+            .filter(|tool| {
+                previous_tools
+                    .get(tool.name.as_str())
+                    .is_none_or(|before| !declarations_equal(before, tool))
+            })
+            .map(to_tool_declaration)
+            .collect(),
+        tools_removed: previous
+            .iter()
+            .filter(|tool| {
+                current_tools
+                    .get(tool.name.as_str())
+                    .is_none_or(|after| !declarations_equal(tool, after))
+            })
+            .map(|tool| ToolReference {
+                name: tool.name.clone(),
+            })
+            .collect(),
     }
 }

@@ -43,6 +43,7 @@ pub(crate) struct RetryOptions<'a> {
     pub timeout_ms: u64,
     pub signal: Option<&'a CancellationToken>,
     pub error_prefix: Option<&'a str>,
+    pub no_retry_statuses: &'a [u16],
 }
 
 pub(crate) struct RequestError {
@@ -169,7 +170,10 @@ where
             Err(error) => (error, HttpHeaders::new(), None, true, None),
         };
 
-        if !can_retry || retry_index == options.max_retries {
+        let blocked = response
+            .as_ref()
+            .is_some_and(|response| options.no_retry_statuses.contains(&response.status));
+        if !can_retry || blocked || retry_index == options.max_retries {
             let error = match (
                 options.error_prefix,
                 response.as_ref().map(|response| response.status),

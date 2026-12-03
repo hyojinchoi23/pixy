@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[[bin]]
+name = "pixy-ai"
+path = "src/bin/pixy-ai.rs"
+
 [dependencies]
 async-compression = { version = "0.4", default-features = false, features = ["gzip", "zstd", "tokio"] }
 base64 = "0.22"
@@ -20,6 +24,7 @@ hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy", "to
 indexmap = { version = "2", features = ["serde"] }
 rand = "0.9"
 pixy-schema = { path = "../schema" }
+pixy-telemetry = { path = "../telemetry" }
 percent-encoding = "2"
 regex = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

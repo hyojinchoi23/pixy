@@ -303,7 +303,12 @@ async fn does_not_fall_back_to_env_after_oauth_refresh_failure() -> TestResult {
         .err()
         .ok_or("OAuth refresh should fail")?;
     assert_eq!(error.kind, AuthErrorKind::OAuth);
-    assert_eq!(error.message, "OAuth refresh failed for custom");
+    assert!(
+        error
+            .message
+            .starts_with("OAuth refresh failed for custom: ")
+    );
+    assert!(error.message.contains("invalid_grant"));
     assert!(
         error
             .source()

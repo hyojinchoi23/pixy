@@ -4,12 +4,39 @@ use crate::types::{Model, ProviderHeaders};
 
 use super::openrouter_cost::is_openrouter_target;
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default)]
 pub struct ClientIdentity {
     pub user_agent: Option<UserAgentMode>,
     pub attribution: Option<ClientAttribution>,
+    pub attribution_disabled: bool,
     pub version: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClientIdentityInput {
+    user_agent: Option<UserAgentMode>,
+    #[serde(default, deserialize_with = "present_or_null")]
+    attribution: Option<Option<ClientAttribution>>,
+    version: Option<String>,
+}
+
+fn present_or_null<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<ClientAttribution>>, D::Error> {
+    Option::<ClientAttribution>::deserialize(deserializer).map(Some)
+}
+
+impl<'de> Deserialize<'de> for ClientIdentity {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let input = ClientIdentityInput::deserialize(deserializer)?;
+        Ok(Self {
+            user_agent: input.user_agent,
+            attribution_disabled: matches!(input.attribution, Some(None)),
+            attribution: input.attribution.flatten(),
+            version: input.version,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -85,10 +112,16 @@ pub fn merge_client_identity(base: &ClientIdentity, overrides: &ClientIdentity) 
             .user_agent
             .clone()
             .or_else(|| base.user_agent.clone()),
-        attribution: overrides
-            .attribution
-            .clone()
-            .or_else(|| base.attribution.clone()),
+        attribution: if overrides.attribution_disabled {
+            None
+        } else {
+            overrides
+                .attribution
+                .clone()
+                .or_else(|| base.attribution.clone())
+        },
+        attribution_disabled: overrides.attribution_disabled
+            || (overrides.attribution.is_none() && base.attribution_disabled),
         version: overrides.version.clone().or_else(|| base.version.clone()),
     }
 }
@@ -113,4 +146,143 @@ pub fn get_open_code_session_headers_for(
         headers.insert("x-opencode-session".into(), Some(session_id.into()));
     }
     headers
+}
+
+pub struct ClientIdentityModels {
+    models: std::sync::Arc<crate::models::Models>,
+    identity: ClientIdentity,
+}
+
+pub fn with_client_identity(
+    models: std::sync::Arc<crate::models::Models>,
+    identity: ClientIdentity,
+) -> ClientIdentityModels {
+    ClientIdentityModels { models, identity }
+}
+
+impl std::ops::Deref for ClientIdentityModels {
+    type Target = crate::models::Models;
+
+    fn deref(&self) -> &Self::Target {
+        &self.models
+    }
+}
+
+impl ClientIdentityModels {
+    fn merged(&self, request: &ClientIdentity) -> ClientIdentity {
+        merge_client_identity(&self.identity, request)
+    }
+
+    pub fn stream(
+        &self,
+        model: std::sync::Arc<Model>,
+        context: crate::types::Context,
+        mut options: crate::models::ApiStreamOptions,
+        transforms: crate::models::ModelsRequestTransforms,
+    ) -> crate::types::AssistantMessageEventStream {
+        options.stream.identity = self.merged(&options.stream.identity);
+        self.models.stream(model, context, options, transforms)
+    }
+
+    pub async fn complete(
+        &self,
+        model: std::sync::Arc<Model>,
+        context: crate::types::Context,
+        mut options: crate::models::ApiStreamOptions,
+        transforms: crate::models::ModelsRequestTransforms,
+    ) -> Result<crate::types::SharedAssistantMessage, crate::types::StreamError> {
+        options.stream.identity = self.merged(&options.stream.identity);
+        self.models
+            .complete(model, context, options, transforms)
+            .await
+    }
+
+    pub fn stream_simple(
+        &self,
+        model: std::sync::Arc<Model>,
+        context: crate::types::Context,
+        mut options: crate::types::SimpleStreamOptions,
+        transforms: crate::models::ModelsRequestTransforms,
+    ) -> crate::types::AssistantMessageEventStream {
+        options.stream.identity = self.merged(&options.stream.identity);
+        self.models
+            .stream_simple(model, context, options, transforms)
+    }
+
+    pub async fn complete_simple(
+        &self,
+        model: std::sync::Arc<Model>,
+        context: crate::types::Context,
+        mut options: crate::types::SimpleStreamOptions,
+        transforms: crate::models::ModelsRequestTransforms,
+    ) -> Result<crate::types::SharedAssistantMessage, crate::types::StreamError> {
+        options.stream.identity = self.merged(&options.stream.identity);
+        self.models
+            .complete_simple(model, context, options, transforms)
+            .await
+    }
+
+    pub fn stream_deferred(
+        &self,
+        model: std::sync::Arc<Model>,
+        handle: crate::types::DeferredHandle,
+        mut options: crate::types::DeferredFetchOptions,
+        transforms: crate::models::ModelsRequestTransforms,
+    ) -> crate::types::AssistantMessageEventStream {
+        options.stream.identity = self.merged(&options.stream.identity);
+        self.models
+            .stream_deferred(model, handle, options, transforms)
+    }
+
+    pub async fn fetch_deferred(
+        &self,
+        model: std::sync::Arc<Model>,
+        handle: crate::types::DeferredHandle,
+        mut options: crate::types::DeferredFetchOptions,
+        transforms: crate::models::ModelsRequestTransforms,
+    ) -> Result<crate::types::SharedAssistantMessage, crate::types::StreamError> {
+        options.stream.identity = self.merged(&options.stream.identity);
+        self.models
+            .fetch_deferred(model, handle, options, transforms)
+            .await
+    }
+
+    pub async fn cancel_deferred(
+        &self,
+        model: std::sync::Arc<Model>,
+        handle: crate::types::DeferredHandle,
+        mut options: crate::types::DeferredCancelOptions,
+        transforms: crate::models::ModelsRequestTransforms,
+    ) -> crate::auth::types::AuthResultValue<()> {
+        options.identity = self.merged(&options.identity);
+        self.models
+            .cancel_deferred(model, handle, options, transforms)
+            .await
+    }
+
+    pub async fn generate_images_with(
+        &self,
+        model: std::sync::Arc<crate::types::ImageModel>,
+        context: crate::types::ImagesContext,
+        mut options: crate::types::ImagesOptions,
+        transforms: crate::models::ModelsRequestTransforms,
+    ) -> crate::types::AssistantImages {
+        options.stream.identity = self.merged(&options.stream.identity);
+        self.models
+            .generate_images_with(model, context, options, transforms)
+            .await
+    }
+
+    pub async fn classify_with(
+        &self,
+        model: std::sync::Arc<crate::types::ClassifierModel>,
+        context: crate::types::ClassifierContext,
+        mut options: crate::types::ClassifierOptions,
+        transforms: crate::models::ModelsRequestTransforms,
+    ) -> crate::types::ClassifierResult {
+        options.stream.identity = self.merged(&options.stream.identity);
+        self.models
+            .classify_with(model, context, options, transforms)
+            .await
+    }
 }

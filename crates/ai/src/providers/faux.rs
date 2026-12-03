@@ -18,7 +18,8 @@ use crate::{
     },
     types::{
         AnyModel, AssistantContent, AssistantMessage, AssistantMessageEvent,
-        AssistantMessageEventStream, CacheRetention, Content, ImageContent, InputContent,
+        AssistantMessageEventStream, CacheRetention, Content, DeferredCancelOptions,
+        DeferredFetchOptions, DeferredHandle, DeferredRequest, ImageContent, InputContent,
         InputModality, Message, Model, ModelCostRates, ModelInputLimits, SharedAssistantMessage,
         SimpleStreamOptions, StopReason, StreamError, StreamOptions, TextContent, ThinkingContent,
         ToolCall, ToolResultMessage, TranscriptContext, Usage,
@@ -113,6 +114,7 @@ impl From<Vec<FauxContentBlock>> for FauxContent {
 #[derive(Clone, Debug, Default)]
 pub struct FauxAssistantMessageOptions {
     pub stop_reason: Option<StopReason>,
+    pub deferred: Option<DeferredHandle>,
     pub error_message: Option<String>,
     pub response_id: Option<String>,
     pub timestamp: Option<i64>,
@@ -122,7 +124,7 @@ pub fn faux_assistant_message(
     content: impl Into<FauxContent>,
     options: FauxAssistantMessageOptions,
 ) -> AssistantMessage {
-    AssistantMessage {
+    let mut message = AssistantMessage {
         content: content.into().0,
         api: DEFAULT_API.into(),
         provider: DEFAULT_PROVIDER.into(),
@@ -136,12 +138,18 @@ pub fn faux_assistant_message(
         error_message: options.error_message,
         duration_ms: None,
         metadata: Map::new(),
+    };
+    if let Some(handle) = &options.deferred {
+        message.set_deferred(handle);
     }
+    message
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct FauxProviderState {
     pub call_count: usize,
+    pub deferred_fetch_count: usize,
+    pub cancelled_deferred: Vec<DeferredHandle>,
 }
 
 #[derive(Clone)]
@@ -169,7 +177,14 @@ impl From<AssistantMessage> for FauxResponseStep {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct FauxDeferredOptions {
+    pub pending_fetches: usize,
+    pub poll_after_ms: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct RegisterFauxProviderOptions {
+    pub deferred: Option<FauxDeferredOptions>,
     pub api: Option<String>,
     pub provider: Option<String>,
     pub models: Vec<FauxModelDefinition>,
@@ -400,6 +415,21 @@ fn create_error_message(
     message
 }
 
+fn create_deferred_message(model: &Model, handle: &DeferredHandle) -> AssistantMessage {
+    let mut message = faux_assistant_message(
+        Vec::<FauxContentBlock>::new(),
+        FauxAssistantMessageOptions {
+            stop_reason: Some(StopReason::Deferred),
+            ..Default::default()
+        },
+    );
+    message.api = model.api.clone();
+    message.provider = model.provider.clone();
+    message.model = model.id.clone();
+    message.set_deferred(handle);
+    message
+}
+
 fn create_aborted_message(partial: &SharedAssistantMessage) -> AssistantMessage {
     let mut aborted = partial.read(AssistantMessage::clone);
     aborted.stop_reason = StopReason::Aborted;
@@ -622,11 +652,23 @@ async fn stream_with_deltas(
     }
 }
 
+struct DeferredEntry {
+    handle: DeferredHandle,
+    step: FauxResponseStep,
+    context: TranscriptContext,
+    options: SimpleStreamOptions,
+    model: Arc<Model>,
+    pending_fetches: usize,
+    cancelled: bool,
+    final_message: Option<AssistantMessage>,
+}
+
 #[derive(Default)]
 struct FauxShared {
     pending: Vec<FauxResponseStep>,
     state: FauxProviderState,
     prompt_cache: PromptCache,
+    deferred: HashMap<String, DeferredEntry>,
 }
 
 struct FauxCore {
@@ -635,6 +677,7 @@ struct FauxCore {
     min_token_size: usize,
     max_token_size: usize,
     tokens_per_second: Option<f64>,
+    deferred: FauxDeferredOptions,
     shared: Mutex<FauxShared>,
 }
 
@@ -729,37 +772,248 @@ impl FauxCore {
             );
             return Ok(());
         };
+        if options
+            .stream
+            .deferred
+            .as_ref()
+            .is_some_and(DeferredRequest::is_requested)
+        {
+            let handle = DeferredHandle {
+                provider: model.provider.clone(),
+                model_id: model.id.clone(),
+                api: model.api.clone(),
+                id: random_id("deferred"),
+                expires_at: None,
+                poll_after_ms: self.deferred.poll_after_ms,
+                data: None,
+            };
+            self.shared().deferred.insert(
+                handle.id.clone(),
+                DeferredEntry {
+                    handle: handle.clone(),
+                    step,
+                    context,
+                    options: options.clone(),
+                    model: model.clone(),
+                    pending_fetches: self.deferred.pending_fetches,
+                    cancelled: false,
+                    final_message: None,
+                },
+            );
+            let pacing = self.pacing(options.stream.signal.clone());
+            return stream_with_deltas(sender, create_deferred_message(model, &handle), pacing)
+                .await;
+        }
+        let message = match self
+            .resolve_response(step, state, model, &context, &options)
+            .await
+        {
+            Ok(message) => message,
+            Err(error) => return Err((sender, error)),
+        };
+        let pacing = self.pacing(options.stream.signal.clone());
+        stream_with_deltas(sender, message, pacing).await
+    }
+
+    fn pacing(&self, signal: Option<CancellationToken>) -> Pacing {
+        Pacing {
+            min_token_size: self.min_token_size,
+            max_token_size: self.max_token_size,
+            tokens_per_second: self.tokens_per_second,
+            signal,
+        }
+    }
+
+    async fn resolve_response(
+        &self,
+        step: FauxResponseStep,
+        state: FauxProviderState,
+        model: &Arc<Model>,
+        context: &TranscriptContext,
+        options: &SimpleStreamOptions,
+    ) -> Result<AssistantMessage, StreamError> {
         let resolved = match step {
             FauxResponseStep::Message(message) => *message,
             FauxResponseStep::Factory(factory) => {
-                let request = FauxRequest {
+                factory(FauxRequest {
                     context: context.clone(),
                     options: options.clone(),
                     state,
                     model: model.clone(),
-                };
-                match factory(request).await {
-                    Ok(message) => message,
-                    Err(error) => return Err((sender, error)),
-                }
+                })
+                .await?
             }
         };
-        let message = {
+        let mut shared = self.shared();
+        Ok(with_usage_estimate(
+            clone_message(resolved, &self.api, &self.provider, &model.id),
+            context,
+            &options.stream,
+            &mut shared.prompt_cache,
+        ))
+    }
+
+    fn fetch_deferred(
+        self: &Arc<Self>,
+        model: Arc<Model>,
+        handle: DeferredHandle,
+        options: DeferredFetchOptions,
+    ) -> AssistantMessageEventStream {
+        let (sender, stream) = AssistantMessageEventStream::channel();
+        self.shared().state.deferred_fetch_count += 1;
+        let core = self.clone();
+        tokio::spawn(async move {
+            tokio::task::yield_now().await;
+            let outcome = core.run_fetch(sender, &model, &handle, &options).await;
+            if let Err((sender, error)) = outcome {
+                let message =
+                    create_error_message(&error.message, &core.api, &core.provider, &model.id);
+                let shared = SharedAssistantMessage::new(message);
+                sender.finish(
+                    AssistantMessageEvent::Error {
+                        reason: StopReason::Error,
+                        error: shared.clone(),
+                    },
+                    shared,
+                );
+            }
+        });
+        stream
+    }
+
+    async fn run_fetch(
+        &self,
+        sender: EventSender,
+        model: &Arc<Model>,
+        handle: &DeferredHandle,
+        options: &DeferredFetchOptions,
+    ) -> Result<(), (EventSender, StreamError)> {
+        if let Some(hooks) = &options.stream.hooks
+            && let Err(error) = hooks
+                .on_response(
+                    &HttpResponseInfo {
+                        status: 200,
+                        headers: Default::default(),
+                    },
+                    model,
+                )
+                .await
+        {
+            return Err((sender, error));
+        }
+        let pacing = self.pacing(options.stream.signal.clone());
+        let pending = {
             let mut shared = self.shared();
-            with_usage_estimate(
-                clone_message(resolved, &self.api, &self.provider, &model.id),
-                &context,
-                &options.stream,
-                &mut shared.prompt_cache,
-            )
+            let Some(entry) = shared.deferred.get_mut(&handle.id).filter(|entry| {
+                entry.handle.provider == handle.provider
+                    && entry.handle.model_id == handle.model_id
+                    && entry.handle.api == handle.api
+            }) else {
+                return Err((
+                    sender,
+                    StreamError::new(format!("Unknown faux deferred response: {}", handle.id)),
+                ));
+            };
+            if entry.cancelled {
+                return Err((
+                    sender,
+                    StreamError::new(format!(
+                        "Faux deferred response was cancelled: {}",
+                        handle.id
+                    )),
+                ));
+            }
+            if entry.pending_fetches > 0 {
+                entry.pending_fetches -= 1;
+                Some(entry.handle.clone())
+            } else {
+                None
+            }
         };
-        let pacing = Pacing {
-            min_token_size: self.min_token_size,
-            max_token_size: self.max_token_size,
-            tokens_per_second: self.tokens_per_second,
-            signal: options.stream.signal.clone(),
+        if let Some(entry_handle) = pending {
+            return stream_with_deltas(
+                sender,
+                create_deferred_message(model, &entry_handle),
+                pacing,
+            )
+            .await;
+        }
+        let existing = self
+            .shared()
+            .deferred
+            .get(&handle.id)
+            .and_then(|entry| entry.final_message.clone());
+        let message = match existing {
+            Some(message) => message,
+            None => {
+                let (step, context, mut submission, entry_model, state) = {
+                    let shared = self.shared();
+                    let Some(entry) = shared.deferred.get(&handle.id) else {
+                        return Err((
+                            sender,
+                            StreamError::new(format!(
+                                "Unknown faux deferred response: {}",
+                                handle.id
+                            )),
+                        ));
+                    };
+                    (
+                        entry.step.clone(),
+                        entry.context.clone(),
+                        entry.options.clone(),
+                        entry.model.clone(),
+                        shared.state.clone(),
+                    )
+                };
+                submission.stream.deferred = None;
+                submission.stream.signal = None;
+                submission.stream.hooks = None;
+                let message = match self
+                    .resolve_response(step, state, &entry_model, &context, &submission)
+                    .await
+                {
+                    Ok(message) => message,
+                    Err(error) => create_error_message(
+                        &error.message,
+                        &self.api,
+                        &self.provider,
+                        &entry_model.id,
+                    ),
+                };
+                if let Some(entry) = self.shared().deferred.get_mut(&handle.id) {
+                    entry.final_message = Some(message.clone());
+                }
+                message
+            }
         };
         stream_with_deltas(sender, message, pacing).await
+    }
+
+    async fn cancel_deferred(
+        &self,
+        model: Arc<Model>,
+        handle: DeferredHandle,
+        options: DeferredCancelOptions,
+    ) -> Result<(), StreamError> {
+        {
+            let mut shared = self.shared();
+            shared.state.cancelled_deferred.push(handle.clone());
+            if let Some(entry) = shared.deferred.get_mut(&handle.id) {
+                entry.cancelled = true;
+            }
+        }
+        if let Some(hooks) = &options.hooks {
+            hooks
+                .on_response(
+                    &HttpResponseInfo {
+                        status: 200,
+                        headers: Default::default(),
+                    },
+                    &model,
+                )
+                .await?;
+        }
+        Ok(())
     }
 }
 
@@ -789,6 +1043,27 @@ impl ProviderStreams for FauxStreams {
         options: SimpleStreamOptions,
     ) -> Result<AssistantMessageEventStream, StreamError> {
         Ok(self.0.stream(model, context, options))
+    }
+
+    fn fetch_deferred(
+        &self,
+        model: Arc<Model>,
+        handle: DeferredHandle,
+        options: DeferredFetchOptions,
+    ) -> Option<Result<AssistantMessageEventStream, StreamError>> {
+        Some(Ok(self.0.fetch_deferred(model, handle, options)))
+    }
+
+    fn cancel_deferred(
+        &self,
+        model: Arc<Model>,
+        handle: DeferredHandle,
+        options: DeferredCancelOptions,
+    ) -> Option<BoxFuture<'static, Result<(), StreamError>>> {
+        let core = self.0.clone();
+        Some(Box::pin(async move {
+            core.cancel_deferred(model, handle, options).await
+        }))
     }
 }
 
@@ -911,6 +1186,7 @@ pub fn faux_provider(options: RegisterFauxProviderOptions) -> FauxProviderHandle
         min_token_size,
         max_token_size,
         tokens_per_second: options.tokens_per_second,
+        deferred: options.deferred.clone().unwrap_or_default(),
         shared: Mutex::default(),
     });
     let mut provider_options = CreateProviderOptions::new(

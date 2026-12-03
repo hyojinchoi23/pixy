@@ -19,6 +19,8 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::utils::oauth_page::{oauth_error_html, oauth_success_html};
+
 use super::super::{
     helpers::cancelable,
     types::{AuthError, AuthInteraction, AuthPrompt, AuthResultValue, check_cancelled},
@@ -313,26 +315,11 @@ where
 }
 
 pub(super) fn page(status: StatusCode, message: &str, details: &str) -> Response<Full<Bytes>> {
-    let heading = if status == StatusCode::OK {
-        "Authentication successful"
+    let body = if status == StatusCode::OK {
+        oauth_success_html(message)
     } else {
-        "Authentication failed"
+        oauth_error_html(message, Some(details))
     };
-    let details = if details.is_empty() {
-        String::new()
-    } else {
-        format!("<div class=\"details\">{}</div>", escape_html(details))
-    };
-    let template = include_str!("callback_page.html").trim_end();
-    let mut body = String::with_capacity(template.len() + message.len() + details.len());
-    let (head, tail) = template
-        .split_once("<p>{message}</p>")
-        .unwrap_or((template, ""));
-    body.push_str(&head.replace("{heading}", heading));
-    body.push_str("<p>");
-    body.push_str(&escape_html(message));
-    body.push_str("</p>");
-    body.push_str(&tail.replace("{details}", &details));
     let mut response = Response::new(Full::new(Bytes::from(body)));
     *response.status_mut() = status;
     response.headers_mut().insert(
@@ -344,15 +331,6 @@ pub(super) fn page(status: StatusCode, message: &str, details: &str) -> Response
         hyper::header::HeaderValue::from_static("no-store"),
     );
     response
-}
-
-fn escape_html(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
 }
 
 #[derive(Debug, PartialEq, Eq)]
