@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::utils::{
-    paths::{PathInputOptions, canonicalize_path, paths_equal_for_platform},
+    paths::{PathInputOptions, canonicalize_path, paths_equal_for_platform, strip_verbatim_prefix},
     text::strip_bom,
 };
 
@@ -64,14 +64,37 @@ fn normalize_cwd(environment: &SessionEnvironment, cwd: &Path) -> PathBuf {
     canonicalize_path(&resolve_in(environment, cwd))
 }
 
+fn trust_key(path: &Path, windows: bool) -> PathBuf {
+    if windows {
+        strip_verbatim_prefix(path)
+    } else {
+        path.to_owned()
+    }
+}
+
+fn normalize_trust_cwd(environment: &SessionEnvironment, cwd: &Path, windows: bool) -> PathBuf {
+    trust_key(
+        &normalize_cwd(environment, &trust_key(cwd, windows)),
+        windows,
+    )
+}
+
 fn find_trust_file_keys(
     environment: &SessionEnvironment,
     data: &TrustFile,
     path: &Path,
     windows: bool,
 ) -> Vec<String> {
+    let path = trust_key(path, windows);
     data.keys()
-        .filter(|key| paths_equal_for_platform(Path::new(key), path, environment, windows))
+        .filter(|key| {
+            paths_equal_for_platform(
+                &trust_key(Path::new(key), windows),
+                &path,
+                environment,
+                windows,
+            )
+        })
         .cloned()
         .collect()
 }
@@ -79,21 +102,41 @@ fn find_trust_file_keys(
 fn find_nearest_trust_entry(
     environment: &SessionEnvironment,
     data: &TrustFile,
-    cwd: &Path,
+    mut current: PathBuf,
     windows: bool,
 ) -> Option<ProjectTrustStoreEntry> {
-    let mut current = normalize_cwd(environment, cwd);
     loop {
-        for key in find_trust_file_keys(environment, data, &current, windows) {
-            if let Some(decision) = data.get(&key).and_then(Value::as_bool) {
-                return Some(ProjectTrustStoreEntry {
+        let nearest = find_trust_file_keys(environment, data, &current, windows)
+            .into_iter()
+            .filter_map(|key| {
+                let decision = data.get(&key)?.as_bool()?;
+                Some(ProjectTrustStoreEntry {
                     path: key,
                     decision,
-                });
-            }
+                })
+            })
+            .min_by_key(|entry| entry.decision);
+        if nearest.is_some() {
+            return nearest;
         }
         let parent = current.parent()?.to_owned();
         current = parent;
+    }
+}
+
+fn update_trust_entry(
+    environment: &SessionEnvironment,
+    data: &mut TrustFile,
+    path: &Path,
+    decision: ProjectTrustDecision,
+    windows: bool,
+) {
+    let key = trust_key(path, windows);
+    for existing in find_trust_file_keys(environment, data, &key, windows) {
+        data.remove(&existing);
+    }
+    if let Some(decision) = decision {
+        data.insert(key.to_string_lossy().into_owned(), Value::Bool(decision));
     }
 }
 
@@ -294,6 +337,7 @@ impl ProjectTrustStore {
     pub fn get_entry(&self, cwd: &Path) -> Result<Option<ProjectTrustStoreEntry>, TrustStoreError> {
         with_trust_file_lock(&self.trust_path, || {
             let data = read_trust_file(&self.trust_path)?;
+            let cwd = normalize_trust_cwd(&self.environment, cwd, self.windows);
             Ok(find_nearest_trust_entry(
                 &self.environment,
                 &data,
@@ -314,15 +358,54 @@ impl ProjectTrustStore {
         with_trust_file_lock(&self.trust_path, || {
             let mut data = read_trust_file(&self.trust_path)?;
             for update in decisions {
-                let key = normalize_cwd(&self.environment, &update.path);
-                for existing in find_trust_file_keys(&self.environment, &data, &key, self.windows) {
-                    data.remove(&existing);
-                }
-                if let Some(decision) = update.decision {
-                    data.insert(key.to_string_lossy().into_owned(), Value::Bool(decision));
-                }
+                let key = normalize_trust_cwd(&self.environment, &update.path, self.windows);
+                update_trust_entry(
+                    &self.environment,
+                    &mut data,
+                    &key,
+                    update.decision,
+                    self.windows,
+                );
             }
             write_trust_file(&self.trust_path, &data)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_unc_aliases_keep_saved_denials_and_collapse_on_update() {
+        let environment = SessionEnvironment::new(".", ".", |_| None);
+        let plain = r"\\server\share\project";
+        let verbatim = r"\\?\UNC\server\share\project";
+        let decide = |file: &TrustFile, cwd| {
+            find_nearest_trust_entry(&environment, file, PathBuf::from(cwd), true)
+                .map(|entry| entry.decision)
+        };
+
+        let mut file = TrustFile::from_iter([(verbatim.to_owned(), Value::Bool(false))]);
+        assert_eq!(decide(&file, plain), Some(false));
+        for (plain_decision, verbatim_decision) in [(true, false), (false, true)] {
+            file.insert(plain.to_owned(), Value::Bool(plain_decision));
+            file.insert(verbatim.to_owned(), Value::Bool(verbatim_decision));
+            assert_eq!(decide(&file, plain), Some(false));
+            assert_eq!(decide(&file, verbatim), Some(false));
+        }
+
+        update_trust_entry(
+            &environment,
+            &mut file,
+            Path::new(verbatim),
+            Some(true),
+            true,
+        );
+        assert_eq!(
+            file,
+            TrustFile::from_iter([(plain.to_owned(), Value::Bool(true))])
+        );
+        assert_eq!(decide(&file, verbatim), Some(true));
     }
 }

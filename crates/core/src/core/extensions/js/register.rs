@@ -18,9 +18,10 @@ use pixy_ai::{
     types::{
         AnyModel, AssistantContent, AssistantImages, AssistantMessage, AssistantMessageEvent,
         AssistantMessageEventStream, ClassifierContext, ClassifierModel, ClassifierOptions,
-        ClassifierResult, ImageModel, ImagesContext, ImagesOptions, InputModality, Model,
-        ModelType, OneShotStopReason, SharedAssistantMessage, SimpleStreamOptions, StopReason,
-        StreamError, StreamHooks, StreamOptions, ThinkingLevel, TranscriptContext, Usage,
+        ClassifierResult, ImageModel, ImagesContext, ImagesOptions, InputModality, JsonObject,
+        Model, ModelType, OneShotStopReason, SharedAssistantMessage, SimpleStreamOptions,
+        StopReason, StreamError, StreamHooks, StreamOptions, ThinkingLevel, TranscriptContext,
+        Usage,
     },
     utils::event_stream::EventSender,
 };
@@ -31,14 +32,16 @@ use tokio_util::sync::CancellationToken;
 
 use crate::core::{
     extensions::{
-        ExtensionUIContext, MarkdownMessageType, MarkdownTransformContext, ModelRoute,
-        ModelRouteReason, ModelRouteRequest, ModelSelection, ProviderConfig, RenderComponent,
-        RenderOptions, RenderShell, Subscription, TerminalInputResult, ToolCallRenderer,
-        ToolRenderers, ToolResultRenderer, UiRequest, UiResponse, UiUpdate, VirtualModelDefinition,
-        WorkingIndicator,
+        ExtensionContext, ExtensionUIContext, MarkdownMessageType, MarkdownTransformContext,
+        ModelRoute, ModelRouteReason, ModelRouteRequest, ModelSelection, ProviderConfig,
+        RenderComponent, RenderOptions, RenderShell, Subscription, TerminalInputResult,
+        ToolCallRenderer, ToolRenderers, ToolResultRenderer, UiRequest, UiResponse, UiUpdate,
+        VirtualModelDefinition, WorkingIndicator,
     },
     model_config::ModelsJsonModel,
+    model_runtime::direct_stream_options,
     provider_composer::{ModifyModelsHook, ProviderStream, RefreshModelsHook},
+    virtual_models::is_virtual_model,
 };
 
 use super::{ExtShared, Scope};
@@ -210,13 +213,25 @@ pub(super) fn dispatch(
     arg: &Value,
 ) -> Option<BridgeReply> {
     Some(match name {
+        "systemPrompt.registerReset" => ready(
+            arg.as_u64()
+                .ok_or_else(|| "Missing system prompt reset handler".to_owned())
+                .and_then(|id| {
+                    shared
+                        .reset_system_prompt_options
+                        .set(id)
+                        .map_err(|_| "System prompt reset handler is already registered".to_owned())
+                })
+                .map(|()| Value::Null),
+        ),
         "provider.push" => ready(provider_push(shared, arg)),
         "auth.notify" | "auth.prompt" => auth_request(shared, name, arg),
         "ui.custom" => ui_custom(shared, scope, arg),
         "hooks.payload" | "hooks.response" | "hooks.streamEvent" => hook_call(shared, name, arg),
         "models.publish" => models_publish(shared, arg),
         "models.complete" => models_complete(shared, scope, arg),
-        "models.stream" => models_stream_start(shared, scope, arg),
+        "models.stream" => models_stream_start(shared, scope, arg, StreamMode::Raw),
+        "models.streamSimple" => models_stream_start(shared, scope, arg, StreamMode::Simple),
         "models.streamNext" => models_stream_next(shared, arg),
         "models.classify" => models_classify(shared, scope, arg),
         "models.getApiKeyAndHeaders" => models_auth(shared, scope, arg, false),
@@ -1693,11 +1708,41 @@ fn model_ref(arg: &Value) -> (String, String) {
     )
 }
 
+#[derive(Clone, Copy)]
+enum StreamMode {
+    Raw,
+    Simple,
+}
+
 struct PreparedModelRequest {
     access: crate::core::model_runtime::OneShotAccess,
     configured: Arc<crate::core::model_config::ConfiguredModel>,
+    extension_context: ExtensionContext,
     context: TranscriptContext,
     options: SimpleStreamOptions,
+    raw_options: Option<JsonObject>,
+}
+
+impl PreparedModelRequest {
+    async fn route(&mut self) -> Result<(), String> {
+        if self.raw_options.is_some() || !is_virtual_model(&self.configured.api) {
+            return Ok(());
+        }
+        let runtime = super::bridge::model_runtime(&self.extension_context)?;
+        let pending =
+            runtime
+                .lock()
+                .begin_direct_route(&self.configured, &self.context, &self.options)?;
+        let (name, route) = pending.wait().await?;
+        let runtime = super::bridge::model_runtime(&self.extension_context)?;
+        let runtime = runtime.lock();
+        let route = runtime.finish_route(&name, route)?;
+        self.options =
+            direct_stream_options(&self.configured, &route, std::mem::take(&mut self.options));
+        self.access = runtime.one_shot_access(&route.model.provider);
+        self.configured = route.model;
+        Ok(())
+    }
 }
 
 fn prepare_model_request(
@@ -1705,6 +1750,7 @@ fn prepare_model_request(
     scope: u64,
     arg: &Value,
     signal: Option<CancellationToken>,
+    mode: StreamMode,
 ) -> Result<PreparedModelRequest, String> {
     let ctx = shared.context(scope)?;
     let (provider, id) = model_ref(arg);
@@ -1721,21 +1767,36 @@ fn prepare_model_request(
         arg.get("context").cloned().unwrap_or(Value::Null),
         "context",
     )?;
-    let mut options: SimpleStreamOptions = decode(
-        arg.get("options").cloned().unwrap_or_else(|| json!({})),
-        "stream options",
-    )?;
+    let raw_options = arg.get("options").cloned().unwrap_or_else(|| json!({}));
+    let (mut options, raw_options) = match mode {
+        StreamMode::Raw => (
+            SimpleStreamOptions {
+                stream: decode(raw_options.clone(), "stream options")?,
+                ..Default::default()
+            },
+            Some(decode(raw_options, "stream options")?),
+        ),
+        StreamMode::Simple => (decode(raw_options, "stream options")?, None),
+    };
     options.stream.signal = signal;
     Ok(PreparedModelRequest {
         access,
         configured,
+        extension_context: ctx,
         context,
         options,
+        raw_options,
     })
 }
 
 fn models_complete(shared: &Arc<ExtShared>, scope: u64, arg: &Value) -> BridgeReply {
-    let request = match prepare_model_request(shared, scope, arg, signal_arg(shared, scope, arg)) {
+    let request = match prepare_model_request(
+        shared,
+        scope,
+        arg,
+        signal_arg(shared, scope, arg),
+        StreamMode::Simple,
+    ) {
         Ok(request) => request,
         Err(error) => return ready(Err(error)),
     };
@@ -1753,32 +1814,50 @@ fn models_complete(shared: &Arc<ExtShared>, scope: u64, arg: &Value) -> BridgeRe
     })
 }
 
-fn models_stream_start(shared: &Arc<ExtShared>, scope: u64, arg: &Value) -> BridgeReply {
+fn models_stream_start(
+    shared: &Arc<ExtShared>,
+    scope: u64,
+    arg: &Value,
+    mode: StreamMode,
+) -> BridgeReply {
     let cancel = signal_arg(shared, scope, arg)
         .map_or_else(CancellationToken::new, |signal| signal.child_token());
-    let request = match prepare_model_request(shared, scope, arg, Some(cancel.clone())) {
+    let mut request = match prepare_model_request(shared, scope, arg, Some(cancel.clone()), mode) {
         Ok(request) => request,
         Err(error) => return ready(Err(error)),
     };
     let shared = shared.clone();
     pending(async move {
+        request.route().await?;
         let prepared = request
             .access
             .prepare_request(request.configured, request.options, None)
             .await
             .map_err(|error| error.message)?;
-        let stream = prepared
-            .start(request.context)
-            .map_err(|error| error.message)?;
+        if shared.with_scope(scope, |_| ()).is_none() {
+            cancel.cancel();
+            return Err("The model stream is no longer available".to_owned());
+        }
+        let stream = match request.raw_options {
+            Some(options) => prepared.start_raw(request.context, options),
+            None => prepared.start(request.context),
+        }
+        .map_err(|error| error.message)?;
         let id = shared.reg.next_model_stream.fetch_add(1, Ordering::Relaxed) + 1;
-        shared.reg.model_streams.lock().insert(
-            id,
-            Arc::new(ModelStreamEntry {
-                scope,
-                stream: tokio::sync::Mutex::new(stream),
-                cancel,
-            }),
-        );
+        let entry = Arc::new(ModelStreamEntry {
+            scope,
+            stream: tokio::sync::Mutex::new(stream),
+            cancel,
+        });
+        if shared
+            .with_scope(scope, |_| {
+                shared.reg.model_streams.lock().insert(id, entry.clone());
+            })
+            .is_none()
+        {
+            entry.cancel.cancel();
+            return Err("The model stream is no longer available".to_owned());
+        }
         Ok(json!({ "id": id }))
     })
 }

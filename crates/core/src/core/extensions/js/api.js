@@ -58,15 +58,23 @@
   let liveSystemPromptOptions;
   let syncedSystemPromptOptions;
   const flushSystemPromptOptions = (scope) => {
-    if (liveSystemPromptOptions === undefined) return;
+    if (liveSystemPromptOptions === undefined) return true;
     const current = JSON.stringify(liveSystemPromptOptions);
-    if (current === syncedSystemPromptOptions) return;
-    syncedSystemPromptOptions = current;
+    if (current === syncedSystemPromptOptions) return true;
     try {
       call("ctx.setSystemPromptOptions", scope, liveSystemPromptOptions);
-    } catch {}
+      syncedSystemPromptOptions = current;
+      return true;
+    } catch {
+      return false;
+    }
   };
   const registerHandler = host.register;
+  const resetSystemPromptOptions = registerHandler(() => {
+    liveSystemPromptOptions = undefined;
+    syncedSystemPromptOptions = undefined;
+  });
+  call("systemPrompt.registerReset", 0, resetSystemPromptOptions);
   host.register = (fn) =>
     registerHandler((payload, scope) => {
       const result = fn(payload, scope);
@@ -337,8 +345,9 @@
     return rest;
   };
   const makeModelRegistry = (scope) => {
-    const streamOf = (model, context, options) => {
+    const streamOf = (method, model, context, options) => {
       const queue = [];
+      let iterators = 0;
       let finished = false;
       let failure;
       let outcome;
@@ -346,7 +355,7 @@
       let inflight;
       let streamId;
       const start = () => {
-        started ??= callAsync("models.stream", scope, {
+        started ??= callAsync(method, scope, {
           model: { provider: model.provider, id: model.id },
           context: normalizeContext(context),
           options: requestOptions(options),
@@ -369,7 +378,7 @@
               if (reply.done) {
                 outcome = { value: reply.result };
                 settle();
-              } else {
+              } else if (iterators > 0) {
                 queue.push(reply.event);
               }
             },
@@ -388,12 +397,17 @@
       return {
         result,
         async *[Symbol.asyncIterator]() {
-          while (true) {
-            if (queue.length > 0) yield queue.shift();
-            else if (finished) {
-              if (failure) throw failure.error;
-              return;
-            } else await pull();
+          iterators++;
+          try {
+            while (true) {
+              if (queue.length > 0) yield queue.shift();
+              else if (finished) {
+                if (failure) throw failure.error;
+                return;
+              } else await pull();
+            }
+          } finally {
+            if (--iterators === 0) queue.length = 0;
           }
         },
       };
@@ -427,8 +441,8 @@
         options: requestOptions(options),
         signal: options?.signal?.__ref,
       }),
-    stream: (model, context, options) => streamOf(model, context, options),
-    streamSimple: (model, context, options) => streamOf(model, context, options),
+    stream: (model, context, options) => streamOf("models.stream", model, context, options),
+    streamSimple: (model, context, options) => streamOf("models.streamSimple", model, context, options),
     classify: (model, context, options) =>
       callAsync("models.classify", scope, {
         model: { provider: model.provider, id: model.id },
@@ -540,7 +554,7 @@
         callAsync("ctx.switchSession", scope, { sessionPath, withSession: replaced(options?.withSession) });
       ctx.reload = () => callAsync("ctx.reload", scope, null);
       ctx.getSystemPromptOptions = () => {
-        flushSystemPromptOptions(scope);
+        if (!flushSystemPromptOptions(scope)) return liveSystemPromptOptions;
         const fresh = call("ctx.systemPromptOptions", scope, null);
         if (liveSystemPromptOptions === undefined) {
           liveSystemPromptOptions = fresh;

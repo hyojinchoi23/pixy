@@ -2,12 +2,13 @@
 
 use std::{
     collections::{HashMap, VecDeque},
-    io,
+    io::{self, Write},
     path::PathBuf,
     pin::Pin,
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc as thread_channel,
     },
     task::{Context, Poll},
 };
@@ -84,6 +85,46 @@ enum Cwd {
     Fixed(PathBuf),
 }
 
+const TIMING_QUEUE_CAPACITY: usize = 256;
+
+struct TimingWriter {
+    out: thread_channel::SyncSender<String>,
+    dropped: Arc<AtomicU64>,
+}
+
+impl TimingWriter {
+    fn submit(&self, line: String) {
+        if self.out.try_send(line).is_err() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn start() -> Option<Arc<Self>> {
+        let (out, lines) = thread_channel::sync_channel::<String>(TIMING_QUEUE_CAPACITY);
+        let dropped = Arc::new(AtomicU64::new(0));
+        let dropped_lines = dropped.clone();
+        std::thread::Builder::new()
+            .name("pixy-serve-timing".to_owned())
+            .spawn(move || {
+                for line in lines {
+                    let mut stderr = io::stderr().lock();
+                    let _ = writeln!(stderr, "{line}");
+                    let dropped = dropped_lines.swap(0, Ordering::Relaxed);
+                    if dropped > 0 {
+                        let _ = writeln!(stderr, "pixy serve: timing dropped={dropped}");
+                    }
+                }
+            })
+            .ok()?;
+        Some(Arc::new(Self { out, dropped }))
+    }
+}
+
+fn timing_writer() -> Option<Arc<TimingWriter>> {
+    static WRITER: OnceLock<Option<Arc<TimingWriter>>> = OnceLock::new();
+    WRITER.get_or_init(TimingWriter::start).clone()
+}
+
 pub struct Session {
     id: String,
     cwd: Mutex<Cwd>,
@@ -91,7 +132,7 @@ pub struct Session {
     state: Mutex<State>,
     closed: watch::Sender<Option<i32>>,
     requests: AtomicU64,
-    trace_timing: bool,
+    timing: Option<Arc<TimingWriter>>,
 }
 
 impl Session {
@@ -117,7 +158,7 @@ impl Session {
             }),
             closed: watch::channel(None).0,
             requests: AtomicU64::new(0),
-            trace_timing,
+            timing: if trace_timing { timing_writer() } else { None },
         })
     }
 
@@ -246,7 +287,7 @@ impl Session {
     /// so two clients may reuse the same id; the response gets the original back.
     pub fn forward(&self, client: &Client, mut command: Map<String, Value>) -> Result<(), String> {
         command.remove("session");
-        if self.trace_timing && command.get("type").and_then(Value::as_str) == Some("prompt") {
+        if self.timing.is_some() && command.get("type").and_then(Value::as_str) == Some("prompt") {
             self.trace("prompt_received");
         }
         let is_ui_response =
@@ -286,17 +327,20 @@ impl Session {
     }
 
     fn trace(&self, event: &str) {
+        let Some(timing) = &self.timing else {
+            return;
+        };
         let micros = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_micros());
-        eprintln!(
+        timing.submit(format!(
             "pixy serve: timing session={} event={event} t_us={micros}",
             self.id
-        );
+        ));
     }
 
     pub(crate) fn on_output_line(&self, line: &str) {
-        if self.trace_timing && line.starts_with("{\"type\":\"agent_settled\"") {
+        if self.timing.is_some() && line.starts_with("{\"type\":\"agent_settled\"") {
             self.trace("agent_settled");
         }
         if is_plain_event(line) {
@@ -596,5 +640,48 @@ impl PrintModeProcess for SessionProcess {
             &self.environment,
             &SystemProcessControl,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_timing_queue_drops_lines_without_stalling_session_io() {
+        let (out, lines) = thread_channel::sync_channel(1);
+        let timing = Arc::new(TimingWriter {
+            out,
+            dropped: Arc::default(),
+        });
+        let (input, mut commands) = mpsc::unbounded_channel();
+        let mut session = Session::new("test".to_owned(), Box::new(PathBuf::new), 4, input, false);
+        Arc::get_mut(&mut session).unwrap().timing = Some(timing.clone());
+        let client = Client {
+            id: 1,
+            out: mpsc::channel(1).0,
+            kick: CancellationToken::new(),
+            gone: Arc::default(),
+        };
+        let prompt = json!({"type": "prompt", "message": "hello"})
+            .as_object()
+            .unwrap()
+            .clone();
+
+        session.forward(&client, prompt).unwrap();
+        session.on_output_line(r#"{"type":"agent_settled"}"#);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&commands.try_recv().unwrap()).unwrap()["message"],
+            "hello"
+        );
+        let state = session.state.lock();
+        assert_eq!(state.buffer.len(), 1);
+        assert_eq!(
+            serde_json::from_str::<Value>(&state.buffer[0].1).unwrap()["type"],
+            "agent_settled"
+        );
+        assert!(lines.try_recv().unwrap().contains("event=prompt_received"));
+        assert!(lines.try_recv().is_err());
+        assert_eq!(timing.dropped.load(Ordering::Relaxed), 1);
     }
 }

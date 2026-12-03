@@ -69,6 +69,7 @@ impl Drop for ScopeGuard {
 
 pub(super) struct ExtShared {
     host: OnceLock<JsHost>,
+    reset_system_prompt_options: OnceLock<u64>,
     api: Mutex<ExtensionAPI>,
     recorded: Mutex<Vec<(String, Value, Option<u64>)>>,
     recording: AtomicBool,
@@ -192,6 +193,9 @@ impl ExtShared {
     }
 
     fn rebind(self: &Arc<Self>, api: ExtensionAPI) -> ExtensionResult<()> {
+        if let Some(&reset) = self.reset_system_prompt_options.get() {
+            futures::executor::block_on(self.host()?.invoke(reset, 0, &Value::Null))?;
+        }
         *self.api.lock() = api;
         self.reg.release_model_streams(None);
         let stale: Vec<Subscription> = self.subscriptions.lock().drain().map(|(_, s)| s).collect();
@@ -274,6 +278,7 @@ fn start_extension(
     let (spawn, stop) = helper_runtime()?;
     let shared = Arc::new(ExtShared {
         host: OnceLock::new(),
+        reset_system_prompt_options: OnceLock::new(),
         api: Mutex::new(api),
         recorded: Mutex::default(),
         recording: AtomicBool::new(true),

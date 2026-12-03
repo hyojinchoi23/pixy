@@ -2,8 +2,12 @@ use std::{fs, sync::Arc, time::Duration};
 
 use parking_lot::Mutex;
 use pixy_ai::{
-    auth::types::{AuthOperationOptions, Credential},
+    auth::types::{
+        ApiKeyAuth, ApiKeyCredential, AuthContext, AuthFuture, AuthOperationOptions, AuthResult,
+        Credential, ModelAuth, ProviderAuth,
+    },
     providers::faux::{FauxAssistantMessageOptions, FauxResponseStep, faux_assistant_message},
+    types::AssistantMessageEventStream,
 };
 use pixy_core::core::{
     auth_storage::{AuthStorage, AuthStorageContext},
@@ -13,6 +17,7 @@ use pixy_core::core::{
         refresh_shared,
     },
     models_store::{InMemoryCodingAgentModelsStore, ModelsStore},
+    provider_composer::ModelProvider,
     resource_loader::{
         DefaultResourceLoader, DefaultResourceLoaderOptions, ResourceLoader,
         ResourceLoaderReloadOptions,
@@ -554,6 +559,99 @@ async fn releases_an_abandoned_model_stream_when_the_handler_ends() {
         .expect("the abandoned model stream was not released");
 }
 
+struct DelayedStreamAuth {
+    signal: tokio::sync::mpsc::UnboundedSender<CancellationToken>,
+    resume: Arc<tokio::sync::Notify>,
+}
+
+impl ApiKeyAuth for DelayedStreamAuth {
+    fn name(&self) -> &str {
+        "Test auth"
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        _context: &'a dyn AuthContext,
+        _credential: Option<&'a ApiKeyCredential>,
+        signal: &'a CancellationToken,
+    ) -> AuthFuture<'a, Option<AuthResult>> {
+        Box::pin(async move {
+            self.signal.send(signal.clone()).unwrap();
+            self.resume.notified().await;
+            Ok(Some(AuthResult {
+                auth: ModelAuth {
+                    api_key: Some("test-key".into()),
+                    ..Default::default()
+                },
+                env: None,
+                session_env: None,
+                source: None,
+            }))
+        })
+    }
+}
+
+#[tokio::test]
+async fn cancels_a_model_stream_prepared_after_its_handler_ends() {
+    let plugins = Plugins::new();
+    let path = plugins.write(
+        "late-stream.ts",
+        r#"
+export default function (pi) {
+  pi.registerCommand("late-stream", {
+    handler: (_args, ctx) => {
+      const registry = ctx.modelRegistry;
+      registry.stream(registry.find("delayed", "chat"), { messages: [] });
+    },
+  });
+}
+"#,
+    );
+    let loaded = pixy_core::core::extensions::extension_factory(path, plugins.environment());
+    let harness = create_harness(HarnessOptions {
+        extension_factories: vec![factory(move |api| loaded(api))],
+        ..Default::default()
+    })
+    .await;
+    let (signal, mut preparing) = tokio::sync::mpsc::unbounded_channel();
+    let resume = Arc::new(tokio::sync::Notify::new());
+    let mut provider = ModelProvider::new(
+        "delayed",
+        "Delayed",
+        ProviderAuth {
+            api_key: Some(Arc::new(DelayedStreamAuth {
+                signal,
+                resume: resume.clone(),
+            })),
+            oauth: None,
+        },
+    )
+    .with_api("delayed-api")
+    .with_stream(Arc::new(|_, _, _| {
+        Ok(AssistantMessageEventStream::channel().1)
+    }));
+    let mut model = crate::support::model_value("delayed", "chat");
+    model["api"] = json!("delayed-api");
+    provider.models.push(Arc::new(crate::support::model(model)));
+    harness
+        .session
+        .model_runtime()
+        .lock()
+        .register_native_provider(provider)
+        .unwrap();
+
+    prompt(&harness, "/late-stream").await;
+    let signal = tokio::time::timeout(Duration::from_secs(5), preparing.recv())
+        .await
+        .expect("the stream never started preparing")
+        .unwrap();
+    assert!(!signal.is_cancelled());
+    resume.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), signal.cancelled())
+        .await
+        .expect("the stream outlived its handler");
+}
+
 #[tokio::test]
 async fn applies_in_place_system_prompt_option_edits_to_the_next_turn() {
     let plugins = Plugins::new();
@@ -594,4 +692,200 @@ export default function (pi) {
     prompt(&harness, "hello").await;
 
     assert!(seen.lock().contains("PLUGIN-EDITED-MARKER"));
+}
+
+#[tokio::test]
+async fn stream_simple_routes_a_virtual_model_and_applies_the_target_limits() {
+    let plugins = Plugins::new();
+    let out = plugins.cwd().join("route.json");
+    let source = r#"
+let target;
+let reason;
+export default function (pi) {
+  pi.registerVirtualModel({
+    provider: "router", id: "auto", name: "Auto", contextWindow: 5000,
+    route(request) {
+      reason = request.reason;
+      return { model: target, thinkingLevel: "off" };
+    },
+  });
+  pi.registerCommand("route-stream", {
+    description: "Stream through a virtual model",
+    async handler(_args, ctx) {
+      target = ctx.model;
+      const model = ctx.modelRegistry.find("router", "auto");
+      const stream = ctx.modelRegistry.streamSimple(model, {
+        messages: [{ role: "user", content: "Hello", timestamp: 1 }],
+      }, { maxTokens: 100000, reasoning: "high", apiKey: "virtual-key" });
+      const result = await stream.result();
+      await pi.fs.writeFile(OUT, JSON.stringify({ provider: result.provider, model: result.model, reason }));
+    },
+  });
+}
+"#
+    .replace("OUT", &json!(out.to_string_lossy()).to_string());
+    let path = plugins.write("virtual.ts", &source);
+    let loaded = pixy_core::core::extensions::extension_factory(path, plugins.environment());
+    let harness = create_harness(HarnessOptions {
+        extension_factories: vec![factory(move |api| loaded(api))],
+        ..Default::default()
+    })
+    .await;
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    harness.set_responses(vec![FauxResponseStep::Factory(Arc::new(move |request| {
+        seen.lock().push(request.options.clone());
+        Box::pin(async move {
+            Ok(faux_assistant_message(
+                "routed",
+                FauxAssistantMessageOptions::default(),
+            ))
+        })
+    }))]);
+
+    prompt(&harness, "/route-stream").await;
+
+    let model = harness.model();
+    let result: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out).unwrap()).unwrap();
+    assert_eq!(
+        result,
+        json!({"provider": model.provider, "model": model.id, "reason": "direct"})
+    );
+    let calls = calls.lock();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].stream.max_tokens, Some(model.max_tokens));
+    assert_eq!(calls[0].stream.api_key.as_deref(), Some("faux-key"));
+    assert!(calls[0].reasoning.is_none());
+}
+
+#[tokio::test]
+async fn result_discards_unobserved_events_and_preserves_events_for_a_live_iterator() {
+    let plugins = Plugins::new();
+    let out = plugins.cwd().join("result-events.json");
+    let source = r#"
+export default function (pi) {
+  pi.registerCommand("result-events", {
+    description: "Check event delivery while awaiting results",
+    async handler(_args, ctx) {
+      const stream = () => ctx.modelRegistry.stream(ctx.model, {
+        messages: [{ role: "user", content: "Hello", timestamp: 1 }],
+      });
+      const resultOnly = stream();
+      const firstResult = await resultOnly.result();
+      const discarded = await resultOnly[Symbol.asyncIterator]().next();
+
+      const observed = stream();
+      const iterator = observed[Symbol.asyncIterator]();
+      const first = await iterator.next();
+      const secondResult = await observed.result();
+      const remaining = [];
+      for (let event = await iterator.next(); !event.done; event = await iterator.next()) {
+        remaining.push(event.value.type);
+      }
+      await pi.fs.writeFile(OUT, JSON.stringify({
+        results: [firstResult.stopReason, secondResult.stopReason],
+        discarded: discarded.done,
+        first: first.value.type,
+        remaining,
+      }));
+    },
+  });
+}
+"#
+    .replace("OUT", &json!(out.to_string_lossy()).to_string());
+    let path = plugins.write("result-events.ts", &source);
+    let loaded = pixy_core::core::extensions::extension_factory(path, plugins.environment());
+    let harness = create_harness(HarnessOptions {
+        extension_factories: vec![factory(move |api| loaded(api))],
+        ..Default::default()
+    })
+    .await;
+    harness.set_responses(vec![text_response(), text_response()]);
+
+    prompt(&harness, "/result-events").await;
+
+    let result: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(out).unwrap()).unwrap();
+    assert_eq!(result["results"], json!(["stop", "stop"]));
+    assert_eq!(result["discarded"], true);
+    assert_eq!(result["first"], "start");
+    let remaining = result["remaining"].as_array().unwrap();
+    assert!(remaining.contains(&json!("text_delta")));
+    assert_eq!(remaining.last(), Some(&json!("done")));
+}
+
+#[tokio::test]
+async fn applies_context_file_and_skill_removals_to_the_next_model_prompt() {
+    let plugins = Plugins::new();
+    let source = r#"
+export default function (pi) {
+  pi.registerCommand("seed-options", {
+    description: "Add context files and skills",
+    handler(_args, ctx) {
+      const options = ctx.getSystemPromptOptions();
+      options.contextFiles.push(
+        { path: "keep.md", content: "RETAINED-CONTEXT-CONTENT" },
+        { path: "remove.md", content: "REMOVED-CONTEXT-CONTENT" },
+      );
+      options.skills.push(
+        { name: "keep", description: "RETAINED-SKILL-DESCRIPTION", filePath: "/keep/SKILL.md", baseDir: "/keep" },
+        { name: "remove", description: "REMOVED-SKILL-DESCRIPTION", filePath: "/remove/SKILL.md", baseDir: "/remove" },
+      );
+    },
+  });
+  pi.registerCommand("remove-options", {
+    description: "Remove a context file and a skill",
+    handler(_args, ctx) {
+      const options = ctx.getSystemPromptOptions();
+      options.contextFiles.pop();
+      options.skills.pop();
+    },
+  });
+}
+"#;
+    let path = plugins.write("prompt-resources.ts", source);
+    let loaded = pixy_core::core::extensions::extension_factory(path, plugins.environment());
+    let harness = create_harness(HarnessOptions {
+        extension_factories: vec![factory(move |api| loaded(api))],
+        uses_default_tools: true,
+        ..Default::default()
+    })
+    .await;
+    let prompts = Arc::new(Mutex::new(Vec::new()));
+    let capture = || {
+        let prompts = prompts.clone();
+        FauxResponseStep::Factory(Arc::new(move |request| {
+            let resolved = pixy_ai::utils::transcript::resolve_transcript(request.context, false);
+            let Some(pixy_ai::types::Message::System(system)) = resolved.messages.first() else {
+                panic!("model request should include a system prompt");
+            };
+            prompts
+                .lock()
+                .push(pixy_ai::utils::get_system_message_text(system));
+            Box::pin(async move {
+                Ok(faux_assistant_message(
+                    "done",
+                    FauxAssistantMessageOptions::default(),
+                ))
+            })
+        }))
+    };
+    harness.set_responses(vec![capture(), capture()]);
+
+    prompt(&harness, "/seed-options").await;
+    prompt(&harness, "before removing resources").await;
+    prompt(&harness, "/remove-options").await;
+    prompt(&harness, "after removing resources").await;
+
+    let prompts = prompts.lock();
+    assert_eq!(prompts.len(), 2);
+    for marker in ["RETAINED-CONTEXT-CONTENT", "RETAINED-SKILL-DESCRIPTION"] {
+        assert!(prompts[0].contains(marker));
+        assert!(prompts[1].contains(marker));
+    }
+    for marker in ["REMOVED-CONTEXT-CONTENT", "REMOVED-SKILL-DESCRIPTION"] {
+        assert!(prompts[0].contains(marker));
+        assert!(!prompts[1].contains(marker));
+    }
 }

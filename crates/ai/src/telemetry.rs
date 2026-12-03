@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock, Weak},
     time::Instant,
 };
 
@@ -9,10 +9,10 @@ use pixy_telemetry::{
     AttributeValue, MetricKind, NOOP_TELEMETRY_CONTEXT, NOOP_TELEMETRY_METRICS, SpanAttributes,
     SpanError, SpanFailure, SpanHandle, SpanStatus, TelemetryAttributeDefinition,
     TelemetryAttributeMetadata, TelemetryAttributeType, TelemetryCardinality, TelemetryContext,
-    TelemetryDefaultStatus, TelemetryEventDefinition, TelemetryMetricDefinition, TelemetryMetrics,
-    TelemetryParentDefinition, TelemetrySchemaDefinition, TelemetrySpanDefinition,
-    TelemetryStartAttributeDefinition, TelemetryStatusDefinition, create_typed_metrics,
-    create_typed_span_starter,
+    TelemetryDefaultStatus, TelemetryEventDefinition, TelemetryHandle, TelemetryMetricDefinition,
+    TelemetryMetrics, TelemetryParentDefinition, TelemetrySchemaDefinition, TelemetrySpan,
+    TelemetrySpanDefinition, TelemetryStartAttributeDefinition, TelemetryStatusDefinition,
+    create_typed_metrics, create_typed_span_starter,
     metrics::{CounterHandle, HistogramHandle},
 };
 use tokio::sync::oneshot;
@@ -292,26 +292,86 @@ fn create_instruments(adapter: &dyn TelemetryMetrics) -> Instruments {
     }
 }
 
+enum MetricsOwner {
+    Shared(Weak<dyn TelemetrySpan>),
+    Static(&'static dyn TelemetrySpan),
+}
+
+impl MetricsOwner {
+    fn new(span: &SpanHandle) -> Self {
+        match span {
+            TelemetryHandle::Shared(span) => Self::Shared(Arc::downgrade(span)),
+            TelemetryHandle::Static(span) => Self::Static(*span),
+        }
+    }
+
+    fn upgrade(&self) -> Option<SpanHandle> {
+        match self {
+            Self::Shared(span) => span.upgrade().map(TelemetryHandle::Shared),
+            Self::Static(span) => Some(TelemetryHandle::Static(*span)),
+        }
+    }
+}
+
+struct CachedInstruments {
+    owner: MetricsOwner,
+    adapter_address: usize,
+    instruments: Arc<Instruments>,
+}
+
+fn adapter_address(adapter: &dyn TelemetryMetrics) -> usize {
+    std::ptr::from_ref(adapter).cast::<()>().addr()
+}
+
 #[derive(Default)]
 pub struct TelemetryInstruments {
-    cache: Mutex<Vec<(usize, Arc<Instruments>)>>,
+    cache: Mutex<Vec<CachedInstruments>>,
+    noop: OnceLock<Arc<Instruments>>,
 }
 
 impl TelemetryInstruments {
-    fn get(&self, adapter: &dyn TelemetryMetrics) -> Arc<Instruments> {
-        let key = std::ptr::from_ref::<dyn TelemetryMetrics>(adapter).cast::<()>() as usize;
+    fn get(&self, span: Option<&SpanHandle>) -> Arc<Instruments> {
+        let Some((span, adapter)) =
+            span.and_then(|span| span.metrics().map(|metrics| (span, metrics)))
+        else {
+            return self
+                .noop
+                .get_or_init(|| Arc::new(create_instruments(&NOOP_TELEMETRY_METRICS)))
+                .clone();
+        };
+        let address = adapter_address(adapter);
         let mut cache = self
             .cache
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        if let Some((_, found)) = cache.iter().find(|(entry, _)| *entry == key) {
-            return found.clone();
+        let mut found = None;
+        cache.retain(|entry| {
+            let Some(owner) = entry.owner.upgrade() else {
+                return false;
+            };
+            let Some(cached) = owner
+                .metrics()
+                .filter(|cached| adapter_address(*cached) == entry.adapter_address)
+            else {
+                return false;
+            };
+            if address == entry.adapter_address && std::ptr::eq(cached, adapter) {
+                found = Some(entry.instruments.clone());
+            }
+            true
+        });
+        if let Some(found) = found {
+            return found;
         }
         let created = Arc::new(create_instruments(adapter));
         if cache.len() >= INSTRUMENT_CACHE_LIMIT {
             cache.remove(0);
         }
-        cache.push((key, created.clone()));
+        cache.push(CachedInstruments {
+            owner: MetricsOwner::new(span),
+            adapter_address: address,
+            instruments: created.clone(),
+        });
         created
     }
 }
@@ -533,10 +593,7 @@ pub fn observe_model_request_with_clock(
     poll: bool,
     clock: MonotonicClock,
 ) -> Arc<dyn LazyStreamObserver> {
-    let adapter: &dyn TelemetryMetrics = telemetry
-        .and_then(|span| span.metrics())
-        .unwrap_or(&NOOP_TELEMETRY_METRICS);
-    let instruments = instruments.get(adapter);
+    let instruments = instruments.get(telemetry);
     let started = clock();
     let (finish, finished) = oneshot::channel::<()>();
     let observer = Arc::new(ModelRequestObserver {

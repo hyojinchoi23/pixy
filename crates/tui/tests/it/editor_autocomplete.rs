@@ -804,6 +804,38 @@ struct SlowProvider {
     aborts: Arc<AtomicUsize>,
 }
 
+#[test]
+fn displays_pending_autocomplete_from_screen_timers_without_more_input() {
+    let mut screen = crate::alt_support::AltHarness::new(80.0, 24.0);
+    let rig = Rig::new(80.0, 24.0);
+    let mut context = rig.context();
+    context.clock = screen.tui.clock_source();
+    context.handle = screen.tui.handle();
+    context.terminal = screen.terminal.clone();
+    let clock = Rc::new(Cell::new(0.0));
+    let mut editor =
+        pixy_tui::components::editor::Editor::new(context, rig.theme(), Default::default());
+    editor.set_autocomplete_provider(Rc::new(SlowProvider {
+        clock: Rc::clone(&clock),
+        aborts: Arc::default(),
+    }));
+    let (editor, component) = crate::components_support::shared(editor);
+    screen.tui.add_child(component.clone());
+    screen.tui.set_focus(Some(component));
+    screen.start();
+
+    for key in ["@", "m", "a", "i", "n"] {
+        screen.send_input(key);
+    }
+    screen.wait_for_render();
+    assert!(screen.tui.next_deadline().is_some());
+    screen.advance(300.0);
+    assert!(!editor.borrow().is_showing_autocomplete());
+    clock.set(500.0);
+    screen.advance(500.0);
+    assert!(screen.viewport_contains("main.ts"));
+}
+
 impl AutocompleteProvider for SlowProvider {
     fn get_suggestions(
         &self,

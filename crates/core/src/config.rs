@@ -1,6 +1,6 @@
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 use serde_json::Value;
@@ -72,7 +72,11 @@ impl AppConfig {
                 .map(str::to_owned)
         };
         let name = field(&package["piConfig"]["name"]);
-        let config_dir = field(&package["piConfig"]["configDir"]);
+        let config_dir = field(&package["piConfig"]["configDir"]).filter(|dir| {
+            Path::new(dir)
+                .components()
+                .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
+        });
         Ok(Self::new(
             field(&package["name"])
                 .as_deref()

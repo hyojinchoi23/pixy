@@ -968,10 +968,12 @@ async fn creates_instruments_once_per_metrics_object_across_root_and_child_reque
         histograms: Mutex::default(),
         counters: Mutex::default(),
     });
+    let spans = Arc::new(Mutex::new(Vec::new()));
     let (models, _) = setup(message("stop"));
     for run in 0..3 {
         let models = models.clone();
         let metrics = metrics.clone();
+        let spans = spans.clone();
         caller(&telemetry, move |span| async move {
             metrics
                 .inner
@@ -982,6 +984,7 @@ async fn creates_instruments_once_per_metrics_object_across_root_and_child_reque
                 inner: span,
                 metrics,
             }));
+            spans.lock().unwrap().push(counting.clone());
             let stream = StreamOptions {
                 telemetry: Some(counting),
                 ..Default::default()
@@ -1041,6 +1044,37 @@ async fn creates_instruments_once_per_metrics_object_across_root_and_child_reque
         ["pi.ai.tokens", "pi.ai.cost"]
     );
     assert_eq!(telemetry.get_metrics().len(), 21);
+}
+
+#[tokio::test]
+async fn expired_metrics_owner_invalidates_the_instrument_cache_entry() {
+    use pixy_ai::telemetry::{TelemetryInstruments, observe_model_request};
+
+    let telemetry = InMemoryTelemetryContext::new();
+    let metrics = Arc::new(CountingMetrics {
+        inner: Mutex::new(None),
+        histograms: Mutex::default(),
+        counters: Mutex::default(),
+    });
+    let cache = TelemetryInstruments::default();
+    caller(&telemetry, |span| async move {
+        *metrics.inner.lock().unwrap() = Some(span.clone());
+        for _ in 0..2 {
+            let owner = Arc::new(CountingSpan {
+                inner: span.clone(),
+                metrics: metrics.clone(),
+            });
+            let weak = Arc::downgrade(&owner);
+            let owner = TelemetryHandle::Shared(owner as Arc<dyn TelemetrySpan>);
+            let observer = observe_model_request(&cache, &model(), Some(&owner), None, false);
+            observer.on_result(None);
+            drop(owner);
+            assert!(weak.upgrade().is_none());
+        }
+        assert_eq!(metrics.histograms.lock().unwrap().len(), 4);
+        assert_eq!(metrics.counters.lock().unwrap().len(), 4);
+    })
+    .await;
 }
 
 type EventHook = Box<dyn Fn(&AssistantMessageEvent) + Send + Sync>;

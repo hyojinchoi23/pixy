@@ -237,7 +237,7 @@ pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
         return PathBuf::from(format!(r"\\{share}"));
     }
     let bytes = rest.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+    if matches!(bytes, [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic()) {
         return PathBuf::from(rest);
     }
     path.to_owned()
@@ -249,12 +249,10 @@ pub fn plugin_path_text(raw: &str, windows: bool) -> String {
     if !windows {
         return raw.to_owned();
     }
-    let plain = strip_verbatim_prefix(Path::new(raw));
-    let text = plain.to_string_lossy();
-    if text.starts_with(r"\\?\") {
-        return text.into_owned();
-    }
-    text.replace('/', "\\")
+    let windows_path = raw.replace('/', "\\");
+    strip_verbatim_prefix(Path::new(&windows_path))
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Resolve a path to its canonical (real) form, following symlinks.

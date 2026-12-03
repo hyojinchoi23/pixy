@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use reqwest::Url;
 
 use crate::types::{ProviderEnv, StreamError};
@@ -138,6 +140,29 @@ fn proxy_for_url(
     proxy
 }
 
+fn redact_proxy_userinfo(proxy: &str) -> Cow<'_, str> {
+    let Some((scheme, rest)) = proxy.split_once("://") else {
+        return Cow::Borrowed(proxy);
+    };
+    let authority_and_tail = rest.trim_start_matches(['/', '\\']);
+    let extra_separators = &rest[..rest.len() - authority_and_tail.len()];
+    let end = authority_and_tail
+        .find(['/', '\\', '?', '#'])
+        .unwrap_or(authority_and_tail.len());
+    let Some((userinfo, host)) = authority_and_tail[..end].rsplit_once('@') else {
+        return Cow::Borrowed(proxy);
+    };
+    let redact = |value: &str| if value.is_empty() { "" } else { "***" };
+    let userinfo = match userinfo.split_once(':') {
+        Some((name, password)) => format!("{}:{}", redact(name), redact(password)),
+        None => redact(userinfo).to_owned(),
+    };
+    let tail = &authority_and_tail[end..];
+    Cow::Owned(format!(
+        "{scheme}://{extra_separators}{userinfo}@{host}{tail}"
+    ))
+}
+
 pub fn resolve_http_proxy_url_for_target(
     target: &str,
     scoped_env: Option<&ProviderEnv>,
@@ -150,7 +175,7 @@ pub fn resolve_http_proxy_url_for_target(
     let url = Url::parse(&proxy).map_err(|error| {
         StreamError::new(format!(
             "Invalid proxy URL {}: {error}",
-            serde_json::to_string(&proxy).unwrap_or_default()
+            serde_json::to_string(&redact_proxy_userinfo(&proxy)).unwrap_or_default()
         ))
     })?;
     if url.scheme() != "http" && url.scheme() != "https" {

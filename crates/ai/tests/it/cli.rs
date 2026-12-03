@@ -5,8 +5,8 @@ use std::{
 
 use pixy_ai::{
     auth::types::{
-        AuthEvent, AuthFuture, AuthInteraction, AuthPrompt, AuthPromptOption, LoginOptions,
-        ModelAuth, OAuthAuth, OAuthCredential, ProviderAuth,
+        AuthEvent, AuthFuture, AuthInteraction, AuthPrompt, AuthPromptOption, Credential,
+        LoginOptions, ModelAuth, OAuthAuth, OAuthCredential, ProviderAuth,
     },
     cli::{CliContext, run},
     models::Provider,
@@ -178,6 +178,12 @@ async fn login_prints_prompts_and_saves_credentials_with_private_permissions() {
     assert_eq!(saved["scripted"]["access"], "access-pro");
     assert_eq!(saved["scripted"]["refresh"], "refresh-the-code");
     assert_eq!(saved["scripted"]["deviceLen"], 36);
+    let Credential::OAuth(credential) =
+        serde_json::from_value::<Credential>(saved["scripted"].clone()).expect("read credential")
+    else {
+        panic!("expected an OAuth credential");
+    };
+    assert_eq!(credential.access, "access-pro");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

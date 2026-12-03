@@ -592,10 +592,10 @@ fn load_theme_json(
     let theme_path = get_custom_themes_dir(environment)
         .map_err(|error| error.to_string())?
         .join(format!("{name}.json"));
-    if !theme_path.exists() {
-        return Err(format!("Theme not found: {name}"));
-    }
-    let content = fs::read_to_string(&theme_path).map_err(|error| error.to_string())?;
+    let content = fs::read_to_string(&theme_path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => format!("Theme not found: {name}"),
+        _ => error.to_string(),
+    })?;
     parse_theme_json(name, &content, validator)
 }
 

@@ -403,6 +403,14 @@ impl Component for Editor {
         self.input(data);
     }
 
+    fn timer_deadline(&self) -> Option<f64> {
+        self.next_deadline()
+    }
+
+    fn poll_timers(&mut self, _now: f64) {
+        self.poll();
+    }
+
     fn handles_input(&self) -> bool {
         true
     }

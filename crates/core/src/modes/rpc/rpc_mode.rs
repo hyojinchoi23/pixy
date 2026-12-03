@@ -1235,12 +1235,17 @@ impl RpcState {
                 )))
             }
             "export_html" => {
-                let output_path = command.get("outputPath").and_then(Value::as_str);
-                let path = self
-                    .runtime
-                    .session()
-                    .export_to_html(output_path.map(Path::new), None)
-                    .map_err(|error| error.to_string())?;
+                let output_path = command
+                    .get("outputPath")
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from);
+                let session = self.runtime.session();
+                let path = tokio::task::spawn_blocking(move || {
+                    session.export_to_html(output_path.as_deref(), None)
+                })
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())?;
                 Ok(Some(success(
                     id,
                     "export_html",

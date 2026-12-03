@@ -5,13 +5,14 @@ use futures::{future::BoxFuture, stream};
 use parking_lot::Mutex;
 use pixy_ai::{
     auth::{
+        context::EmptyAuthContext,
         resolve::AuthResolutionOverrides,
         types::{
             ApiKeyAuth, ApiKeyCredential, AuthContext, AuthFuture, AuthResult, Credential,
-            ModelAuth, ProviderAuth,
+            ModelAuth, OAuthCredential, ProviderAuth,
         },
     },
-    providers::all::get_all_builtin_models,
+    providers::all::{builtin_providers, get_all_builtin_models},
     types::{
         AnyModel, AssistantImages, ClassifierAnswer, ClassifierContext, ClassifierModel,
         ClassifierOptions, ClassifierResult, ImageModel, ImagesContext, ImagesOptions, ModelType,
@@ -77,6 +78,13 @@ struct Fixture {
 }
 
 async fn create_runtime(models_json: Option<Value>) -> Fixture {
+    create_runtime_with_credentials(models_json, []).await
+}
+
+async fn create_runtime_with_credentials(
+    models_json: Option<Value>,
+    credentials: impl IntoIterator<Item = (String, Credential)>,
+) -> Fixture {
     let dir = TempDir::new().unwrap();
     let path: Option<PathBuf> = models_json.map(|value| {
         let path = dir.path().join("models.json");
@@ -86,7 +94,7 @@ async fn create_runtime(models_json: Option<Value>) -> Fixture {
     let runtime = ModelRuntime::create(
         &environment(dir.path(), []),
         CreateModelRuntimeOptions {
-            credentials: Some(storage([])),
+            credentials: Some(storage(credentials)),
             models_path: path.map_or(ModelsPath::Disabled, ModelsPath::File),
             ..Default::default()
         },
@@ -94,6 +102,116 @@ async fn create_runtime(models_json: Option<Value>) -> Fixture {
     .await
     .unwrap();
     Fixture { runtime, _dir: dir }
+}
+
+const CUSTOM_CHAT_ID: &str = "custom-chat";
+
+fn custom_chat_catalog(provider: &str) -> Value {
+    assert!(
+        get_all_builtin_models(provider)
+            .iter()
+            .all(|model| model.id() != CUSTOM_CHAT_ID)
+    );
+    json!({
+        "providers": {
+            provider: { "models": [model_value(provider, CUSTOM_CHAT_ID)] }
+        }
+    })
+}
+
+async fn assert_custom_chat_is_available(runtime: &mut ModelRuntime, provider: &str) {
+    assert!(
+        runtime
+            .get_available(Some(provider), Default::default())
+            .await
+            .unwrap()
+            .iter()
+            .any(|model| model.id == CUSTOM_CHAT_ID)
+    );
+    assert!(
+        runtime
+            .get_available_of_type_snapshot(ModelType::Chat, Some(provider))
+            .iter()
+            .any(|model| model.id() == CUSTOM_CHAT_ID)
+    );
+}
+
+#[tokio::test]
+async fn lists_custom_openai_models_with_only_an_api_key() {
+    let provider = "openai";
+    let api_key = Credential::ApiKey(ApiKeyCredential {
+        key: Some("test-key".to_owned()),
+        env: None,
+    });
+    let mut fixture = create_runtime_with_credentials(
+        Some(custom_chat_catalog(provider)),
+        [(provider.to_owned(), api_key)],
+    )
+    .await;
+    assert_custom_chat_is_available(&mut fixture.runtime, provider).await;
+
+    fixture
+        .runtime
+        .register_provider(
+            provider,
+            crate::support::provider_config(
+                "https://example.invalid",
+                "openai-completions",
+                &["extension-chat"],
+            ),
+        )
+        .unwrap();
+    assert!(
+        fixture
+            .runtime
+            .get_available_snapshot()
+            .iter()
+            .any(|model| model.provider == provider && model.id == "extension-chat")
+    );
+}
+
+#[tokio::test]
+async fn lists_custom_copilot_models_without_account_model_ids() {
+    let provider = "github-copilot";
+    let oauth = Credential::OAuth(OAuthCredential {
+        refresh: "test-refresh".to_owned(),
+        access: "test-access".to_owned(),
+        expires: f64::MAX,
+        extra: Default::default(),
+    });
+    let mut fixture = create_runtime_with_credentials(
+        Some(custom_chat_catalog(provider)),
+        [(provider.to_owned(), oauth)],
+    )
+    .await;
+    assert_custom_chat_is_available(&mut fixture.runtime, provider).await;
+}
+
+#[tokio::test]
+async fn exposes_native_model_capabilities_for_each_builtin_provider() {
+    let fixture = create_runtime(None).await;
+    for native in builtin_providers(Arc::new(EmptyAuthContext)) {
+        let provider = fixture
+            .runtime
+            .get_provider(native.id())
+            .unwrap_or_else(|| {
+                panic!("missing builtin provider {}", native.id());
+            });
+        assert_eq!(
+            (
+                provider.images.is_some(),
+                provider.classifier.is_some(),
+                provider.available_models.is_some(),
+            ),
+            (
+                native.images().is_some(),
+                native.classifier().is_some(),
+                native.has_filter_all_models() || native.has_filter_models(),
+            ),
+            "{}",
+            native.id()
+        );
+    }
 }
 
 fn classifier_context() -> ClassifierContext {

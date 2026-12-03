@@ -316,6 +316,45 @@ async fn should_export_to_html() {
     assert!(path.exists());
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn blocked_html_export_keeps_other_rpc_sessions_responsive() {
+    let mut exporting = started(vec![text_step("hi")]).await;
+    prompt_and_wait(&mut exporting, "Hello").await;
+    let mut other = started(vec![]).await;
+    let manager = exporting
+        .fixture
+        .runtime
+        .session()
+        .session_manager()
+        .clone();
+    let (locked, ready) = tokio::sync::oneshot::channel();
+    let (release, unblock) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _guard = manager.lock();
+        locked.send(()).unwrap();
+        unblock.recv_timeout(Duration::from_secs(3))
+    });
+    ready.await.unwrap();
+    exporting
+        .send(json!({"type": "export_html", "id": "export-waiting"}))
+        .await;
+    tokio::task::yield_now().await;
+
+    let state = other.data(json!({"type": "get_state"})).await;
+    assert_eq!(state["isStreaming"], false);
+    assert!(exporting.response("export-waiting").is_none());
+    release.send(()).unwrap();
+    holder.join().unwrap().unwrap();
+    eventually("the HTML export", || {
+        exporting.response("export-waiting").is_some()
+    })
+    .await;
+    assert_eq!(
+        exporting.response("export-waiting").unwrap()["success"],
+        true
+    );
+}
+
 #[tokio::test]
 async fn should_get_last_assistant_text() {
     let mut run = started(vec![text_step("test123")]).await;

@@ -327,6 +327,26 @@ fn strip_verbatim_prefix_converts_extended_length_paths() {
 }
 
 #[test]
+fn preserves_verbatim_prefix_on_drive_relative_paths() {
+    use pixy_core::utils::paths::strip_verbatim_prefix;
+    for text in [r"\\?\C:", r"\\?\C:foo"] {
+        let path = Path::new(text);
+        assert_eq!(strip_verbatim_prefix(path), path);
+    }
+}
+
+#[test]
+fn normalizes_forward_slashes_before_stripping_the_verbatim_prefix() {
+    use pixy_core::utils::paths::plugin_path_text;
+    assert_eq!(plugin_path_text("//?/C:/x", true), r"C:\x");
+    assert_eq!(
+        plugin_path_text("//?/UNC/server/share/x", true),
+        r"\\server\share\x"
+    );
+    assert_eq!(plugin_path_text("//?/C:/x", false), "//?/C:/x");
+}
+
+#[test]
 fn plugin_path_text_accepts_forward_slashes_on_windows_only() {
     use pixy_core::utils::paths::plugin_path_text;
     assert_eq!(

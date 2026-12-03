@@ -1355,6 +1355,146 @@ export default function (pi) {
     );
 }
 
+#[tokio::test]
+async fn rebinding_discards_the_previous_sessions_live_system_prompt_options() {
+    let (_dir, path) = write_temp(
+        "prompt-options.ts",
+        r#"
+let previous;
+export default function (pi) {
+  pi.registerCommand("options", {
+    handler: (args, ctx) => {
+      if (args === "remember") {
+        previous = ctx.getSystemPromptOptions();
+      } else {
+        if (previous === undefined) throw new Error("The plugin did not rebind");
+        previous.appendSystemPrompt = "old session";
+        const current = ctx.getSystemPromptOptions();
+        if (current === previous || current.appendSystemPrompt !== "new session") {
+          throw new Error("The previous session's options survived rebind");
+        }
+      }
+    },
+  });
+}
+"#,
+    );
+    let env = environment();
+    let factory = extension_factory(path, env.clone());
+    let new_writes = Arc::new(Mutex::new(Vec::new()));
+    for (command, append) in [("remember", "first session"), ("compare", "new session")] {
+        let runner = ExtensionRunner::new(env.clone());
+        let load = factory.clone();
+        runner
+            .register_extension("prompt-options", move |api| load(api))
+            .unwrap();
+        let writes = new_writes.clone();
+        runner
+            .bind_core(CoreBindings {
+                context: ExtensionContextActions {
+                    get_system_prompt_options: Some(Arc::new(move || {
+                        let mut options = SystemPromptOptions::for_cwd(PathBuf::from("/work"));
+                        options.append_system_prompt = append.into();
+                        options
+                    })),
+                    set_system_prompt_options: Some(Arc::new(move |options| {
+                        writes.lock().push(options)
+                    })),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let handler = runner
+            .get_command("options")
+            .unwrap()
+            .command
+            .options
+            .handler;
+        let ctx = ExtensionCommandContext {
+            session: runner.create_context(),
+        };
+        handler((command.into(), ctx)).await.unwrap();
+    }
+    assert!(new_writes.lock().is_empty());
+}
+
+#[tokio::test]
+async fn retries_failed_system_prompt_option_updates_without_losing_edits() {
+    use pixy_ext_host::{BridgeReply, HostOptions, JsHost, Limits};
+
+    let (_dir, path) = write_temp(
+        "retry-options.js",
+        r#"
+export default function (pi) {
+  pi.registerCommand("options", {
+    handler: (args, ctx) => {
+      const options = ctx.getSystemPromptOptions();
+      if (args === "edit") {
+        options.appendSystemPrompt = "edited";
+      }
+      return ctx.getSystemPromptOptions().appendSystemPrompt;
+    },
+  });
+}
+"#,
+    );
+    let attempts = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let command = Arc::new(Mutex::new(None));
+    let recorded = attempts.clone();
+    let registered = command.clone();
+    let runtime = tokio::runtime::Handle::current();
+    let host = JsHost::start(HostOptions {
+        limits: Limits::default(),
+        bootstrap: include_str!("../../src/core/extensions/js/api.js").to_owned(),
+        modules: Vec::new(),
+        bridge: Arc::new(move |name, _, arg| {
+            BridgeReply::Ready(match name {
+                "systemPrompt.registerReset" | "pi.registerComponentHost" => Ok(Value::Null),
+                "pi.registerCommand" => {
+                    *registered.lock() = arg["handler"].as_u64();
+                    Ok(Value::Null)
+                }
+                "ctx.systemPromptOptions" => {
+                    let attempts = recorded.lock();
+                    Ok(if attempts.len() >= 3 {
+                        attempts[2].clone()
+                    } else {
+                        json!({ "appendSystemPrompt": "original" })
+                    })
+                }
+                "ctx.setSystemPromptOptions" => {
+                    let mut attempts = recorded.lock();
+                    attempts.push(arg);
+                    if attempts.len() <= 2 {
+                        Err("temporary failure".into())
+                    } else {
+                        Ok(Value::Null)
+                    }
+                }
+                _ => Err(format!("unexpected bridge call {name}")),
+            })
+        }),
+        spawn: Arc::new(move |future| {
+            runtime.spawn(future);
+        }),
+        enter: None,
+    })
+    .unwrap();
+    host.load(&path).unwrap();
+    let handler = command.lock().unwrap();
+    for (scope, args) in [(1, "edit"), (2, "read")] {
+        host.invoke(handler, scope, &json!({ "args": args }))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        *attempts.lock(),
+        vec![json!({ "appendSystemPrompt": "edited" }); 3]
+    );
+}
+
 struct PayloadHooks {
     responses: Mutex<Vec<u16>>,
     events: Mutex<Vec<Value>>,

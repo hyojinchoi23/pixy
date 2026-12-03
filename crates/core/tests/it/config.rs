@@ -5,7 +5,7 @@ use std::{
 
 use pixy_core::{
     config::{
-        InstallChange, InstallMethod, InstallRuntime, Installation, SelfUpdateCommand,
+        AppConfig, InstallChange, InstallMethod, InstallRuntime, Installation, SelfUpdateCommand,
         SelfUpdatePackageTarget, detect_install_change, detect_install_method,
         find_node_package_dir, get_agent_dir, get_configured_self_update_argv,
         make_configured_self_update_command,
@@ -13,6 +13,24 @@ use pixy_core::{
     core::session_environment::SessionEnvironment,
 };
 use tempfile::TempDir;
+
+#[test]
+fn package_config_dir_falls_back_for_absolute_paths_and_parent_components() {
+    let absolute = if cfg!(windows) {
+        r"C:\config"
+    } else {
+        "/config"
+    };
+    for invalid in [absolute, "../outside", "nested/../outside"] {
+        let package = serde_json::json!({ "piConfig": { "configDir": invalid } });
+        let config = AppConfig::from_package_json(&package.to_string()).unwrap();
+        assert_eq!(config.config_dir_name(), ".pi", "{invalid}");
+    }
+
+    let config =
+        AppConfig::from_package_json(r#"{"piConfig":{"configDir":"settings/..local"}}"#).unwrap();
+    assert_eq!(config.config_dir_name(), "settings/..local");
+}
 
 #[test]
 fn relative_agent_dir_is_looked_up_on_each_call() {

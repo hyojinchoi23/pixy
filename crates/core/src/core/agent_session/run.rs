@@ -6,6 +6,7 @@ use pixy_ai::{
     types::{Content, ImageContent, InputContent, Message, TextContent, UserMessage},
     utils::event_stream::now_ms,
 };
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{
@@ -21,7 +22,11 @@ use crate::{
             SystemPromptRenderer,
         },
         prompt_templates::expand_prompt_template,
-        system_prompt::{NormalizedBuildSystemPromptOptions, build_normalized_system_prompt},
+        skills::Skill,
+        source_info::{SyntheticSourceOptions, create_synthetic_source_info},
+        system_prompt::{
+            ContextFile, NormalizedBuildSystemPromptOptions, build_normalized_system_prompt,
+        },
         virtual_models::{get_branch_selection, is_virtual_model},
     },
     utils::{
@@ -40,6 +45,17 @@ use super::{
 };
 
 pub type SessionResult<T> = Result<T, String>;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExtensionSkill {
+    name: String,
+    description: String,
+    file_path: PathBuf,
+    base_dir: PathBuf,
+    #[serde(default)]
+    disable_model_invocation: bool,
+}
 
 const COMPACTION_IN_PROGRESS: &str = "Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.";
 
@@ -724,6 +740,38 @@ impl Inner {
         base: &NormalizedBuildSystemPromptOptions,
         edited: SystemPromptOptions,
     ) -> NormalizedBuildSystemPromptOptions {
+        let skills = edited
+            .skills
+            .iter()
+            .filter_map(|value| ExtensionSkill::deserialize(value).ok())
+            .map(|skill| {
+                let source_info = base
+                    .skills
+                    .iter()
+                    .find(|existing| existing.file_path == skill.file_path)
+                    .map_or_else(
+                        || {
+                            create_synthetic_source_info(
+                                &skill.file_path,
+                                SyntheticSourceOptions {
+                                    source: "extension".to_owned(),
+                                    base_dir: Some(skill.base_dir.clone()),
+                                    ..Default::default()
+                                },
+                            )
+                        },
+                        |existing| existing.source_info.clone(),
+                    );
+                Skill {
+                    name: skill.name,
+                    description: skill.description,
+                    file_path: skill.file_path,
+                    base_dir: skill.base_dir,
+                    source_info,
+                    disable_model_invocation: skill.disable_model_invocation,
+                }
+            })
+            .collect();
         NormalizedBuildSystemPromptOptions {
             custom_prompt: edited.custom_prompt,
             force_system_prompt: edited.force_system_prompt,
@@ -734,7 +782,17 @@ impl Inner {
             prompt_guidelines: edited.prompt_guidelines,
             append_system_prompt: edited.append_system_prompt,
             sections: edited.sections,
-            ..base.clone()
+            cwd: base.cwd.clone(),
+            context_files: edited
+                .context_files
+                .into_iter()
+                .map(|file| ContextFile {
+                    path: file.path.to_string_lossy().into_owned(),
+                    content: file.content,
+                })
+                .collect(),
+            skills,
+            docs: base.docs.clone(),
         }
     }
 

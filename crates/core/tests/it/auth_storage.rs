@@ -698,7 +698,12 @@ impl OAuthAuth for TestOAuth {
         _: LoginOptions<'a>,
         _: &'a CancellationToken,
     ) -> AuthFuture<'a, OAuthCredential> {
-        unreachable!("refresh test does not log in")
+        Box::pin(async {
+            let Credential::OAuth(credential) = oauth("login-access", 4_102_444_800_000.0) else {
+                unreachable!()
+            };
+            Ok(credential)
+        })
     }
 
     fn refresh<'a>(
@@ -723,6 +728,44 @@ impl OAuthAuth for TestOAuth {
             })
         })
     }
+}
+
+#[tokio::test]
+async fn ai_cli_login_is_readable_by_core_storage_and_ai_auth() -> TestResult {
+    use pixy_ai::cli::{CliContext, run};
+
+    let fixture = Fixture::new();
+    let provider = "oauth-login";
+    let mut models = Models::new(Arc::new(fixture.storage()), Arc::new(EmptyAuthContext));
+    models.set_provider_auth(
+        provider,
+        ProviderAuth {
+            api_key: None,
+            oauth: Some(Arc::new(TestOAuth)),
+        },
+    );
+    run(
+        &["login".to_owned(), provider.to_owned()],
+        CliContext {
+            providers: models.get_providers(),
+            input: Box::new(std::io::empty()),
+            output: Box::new(std::io::sink()),
+            auth_file: fixture.path(),
+        },
+    )
+    .await?;
+
+    let credential = read_stored_credential(provider, fixture.path(), &AuthStorageContext::empty());
+    let Some(Credential::OAuth(credential)) = credential else {
+        panic!("core storage did not recognize the CLI login");
+    };
+    assert_eq!(credential.access, "login-access");
+    let auth = models
+        .check_auth(provider, AuthOperationOptions::default())
+        .await?
+        .expect("AI auth recognizes the stored OAuth credential");
+    assert_eq!(auth.auth_type, AuthType::OAuth);
+    Ok(())
 }
 
 #[tokio::test]

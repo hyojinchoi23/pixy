@@ -67,6 +67,19 @@ fn pending(future: impl Future<Output = Reply> + Send + 'static) -> BridgeReply 
     BridgeReply::Pending(future.boxed())
 }
 
+pub(super) fn model_runtime(
+    context: &crate::core::extensions::ExtensionContext,
+) -> Result<Arc<parking_lot::Mutex<crate::core::model_runtime::ModelRuntime>>, String> {
+    let runner = crate::core::extensions::ExtensionRunner::upgrade(&context.inner)?;
+    let state = runner.inner.state.lock();
+    state.check_active()?;
+    state
+        .core
+        .as_ref()
+        .and_then(|core| core.model_runtime.clone())
+        .ok_or_else(|| "Extension model registry is not bound".to_owned())
+}
+
 fn timeout_of(value: &Value) -> Option<Duration> {
     value
         .get("timeout")
