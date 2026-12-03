@@ -35,6 +35,58 @@ function rustTests(crateDir) {
 	return names;
 }
 
+function cargoTests(cargoArgs) {
+	const out = execFileSync("cargo", ["test", ...cargoArgs, "--no-run", "--message-format=json"], {
+		cwd: root,
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "inherit"],
+		maxBuffer: 256 * 1024 * 1024,
+	});
+	const listed = new Map();
+	for (const line of out.split("\n")) {
+		if (!line.startsWith("{")) continue;
+		const message = JSON.parse(line);
+		if (message.reason !== "compiler-artifact" || !message.profile?.test || !message.executable) continue;
+		const integration = message.target.kind.includes("test");
+		const binary = integration ? message.target.name : "lib";
+		const names = execFileSync(message.executable, ["--list", "--format", "terse"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+			.split("\n")
+			.filter((entry) => entry.endsWith(": test"))
+			.map((entry) => entry.slice(0, -": test".length));
+		listed.set(message.executable, { integration, binary, source: message.target.src_path, names: new Set(names) });
+	}
+	return [...listed.values()];
+}
+
+function inOrder(wanted, name) {
+	const segments = name.split("::");
+	let from = 0;
+	for (const part of wanted) {
+		const at = segments.indexOf(part, from);
+		if (at < 0) return false;
+		from = at + 1;
+	}
+	return segments[segments.length - 1] === wanted[wanted.length - 1];
+}
+
+function cargoHas(binaries, target) {
+	const at = target.lastIndexOf("::");
+	const path = target.slice(0, at);
+	const fn = target.slice(at + 2);
+	const moduleOf = (file) => file.replace(/\.rs$/, "").split("/").filter((part, index, all) => !(part === "mod" && index === all.length - 1));
+	const anyBinary = (wanted) => binaries.some((b) => [...b.names].some((name) => inOrder(wanted, name)));
+	if (path.startsWith("tests/")) {
+		const parts = moduleOf(path.slice("tests/".length));
+		const wanted = [...parts.slice(1), fn];
+		if (binaries.some((b) => b.integration && b.binary === parts[0] && [...b.names].some((name) => inOrder(wanted, name)))) return true;
+		return anyBinary([...parts, fn].filter((part, index) => index > 0));
+	}
+	if (path.startsWith("src/")) return anyBinary([...moduleOf(path.slice("src/".length)), fn]);
+	const parts = path.split("::");
+	if (binaries.some((b) => b.integration && b.binary === parts[0] && [...b.names].some((name) => inOrder([...parts.slice(1), fn], name)))) return true;
+	return anyBinary([...parts, fn]);
+}
+
 function moduleFiles(file, text) {
 	const dir = dirname(file);
 	const base = file.endsWith("main.rs") || file.endsWith("mod.rs") || file.endsWith("lib.rs") ? dir : join(dir, file.slice(dir.length + 1, -3));
@@ -145,9 +197,14 @@ function originalTests(packageDir, scope) {
 	return byFile;
 }
 
+const args = process.argv.slice(2);
+const useCargo = args.includes("--cargo");
+const cargoOnly = args.flatMap((arg, index) => (arg === "--crate" ? [args[index + 1]] : []));
 const problems = [];
 const deferred = [];
 let checked = 0;
+let cargoChecked = 0;
+let workspaceBinaries;
 for (const [original, entry] of Object.entries(renameMap.packages)) {
 	const name = entry.crate;
 	const crateDir = join(root, entry.dir);
@@ -170,6 +227,11 @@ for (const [original, entry] of Object.entries(renameMap.packages)) {
 		for (const file of scope) if (!originals.has(file)) problems.push(`${name}: $scope의 시험 파일이 원본에 없음: ${file}`);
 	}
 	const tests = rustTests(crateDir);
+	let cargoBinaries;
+	if (useCargo && (cargoOnly.length === 0 || cargoOnly.includes(name))) {
+		if (cargoOnly.length === 0) workspaceBinaries ??= cargoTests(["--workspace"]);
+		cargoBinaries = (cargoOnly.length === 0 ? workspaceBinaries : cargoTests(["-p", name])).filter((b) => b.source.startsWith(join(crateDir, sep)));
+	}
 	for (const [file, names] of originals) {
 		const entries = map[file] ?? {};
 		for (const testName of names) {
@@ -178,6 +240,10 @@ for (const [original, entry] of Object.entries(renameMap.packages)) {
 			if (target === undefined) problems.push(`${name}: ${file}: 대응 없음(키는 패키지 기준 vitest 파일 경로): ${testName}`);
 			else if (typeof target === "string") {
 				const known = tests.has(target) || [...tests].some((name) => target.endsWith(`::${name}`));
+				if (known && cargoBinaries) {
+					cargoChecked++;
+					if (!cargoHas(cargoBinaries, target)) problems.push(`${name}: ${file}: Cargo가 실행하는 시험 목록에 없음(#[cfg]로 빠졌거나 mod로 이어지지 않음): ${target}`);
+				}
 				if (!known) problems.push(`${name}: ${file}: Rust 시험 없음(형식: tests/<파일>.rs::<함수> 또는 <파일>::<함수>): ${target}`);
 			} else if (target && typeof target.deferred === "string" && target.deferred.trim().length >= 10) {
 				deferred.push(`${name}: ${file}: ${testName} → ${target.deferred}`);
@@ -199,4 +265,4 @@ if (problems.length > 0) {
 	process.exit(1);
 }
 if (deferred.length > 0 && process.argv.includes("--list-deferred")) console.log(deferred.join("\n"));
-console.log(`test maps ok (${checked} original tests checked, ${deferred.length} deferred)`);
+console.log(`test maps ok (${checked} original tests checked, ${deferred.length} deferred${useCargo ? `, ${cargoChecked} confirmed in cargo test --list` : ""})`);

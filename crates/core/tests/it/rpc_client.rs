@@ -208,16 +208,22 @@ async fn keeps_a_start_that_races_a_stop_from_failing() {
     assert_eq!(error.to_string(), "Client not started");
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn times_out_a_request_whose_write_never_finishes_and_closes_the_stream() {
     let dir = TempDir::new().unwrap();
-    let client = RpcClient::new(options(write_child(&dir, "setInterval(() => {}, 1000);\n")));
+    let client = RpcClient::new(RpcClientOptions {
+        request_timeout: Some(Duration::from_secs(2)),
+        ..options(write_child(&dir, "setInterval(() => {}, 1000);\n"))
+    });
     client.start().await.unwrap();
 
-    let error = client
-        .prompt(&"x".repeat(16 << 20), None, None)
-        .await
-        .unwrap_err();
+    let error = tokio::time::timeout(
+        Duration::from_secs(60),
+        client.prompt(&"x".repeat(16 << 20), None, None),
+    )
+    .await
+    .expect("the request must finish within its time limit")
+    .unwrap_err();
 
     assert!(
         error

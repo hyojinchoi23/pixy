@@ -41,6 +41,8 @@ pub struct RpcClientOptions {
     pub model: Option<String>,
     /// Additional CLI arguments.
     pub args: Vec<String>,
+    /// Per-request response limit (default: 30 seconds).
+    pub request_timeout: Option<Duration>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
@@ -430,25 +432,28 @@ impl RpcClient {
             shared: self.shared.clone(),
             id: id.clone(),
         };
-        let outcome = tokio::time::timeout(REQUEST_TIMEOUT, async {
-            let result = {
-                let mut record = RecordWrite {
-                    stdin: running.stdin.lock().await,
-                    complete: false,
+        let outcome = tokio::time::timeout(
+            self.options.request_timeout.unwrap_or(REQUEST_TIMEOUT),
+            async {
+                let result = {
+                    let mut record = RecordWrite {
+                        stdin: running.stdin.lock().await,
+                        complete: false,
+                    };
+                    let result = match record.stdin.as_mut() {
+                        Some(stdin) => match stdin.write_all(line.as_bytes()).await {
+                            Ok(()) => stdin.flush().await,
+                            Err(error) => Err(error),
+                        },
+                        None => Err(std::io::ErrorKind::BrokenPipe.into()),
+                    };
+                    record.complete = result.is_ok();
+                    result
                 };
-                let result = match record.stdin.as_mut() {
-                    Some(stdin) => match stdin.write_all(line.as_bytes()).await {
-                        Ok(()) => stdin.flush().await,
-                        Err(error) => Err(error),
-                    },
-                    None => Err(std::io::ErrorKind::BrokenPipe.into()),
-                };
-                record.complete = result.is_ok();
-                result
-            };
-            result?;
-            Ok::<_, std::io::Error>(receiver.await)
-        })
+                result?;
+                Ok::<_, std::io::Error>(receiver.await)
+            },
+        )
         .await;
         match outcome {
             Ok(Ok(Ok(response))) => response,

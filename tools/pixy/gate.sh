@@ -117,7 +117,12 @@ if [[ "$changed" == *" pixy-ai "* || "$changed" == *" pixy-core "* ]] && [ -f to
 	node tools/pixy/diff/system-prompt/compare.mjs > "$logdir/system-prompt.log" 2>&1 || fail=1
 	report "system-prompt: $(tail -1 "$logdir/system-prompt.log")"
 fi
-node tools/pixy/checks/test-map.mjs > "$logdir/test-map.log" 2>&1 || fail=1
+map_args=()
+for c in ${crates[@]+"${crates[@]}"}; do
+	[ -n "$(ws_dir_of_arg "$c")" ] && map_args+=(--crate "$c")
+done
+[ "${#map_args[@]}" -gt 0 ] && map_args=(--cargo "${map_args[@]}")
+node tools/pixy/checks/test-map.mjs ${map_args[@]+"${map_args[@]}"} > "$logdir/test-map.log" 2>&1 || fail=1
 report "test-map: $(tail -1 "$logdir/test-map.log")"
 node tools/pixy/checks/codebase.mjs > "$logdir/codebase.log" 2>&1 || fail=1
 report "codebase: $(tail -1 "$logdir/codebase.log")"
