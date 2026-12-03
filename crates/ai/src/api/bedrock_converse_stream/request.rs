@@ -27,6 +27,8 @@ pub(super) fn env_value<'a>(env: &'a ProviderEnv, name: &str) -> Option<&'a str>
 pub(super) struct Environments<'a> {
     pub explicit: &'a ProviderEnv,
     pub session: &'a ProviderEnv,
+    pub working_dir: Option<&'a std::path::Path>,
+    pub spawn_env: Option<&'a [(String, String)]>,
 }
 
 impl<'a> Environments<'a> {
@@ -34,6 +36,8 @@ impl<'a> Environments<'a> {
         Self {
             explicit: &options.stream.env,
             session: &options.stream.session_env,
+            working_dir: options.stream.working_dir.as_deref(),
+            spawn_env: options.stream.spawn_env.as_deref().map(Vec::as_slice),
         }
     }
 

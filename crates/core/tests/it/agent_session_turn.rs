@@ -16,7 +16,6 @@ use pixy_core::core::{
         AgentEndEvent, AgentStartEvent, MessageEndEvent, ToolCallEvent, ToolResultEvent,
         ToolResultEventResult, TurnEndEvent, TurnStartEvent,
     },
-    session_manager::SessionStorage,
 };
 use serde_json::json;
 

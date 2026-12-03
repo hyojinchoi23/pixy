@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use pixy_agent::types::AgentMessage;
 
-use crate::core::session_manager::SessionStorage;
+use crate::core::virtual_models::{find_latest_response, is_virtual_model, message_thinking_level};
 
 use super::{
     convert::message_ptr,
@@ -34,8 +34,46 @@ impl Inner {
         &self,
         message: &AssistantMessage,
     ) -> Option<Arc<pixy_ai::types::Model>> {
-        self.current_model()
-            .filter(|model| model.provider == message.provider && model.id == message.model)
+        let model = self.current_model()?;
+        if is_virtual_model(&model.api) {
+            return self
+                .model_runtime
+                .lock()
+                .get_physical_model(&message.provider, &message.model)
+                .map(|physical| physical.model.clone());
+        }
+        (model.provider == message.provider && model.id == message.model).then_some(model)
+    }
+
+    pub(super) fn routed_model(
+        &self,
+    ) -> Option<(
+        Arc<pixy_ai::types::Model>,
+        Option<pixy_ai::types::ThinkingLevel>,
+    )> {
+        let model = self.current_model()?;
+        if !is_virtual_model(&model.api) {
+            return None;
+        }
+        let messages: Vec<_> = self
+            .agent
+            .state()
+            .messages
+            .iter()
+            .map(super::convert::to_core)
+            .collect();
+        let latest = find_latest_response(&messages)?;
+        let physical = self
+            .model_runtime
+            .lock()
+            .get_physical_model(&latest.provider, &latest.model)?;
+        Some((physical.model.clone(), message_thinking_level(&latest)))
+    }
+
+    pub(super) fn limits_model(&self) -> Option<Arc<pixy_ai::types::Model>> {
+        self.routed_model()
+            .map(|(model, _)| model)
+            .or_else(|| self.current_model())
     }
 
     pub(super) fn is_retryable_error(&self, message: &AssistantMessage) -> bool {
@@ -102,6 +140,14 @@ impl Inner {
             Some(settings.max_agent_delay_ms),
             attempt,
         );
+        let cancel = CancellationToken::new();
+        {
+            let mut state = self.state.lock();
+            state.retry_cancel = Some(cancel.clone());
+            if state.agent_run_abort_requested {
+                cancel.cancel();
+            }
+        }
         self.emit(AgentSessionEvent::AutoRetryStart {
             attempt,
             max_attempts: settings.max_retries as u32,
@@ -114,10 +160,11 @@ impl Inner {
                 .to_owned(),
         });
 
-        self.omit_recovery_attempt(message)?;
+        if let Err(error) = self.omit_recovery_attempt(message) {
+            self.state.lock().retry_cancel = None;
+            return Err(error);
+        }
 
-        let cancel = CancellationToken::new();
-        self.state.lock().retry_cancel = Some(cancel.clone());
         let completed = tokio::select! {
             biased;
             () = cancel.cancelled() => false,

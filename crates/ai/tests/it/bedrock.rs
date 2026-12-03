@@ -1,4 +1,5 @@
 mod client;
+mod credentials;
 mod errors;
 mod payload;
 mod streaming;

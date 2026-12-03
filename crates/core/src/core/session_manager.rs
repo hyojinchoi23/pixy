@@ -137,6 +137,12 @@ pub enum AppendParent<'a> {
     Entry(&'a str),
 }
 
+pub type SharedSession = Arc<parking_lot::Mutex<Box<dyn SessionStorage>>>;
+
+pub fn share_session(storage: impl SessionStorage + 'static) -> SharedSession {
+    Arc::new(parking_lot::Mutex::new(Box::new(storage)))
+}
+
 pub trait SessionStorage: Send {
     fn set_session_file(&mut self, path: &Path) -> SessionResult<()>;
     fn new_session(&mut self, options: NewSessionOptions) -> SessionResult<Option<PathBuf>>;

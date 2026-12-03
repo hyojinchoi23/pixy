@@ -7,7 +7,6 @@ use crate::core::{
     extensions::{ModelSelectEvent, ModelSelectSource, ThinkingLevelSelectEvent},
     model_config::ConfiguredModel,
     model_resolver::ScopedModel,
-    session_manager::SessionStorage,
 };
 
 use super::{
@@ -368,6 +367,7 @@ impl Inner {
                         model: model.clone(),
                         input_limits: None,
                         prompt_cache: None,
+                        wire_order: None,
                     })
                 });
             let mut next: Vec<ScopedModel> = state.scoped_models.to_vec();

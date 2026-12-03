@@ -1,3 +1,4 @@
+use crate::auth::oauth::http::{body_code_suffix, safe_code};
 use std::{sync::Arc, time::Duration};
 
 use serde_json::{Map, Value};
@@ -6,10 +7,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     env_api_keys::provider_env_value,
     types::ProviderEnv,
-    utils::{
-        event_stream::now_ms,
-        http::{Fetch, ReqwestFetch},
-    },
+    utils::{event_stream::now_ms, http::Fetch},
 };
 
 use super::{
@@ -87,12 +85,17 @@ fn parse_token_response(
         .and_then(Value::as_f64)
         .filter(|value| value.is_finite() && *value > 0.0);
     let (Some(access), Some(refresh), Some(expires_in)) = (access, refresh, expires_in) else {
+        let missing: Vec<&str> = [
+            ("access_token", access.is_none()),
+            ("refresh_token", refresh.is_none()),
+            ("expires_in", expires_in.is_none()),
+        ]
+        .into_iter()
+        .filter_map(|(name, absent)| absent.then_some(name))
+        .collect();
         return Err(AuthError::oauth(format!(
             "Kimi Code token {operation} response missing fields: {}",
-            json.map_or_else(
-                || "null".into(),
-                |json| Value::Object(json.clone()).to_string()
-            )
+            missing.join(", ")
         )));
     };
     Ok(TokenResponse {
@@ -103,9 +106,8 @@ fn parse_token_response(
 }
 
 fn description_suffix(json: Option<&Map<String, Value>>) -> String {
-    json.and_then(|json| json.get("error_description"))
-        .and_then(Value::as_str)
-        .map_or_else(String::new, |description| format!(": {description}"))
+    json.and_then(|json| safe_code(json.get("error").and_then(Value::as_str)))
+        .map_or_else(String::new, |code| format!(": {code}"))
 }
 
 impl KimiCodingOAuth {
@@ -114,9 +116,7 @@ impl KimiCodingOAuth {
     }
 
     pub fn system(context: Arc<dyn AuthContext>) -> AuthResultValue<Self> {
-        let fetch = ReqwestFetch::new().map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+        let fetch = super::system_fetch(&*context)?;
         Ok(Self::new(context, Arc::new(fetch)))
     }
 
@@ -146,11 +146,7 @@ impl KimiCodingOAuth {
             return Err(AuthError::oauth(format!(
                 "Kimi Code device authorization failed with status {}{}",
                 reply.status,
-                if reply.body.is_empty() {
-                    String::new()
-                } else {
-                    format!(": {}", reply.body)
-                }
+                body_code_suffix(&reply.body)
             )));
         }
         let json = read_json(&reply);
@@ -213,11 +209,7 @@ impl KimiCodingOAuth {
                         message: format!(
                             "Kimi Code device token request failed with status {}{}",
                             reply.status,
-                            if reply.body.is_empty() {
-                                String::new()
-                            } else {
-                                format!(": {}", reply.body)
-                            }
+                            body_code_suffix(&reply.body)
                         ),
                     });
                 }

@@ -7,6 +7,13 @@ use indexmap::IndexMap;
 use pixy_ai::{auth::types::AuthContext, types::ProviderEnv};
 
 use super::session_environment::SessionEnvironment;
+use crate::utils::{
+    platform::HostPlatform,
+    shell::{
+        CommandTransport, SHELL_COMMAND_ENV_VAR, ShellConfig, ShellContext, SystemShellProbe,
+        get_shell_config,
+    },
+};
 use tokio::{io::AsyncReadExt, process::Command, sync::Mutex, time::timeout};
 
 const CACHE_LIMIT: usize = 128;
@@ -36,7 +43,7 @@ impl ConfigValues {
         self.context.clone()
     }
 
-    fn command_env(&self) -> Vec<(String, String)> {
+    pub(super) fn command_env(&self) -> Vec<(String, String)> {
         self.environment
             .as_ref()
             .map(SessionEnvironment::env_vars)
@@ -377,9 +384,39 @@ fn describe_failure(config: &str, description: &str, env: &SessionEnvironment) -
     }
 }
 
-fn blocking_command_output(command: &str, cwd: &Path, env: &[(String, String)]) -> Option<String> {
-    use std::io::Read;
+fn blocking_command_output(
+    command: &str,
+    cwd: &Path,
+    environment: &SessionEnvironment,
+) -> Option<String> {
+    let probe = SystemShellProbe::for_session(environment);
+    blocking_command_output_with(
+        command,
+        cwd,
+        environment,
+        &ShellContext {
+            platform: HostPlatform::current(),
+            environment,
+            probe: &probe,
+        },
+    )
+}
 
+fn blocking_command_output_with(
+    command: &str,
+    cwd: &Path,
+    environment: &SessionEnvironment,
+    context: &ShellContext<'_>,
+) -> Option<String> {
+    let env = environment.env_vars();
+    if context.platform.is_windows()
+        && let Ok(config) = get_shell_config(context, None)
+    {
+        match run_configured_blocking(&config, command, cwd, &env) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            result => return result.ok().flatten(),
+        }
+    }
     let mut shell = if cfg!(windows) {
         let mut shell = std::process::Command::new("cmd.exe");
         shell.args(["/d", "/s", "/c"]);
@@ -387,7 +424,6 @@ fn blocking_command_output(command: &str, cwd: &Path, env: &[(String, String)]) 
         {
             use std::os::windows::process::CommandExt;
             shell.raw_arg(format!("\"{command}\""));
-            shell.creation_flags(0x08000000);
         }
         shell
     } else {
@@ -395,16 +431,71 @@ fn blocking_command_output(command: &str, cwd: &Path, env: &[(String, String)]) 
         shell.args(["-c", command]);
         shell
     };
-    let mut child = shell
+    shell.env_clear().envs(env.iter().map(|(k, v)| (k, v)));
+    run_blocking(shell, None, cwd).ok().flatten()
+}
+
+fn run_configured_blocking(
+    config: &ShellConfig,
+    command: &str,
+    cwd: &Path,
+    env: &[(String, String)],
+) -> io::Result<Option<String>> {
+    let transport = config.command_transport.unwrap_or(CommandTransport::Argv);
+    let mut shell = std::process::Command::new(&config.shell);
+    shell
+        .args(&config.args)
         .env_clear()
-        .envs(env.iter().map(|(k, v)| (k, v)))
+        .envs(env.iter().map(|(k, v)| (k, v)));
+    let input = match transport {
+        CommandTransport::Argv => {
+            shell.arg(command);
+            None
+        }
+        CommandTransport::Env => {
+            shell.env(SHELL_COMMAND_ENV_VAR, command);
+            None
+        }
+        CommandTransport::Stdin => Some(command),
+    };
+    run_blocking(shell, input, cwd)
+}
+
+fn run_blocking(
+    mut shell: std::process::Command,
+    input: Option<&str>,
+    cwd: &Path,
+) -> io::Result<Option<String>> {
+    use std::io::{Read, Write};
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        shell.creation_flags(0x08000000);
+    }
+    let mut child = shell
         .current_dir(cwd)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let stdout = child.stdout.take()?;
+        .spawn()?;
+    let writer = match (input, child.stdin.take()) {
+        (Some(input), Some(mut stdin)) => {
+            let input = input.to_owned();
+            Some(std::thread::spawn(move || {
+                let _ = stdin.write_all(input.as_bytes());
+            }))
+        }
+        _ => None,
+    };
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("Missing command stdout"))?;
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = stdout.take(MAX_OUTPUT + 1).read_to_end(&mut bytes);
@@ -424,14 +515,19 @@ fn blocking_command_output(command: &str, cwd: &Path, env: &[(String, String)]) 
             }
         }
     };
-    let bytes = reader.join().ok()?;
+    if let Some(writer) = writer {
+        let _ = writer.join();
+    }
+    let Ok(bytes) = reader.join() else {
+        return Ok(None);
+    };
     if !success || bytes.len() as u64 > MAX_OUTPUT {
-        return None;
+        return Ok(None);
     }
     let text = String::from_utf8_lossy(&bytes);
     let text =
         text.trim_matches(|ch: char| ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}'));
-    (!text.is_empty()).then(|| text.to_owned())
+    Ok((!text.is_empty()).then(|| text.to_owned()))
 }
 
 pub fn resolve_config_value_or_throw(
@@ -440,9 +536,7 @@ pub fn resolve_config_value_or_throw(
     environment: &SessionEnvironment,
 ) -> Result<String, String> {
     let resolved = match config.strip_prefix('!') {
-        Some(command) => {
-            blocking_command_output(command, environment.cwd(), &environment.env_vars())
-        }
+        Some(command) => blocking_command_output(command, environment.cwd(), environment),
         None => resolve_template(config, |name| {
             environment.env(name).filter(|value| !value.is_empty())
         }),
@@ -467,4 +561,133 @@ pub fn resolve_headers_or_throw(
         );
     }
     Ok((!resolved.is_empty()).then_some(resolved))
+}
+
+#[cfg(test)]
+#[path = "../../tests/internal/resolve_config_value.rs"]
+mod tests;
+
+#[cfg(all(test, unix))]
+mod shell_command_tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::utils::shell::{ProbeOutput, ShellProbe};
+
+    struct Probe {
+        existing: Vec<String>,
+    }
+
+    impl ShellProbe for Probe {
+        fn path_exists(&self, path: &str) -> bool {
+            self.existing.iter().any(|existing| existing == path)
+        }
+
+        fn run(&self, _program: &str, _args: &[&str], _timeout: Duration) -> ProbeOutput {
+            ProbeOutput::default()
+        }
+    }
+
+    fn environment(variables: &[(&str, &str)]) -> SessionEnvironment {
+        let variables: Vec<(String, String)> = variables
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect();
+        let lookup = variables.clone();
+        SessionEnvironment::new("/", "/", move |name| {
+            lookup
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        })
+        .with_env_snapshot(variables)
+    }
+
+    fn shell(args: &[&str], transport: Option<CommandTransport>) -> ShellConfig {
+        ShellConfig {
+            shell: "/bin/sh".into(),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            command_transport: transport,
+        }
+    }
+
+    #[test]
+    fn a_configured_shell_receives_the_command_by_its_transport() {
+        let env = [("PI_TEST_VALUE".to_owned(), "from-env".to_owned())];
+        let command = "printf '%s' \"$PI_TEST_VALUE\"";
+        let runner =
+            ": \"${PI_BASH_COMMAND?missing}\"; eval -- \"unset PI_BASH_COMMAND; $PI_BASH_COMMAND\"";
+        for config in [
+            shell(&["-c"], None),
+            shell(&["-c", runner], Some(CommandTransport::Env)),
+            shell(&["-s"], Some(CommandTransport::Stdin)),
+        ] {
+            let output = run_configured_blocking(&config, command, Path::new("/"), &env).unwrap();
+            assert_eq!(output.as_deref(), Some("from-env"), "{config:?}");
+        }
+    }
+
+    #[test]
+    fn a_missing_configured_shell_is_reported_as_not_found() {
+        let config = ShellConfig {
+            shell: "/nonexistent/pixy-bash".into(),
+            args: vec!["-c".into()],
+            command_transport: None,
+        };
+        let error = run_configured_blocking(&config, "true", Path::new("/"), &[]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn a_windows_command_falls_back_to_the_default_shell_when_the_configured_shell_cannot_start() {
+        let environment = environment(&[
+            ("ProgramFiles", "C:\\Program Files"),
+            ("PATH", "/usr/bin:/bin"),
+        ]);
+        let missing = Probe {
+            existing: Vec::new(),
+        };
+        let found = Probe {
+            existing: vec!["C:\\Program Files\\Git\\bin\\bash.exe".into()],
+        };
+        for probe in [&missing, &found] {
+            let output = blocking_command_output_with(
+                "printf '%s' fallback",
+                Path::new("/"),
+                &environment,
+                &ShellContext {
+                    platform: HostPlatform::Win32,
+                    environment: &environment,
+                    probe,
+                },
+            );
+            assert_eq!(output.as_deref(), Some("fallback"));
+        }
+    }
+
+    #[test]
+    fn a_stdin_command_larger_than_the_pipe_does_not_block_reading_the_output() {
+        let config = shell(
+            &[
+                "-c",
+                "head -c 200000 /dev/zero | tr '\\0' x; cat >/dev/null",
+            ],
+            Some(CommandTransport::Stdin),
+        );
+        let command = "#".repeat(400_000);
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(run_configured_blocking(
+                &config,
+                &command,
+                Path::new("/"),
+                &[],
+            ));
+        });
+        let output = finished
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the command must finish")
+            .unwrap();
+        assert_eq!(output.map(|text| text.len()), Some(200_000));
+    }
 }

@@ -33,6 +33,7 @@ pub type LlamaUiFactory =
 #[derive(Clone, Default)]
 pub struct LlamaExtensionOptions {
     pub fetch: Option<Arc<dyn Fetch>>,
+    pub http: Option<client::LlamaHttp>,
     pub hugging_face_url: Option<String>,
     pub ui: Option<LlamaUiFactory>,
 }
@@ -465,7 +466,10 @@ pub fn create_llama_extension(
     options: LlamaExtensionOptions,
 ) -> impl Fn(ExtensionAPI) -> ExtensionResult<()> {
     move |pi: ExtensionAPI| {
-        let fetch = FetchSource::new(options.fetch.clone());
+        let mut fetch = FetchSource::new(options.fetch.clone());
+        if let Some(http) = options.http.clone() {
+            fetch = fetch.with_http(http);
+        }
         let env_api = pi.clone();
         let env: EnvLookup = Arc::new(move |name| env_api.env(name).ok().flatten());
         let controller = create_llama_provider(fetch.clone(), env);

@@ -376,3 +376,71 @@ async fn exposes_the_chatgpt_subscription_identity() {
     assert!(oauth.is_subscription());
     assert_eq!(oauth.login_label(), Some("Sign in with ChatGPT"));
 }
+
+type CallbackOutcome = Arc<Mutex<Option<tokio::task::JoinHandle<(u16, u16, u16)>>>>;
+
+#[tokio::test]
+async fn ignores_error_callbacks_whose_state_does_not_match_the_current_login() -> TestResult {
+    let oauth = oauth(token_endpoint(&recorded(), token_response(REQUIRED_SCOPE)));
+    let id = || DEVICE_ID.to_owned();
+    let outcome: CallbackOutcome = Arc::default();
+    let interaction = Interaction {
+        prompt: |_, signal: CancellationToken| -> AuthFuture<'static, String> {
+            Box::pin(async move {
+                signal.cancelled().await;
+                Err(pixy_ai::auth::types::AuthError::new(
+                    pixy_ai::auth::types::AuthErrorKind::Cancelled,
+                    "aborted",
+                ))
+            })
+        },
+        notify: {
+            let outcome = outcome.clone();
+            move |event| {
+                let AuthEvent::AuthUrl { url, .. } = event else {
+                    return;
+                };
+                let url = Url::parse(&url).unwrap();
+                let base = Url::parse(&param(&url, "redirect_uri").unwrap()).unwrap();
+                let state = param(&url, "state").unwrap();
+                *outcome.lock().unwrap() = Some(tokio::spawn(async move {
+                    let with = |pairs: &[(&str, &str)]| {
+                        let mut callback = base.clone();
+                        callback
+                            .query_pairs_mut()
+                            .extend_pairs(pairs.iter().copied());
+                        callback.to_string()
+                    };
+                    let forged_error =
+                        get(&with(&[("error", "access_denied"), ("state", "forged")]))
+                            .await
+                            .0;
+                    let stateless_error = get(&with(&[("error", "access_denied")])).await.0;
+                    let good = get(&with(&[
+                        ("code", "browser-code"),
+                        ("state", &state),
+                        ("client_id", "oaiapp_browser"),
+                    ]))
+                    .await
+                    .0;
+                    (forged_error, stateless_error, good)
+                }));
+            }
+        },
+    };
+    let credential = oauth
+        .login(
+            &interaction,
+            with_device_id(&id, None),
+            &CancellationToken::new(),
+        )
+        .await?;
+    assert_eq!(credential.extra["clientId"], "oaiapp_browser");
+    let handle = outcome
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or("no callback request")?;
+    assert_eq!(handle.await?, (400, 400, 200));
+    Ok(())
+}

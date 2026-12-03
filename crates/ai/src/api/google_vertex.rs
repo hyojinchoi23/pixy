@@ -1,3 +1,5 @@
+mod adc;
+
 use std::{sync::Arc, time::Instant};
 
 use serde::Deserialize;
@@ -20,7 +22,7 @@ use crate::{
     },
     utils::{
         event_stream::EventSender,
-        http::{Fetch, HttpResponseInfo, ReqwestFetch},
+        http::{Fetch, HttpResponseInfo, fetch_for_options},
     },
 };
 
@@ -93,11 +95,9 @@ pub fn stream_simple(
 }
 
 fn env_value<'a>(options: &'a StreamOptions, name: &str) -> Option<&'a str> {
-    options
-        .env
-        .get(name)
-        .map(String::as_str)
-        .filter(|value| !value.is_empty())
+    [&options.env, &options.session_env]
+        .into_iter()
+        .find_map(|env| env.get(name).map(String::as_str).filter(|v| !v.is_empty()))
 }
 
 fn resolve_api_key(options: &GoogleVertexOptions) -> Option<&str> {
@@ -192,27 +192,37 @@ async fn run(
     output: &SharedAssistantMessage,
 ) -> Result<(), StreamError> {
     let base = &options.stream;
+    let fetch: &dyn Fetch = match base.fetch.as_deref() {
+        Some(fetch) => fetch,
+        None => &fetch_for_options(base)?,
+    };
+    let mut quota_project = None;
     let (auth, scope) = match resolve_api_key(options) {
         Some(key) => (GoogleAuth::ApiKey(key.to_owned()), None),
         None => {
             let project = resolve_project(options)?;
             let location = resolve_location(options)?;
-            let token = options
+            let token = match options
                 .access_token
                 .as_deref()
                 .filter(|token| !token.is_empty())
-                .ok_or_else(|| {
-                    StreamError::new(
-                        "Vertex AI requires an API key or an access token: Application Default Credentials are not supported.",
-                    )
-                })?;
-            (
-                GoogleAuth::Bearer(token.to_owned()),
-                Some((project, location)),
-            )
+            {
+                Some(token) => token.to_owned(),
+                None => {
+                    let acquired = adc::acquire(base, fetch).await?;
+                    quota_project = acquired.quota_project;
+                    acquired.access_token
+                }
+            };
+            (GoogleAuth::Bearer(token), Some((project, location)))
         }
     };
-    let headers = request_headers(model, base, &auth)?;
+    let mut headers = request_headers(model, base, &auth)?;
+    if let Some(project) = quota_project {
+        headers
+            .entry("x-goog-user-project".into())
+            .or_insert(project);
+    }
     let mut params = build_params(&GoogleParams {
         model,
         context: &context,
@@ -230,10 +240,6 @@ async fn run(
         model_path
     );
     let request = build_request(&url, headers, body)?;
-    let fetch: &dyn Fetch = match base.fetch.as_deref() {
-        Some(fetch) => fetch,
-        None => &ReqwestFetch::new()?,
-    };
     let signal = base.signal.as_ref();
     let response = retry_google_request(
         || send_request(fetch, &request, signal),

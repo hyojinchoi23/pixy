@@ -1,0 +1,2 @@
+Unknown option --bogus for "install".
+Use "pixy --help" or "pixy install <source> [-l] [--approve|--no-approve]".

@@ -68,6 +68,7 @@ fn native_provider(harness: &Harness, base_url: &str) -> ModelProvider {
         model: Arc::new(model),
         input_limits: None,
         prompt_cache: None,
+        wire_order: None,
     })];
     provider
 }

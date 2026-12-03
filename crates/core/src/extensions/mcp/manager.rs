@@ -514,7 +514,12 @@ impl Ext {
             prompt,
             signal: Some(signal),
             app_name,
-            fetch: self.options.fetch.clone(),
+            fetch: match self.state.lock().environment.as_ref() {
+                Some(environment) => {
+                    super::runtime::environment_fetch(&self.options.fetch, environment)
+                }
+                None => self.options.fetch.clone(),
+            },
         });
         if let Err(error) = self.track(work).await {
             if matches!(error, McpFailure::OAuth(OAuthFailure::SignInCancelled)) {

@@ -61,7 +61,7 @@ fn serve(reply: &'static str) -> (u16, mpsc::Receiver<String>) {
     (port, received)
 }
 
-fn write_models(root: &Path, port: Option<u16>) {
+pub(crate) fn write_models(root: &Path, port: Option<u16>) {
     let agent = root.join("agent");
     fs::create_dir_all(&agent).unwrap();
     if let Some(port) = port {
@@ -75,7 +75,7 @@ fn write_models(root: &Path, port: Option<u16>) {
     }
 }
 
-fn request(root: &Path, argv: &[&str], tty: bool) -> EntryRequest {
+pub(crate) fn request(root: &Path, argv: &[&str], tty: bool) -> EntryRequest {
     request_with_env(root, argv, tty, &[])
 }
 
@@ -109,17 +109,17 @@ fn request_with_env(
     }
 }
 
-fn never_read() -> StdinReader {
+pub(crate) fn never_read() -> StdinReader {
     Box::new(|| Box::pin(async { panic!("stdin was read before the call was accepted") }))
 }
 
-struct Run {
-    outcome: EntryOutcome,
-    stdout: String,
-    stderr: String,
+pub(crate) struct Run {
+    pub(crate) outcome: EntryOutcome,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
 }
 
-async fn run(request: EntryRequest, stdin: StdinReader) -> Run {
+pub(crate) async fn run(request: EntryRequest, stdin: StdinReader) -> Run {
     let sink = Arc::new(MemorySink::default());
     let outcome = run_entry(
         request,
@@ -128,6 +128,7 @@ async fn run(request: EntryRequest, stdin: StdinReader) -> Run {
             process: Arc::new(FakeProcess::default()),
             detached_children: Arc::new(DetachedChildTracker::default()),
             stdin,
+            read_line: Box::new(|| Box::pin(async { None })),
             rpc_input: Box::new(|| Box::new(tokio::io::empty())),
         },
     )
@@ -140,47 +141,205 @@ async fn run(request: EntryRequest, stdin: StdinReader) -> Run {
 }
 
 #[tokio::test]
-async fn declines_calls_it_does_not_handle_before_reading_stdin() {
+async fn reports_unsupported_and_invalid_calls_before_reading_stdin() {
     let dir = TempDir::new().unwrap();
     write_models(dir.path(), Some(1));
-    for (argv, tty) in [
-        (&["--mode", "rpc", "--session", "abc"][..], false),
-        (&["--mode", "rpc", "--fork", "abc"][..], false),
-        (&["--mode", "rpc", "--resume"][..], false),
-        (&["--mode", "rpc", "@file.txt"][..], false),
-        (&["--mode", "rpc", "--no-session", "--offline"][..], false),
-        (&["--no-session", "-p", "hi", "--extension", "x"][..], false),
-        (&["-p", "--session", "abc", "hi"][..], false),
-        (&["-p", "--session-id", "abc", "hi"][..], false),
-        (&["-p", "--fork", "abc", "hi"][..], false),
-        (&["-p", "--resume", "hi"][..], false),
-        (&["-p", "--name", "  ", "hi"][..], false),
-        (&["--no-session", "-p", "--name", "  ", "hi"][..], false),
-        (&["--no-session", "--help"][..], false),
-        (&["--no-session", "hi"][..], true),
-        (&["--no-session", "--mode", "bogus"][..], false),
+    for (argv, tty, expected) in [
+        (
+            &["--mode", "rpc", "@file.txt"][..],
+            false,
+            "@file arguments are not supported in RPC mode",
+        ),
+        (
+            &["-p", "--fork", "nope", "hi"][..],
+            false,
+            "No session found matching 'nope'",
+        ),
+        (
+            &["-p", "--resume", "hi"][..],
+            false,
+            "--resume needs the interactive session picker",
+        ),
+        (
+            &["-p", "--session", "nope", "hi"][..],
+            false,
+            "No session found matching 'nope'",
+        ),
+        (
+            &["-p", "--name", "  ", "hi"][..],
+            false,
+            "--name requires a non-empty value",
+        ),
+        (
+            &["--no-session", "hi"][..],
+            true,
+            "Interactive mode is not supported yet",
+        ),
+        (
+            &["--no-session", "--mode", "bogus"][..],
+            false,
+            "Invalid mode \"bogus\"",
+        ),
+        (
+            &["--fork", "a", "--no-session", "-p", "x"][..],
+            false,
+            "--fork cannot be combined with --no-session",
+        ),
+        (
+            &["--session-id", "a", "--continue", "-p", "x"][..],
+            false,
+            "--session-id cannot be combined with --continue",
+        ),
     ] {
         let run = run(request(dir.path(), argv, tty), never_read()).await;
-        assert_eq!(run.outcome, EntryOutcome::Original, "{argv:?}");
-        assert_eq!(
-            (run.stdout.as_str(), run.stderr.as_str()),
-            ("", ""),
-            "{argv:?}"
+        assert_eq!(run.outcome, EntryOutcome::Exit(1), "{argv:?}");
+        assert_eq!(run.stdout, "", "{argv:?}");
+        assert!(run.stderr.contains(expected), "{argv:?}: {}", run.stderr);
+    }
+}
+
+#[tokio::test]
+async fn prints_version_and_help_without_a_model() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path(), None);
+    let version = run(request(dir.path(), &["--version"], false), never_read()).await;
+    assert_eq!(version.outcome, EntryOutcome::Exit(0));
+    assert_eq!(version.stdout.lines().count(), 1);
+    let help = run(request(dir.path(), &["--help"], false), never_read()).await;
+    assert_eq!(help.outcome, EntryOutcome::Exit(0));
+    assert!(help.stdout.contains("Usage:"), "{}", help.stdout);
+}
+
+#[tokio::test]
+async fn lists_the_models_with_configured_auth() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path(), Some(1));
+    let run = run(
+        request(dir.path(), &["--list-models", "mock"], false),
+        never_read(),
+    )
+    .await;
+    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
+    let mut lines = run.stdout.lines();
+    assert!(lines.next().unwrap().starts_with("provider"));
+    assert!(
+        lines.next().unwrap().starts_with("mock      mock-1"),
+        "{}",
+        run.stdout
+    );
+}
+
+#[tokio::test]
+async fn reports_no_models_when_none_can_be_chosen() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path(), None);
+    let run = run(
+        request(dir.path(), &["--no-session", "-p", "hi"], false),
+        none_stdin(),
+    )
+    .await;
+    assert_eq!(run.outcome, EntryOutcome::Exit(1));
+    assert!(
+        run.stderr.contains("No models available."),
+        "{}",
+        run.stderr
+    );
+}
+
+#[tokio::test]
+async fn refuses_the_startup_benchmark_outside_interactive_mode() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path(), Some(1));
+    for value in ["1", "true", "YES"] {
+        let run = run(
+            request_with_env(
+                dir.path(),
+                &["--model", "mock/mock-1", "-p", "hi"],
+                false,
+                &[("PI_STARTUP_BENCHMARK", value)],
+            ),
+            none_stdin(),
+        )
+        .await;
+        assert_eq!(run.outcome, EntryOutcome::Exit(1), "{value}");
+        assert!(
+            run.stderr
+                .contains("PI_STARTUP_BENCHMARK only supports interactive mode"),
+            "{}",
+            run.stderr
         );
     }
 }
 
 #[tokio::test]
-async fn declines_when_no_model_can_be_chosen_before_reading_stdin() {
+async fn reads_at_file_arguments_into_the_prompt() {
     let dir = TempDir::new().unwrap();
-    write_models(dir.path(), None);
-    let run = run(
-        request(dir.path(), &["--no-session", "-p", "hi"], false),
-        never_read(),
+    let (port, requests) = serve("ok");
+    write_models(dir.path(), Some(port));
+    fs::create_dir_all(dir.path().join("project")).unwrap();
+    fs::write(dir.path().join("project").join("note.txt"), "file body").unwrap();
+    let first = run(
+        request(
+            dir.path(),
+            &[
+                "--no-session",
+                "--model",
+                "mock/mock-1",
+                "-p",
+                "@note.txt",
+                "go",
+            ],
+            false,
+        ),
+        none_stdin(),
     )
     .await;
-    assert_eq!(run.outcome, EntryOutcome::Original);
-    assert_eq!((run.stdout.as_str(), run.stderr.as_str()), ("", ""));
+    assert_eq!(first.outcome, EntryOutcome::Exit(0), "{}", first.stderr);
+    let body = requests.recv().unwrap();
+    assert!(body.contains("file body"), "{body}");
+    let missing = run(
+        request(
+            dir.path(),
+            &[
+                "--no-session",
+                "--model",
+                "mock/mock-1",
+                "-p",
+                "@gone.txt",
+                "go",
+            ],
+            false,
+        ),
+        none_stdin(),
+    )
+    .await;
+    assert_eq!(missing.outcome, EntryOutcome::Exit(1));
+    assert!(
+        missing.stderr.contains("File not found"),
+        "{}",
+        missing.stderr
+    );
+}
+
+#[tokio::test]
+async fn fails_on_a_provider_without_a_model() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path(), Some(1));
+    let run = run(
+        request(
+            dir.path(),
+            &["--no-session", "--provider", "mock", "-p", "hi"],
+            false,
+        ),
+        none_stdin(),
+    )
+    .await;
+    assert_eq!(run.outcome, EntryOutcome::Exit(1));
+    assert!(
+        run.stderr.contains("--provider requires --model"),
+        "{}",
+        run.stderr
+    );
 }
 
 #[tokio::test]
@@ -243,7 +402,7 @@ fn session_files(root: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-fn none_stdin() -> StdinReader {
+pub(crate) fn none_stdin() -> StdinReader {
     Box::new(|| Box::pin(async { None }))
 }
 
@@ -413,6 +572,7 @@ async fn serves_rpc_mode_without_reading_stdin() {
             process: Arc::new(FakeProcess::default()),
             detached_children: Arc::new(DetachedChildTracker::default()),
             stdin: never_read(),
+            read_line: Box::new(|| Box::pin(async { None })),
             rpc_input: Box::new(|| {
                 Box::new(&b"{\"id\":\"1\",\"type\":\"get_state\"}\n{\"id\":\"2\",\"type\":\"get_session_stats\"}\n"[..])
             }),
@@ -433,7 +593,7 @@ async fn serves_rpc_mode_without_reading_stdin() {
     assert_eq!(sink.stderr(), "");
 }
 
-fn session_header(cwd: &Path) -> String {
+pub(crate) fn session_header(cwd: &Path) -> String {
     format!(
         "{}\n",
         serde_json::json!({
@@ -479,6 +639,7 @@ async fn rpc_responses(
             process: Arc::new(FakeProcess::default()),
             detached_children: Arc::new(DetachedChildTracker::default()),
             stdin: never_read(),
+            read_line: Box::new(|| Box::pin(async { None })),
             rpc_input: Box::new(move || Box::new(reader)),
         },
     );
@@ -554,69 +715,175 @@ async fn trusts_a_switched_project_that_the_trust_store_remembers() {
 }
 
 #[tokio::test]
-async fn declines_when_a_user_extension_file_needs_the_original() {
+async fn runs_a_user_extension_file_that_hooks_the_agent_in_the_pixy_host() {
     let dir = TempDir::new().unwrap();
-    write_models(dir.path(), Some(1));
+    let (port, requests) = serve("hello");
+    write_models(dir.path(), Some(port));
     let extensions = dir.path().join("agent").join("extensions");
     fs::create_dir_all(&extensions).unwrap();
-    fs::write(extensions.join("hook.ts"), "export default function() {}").unwrap();
-
-    let run = run(
-        request(dir.path(), &["--model", "mock/mock-1", "-p", "hi"], false),
-        never_read(),
+    fs::write(
+        extensions.join("hook.ts"),
+        "export default function(pi: any) {\n  pi.on(\"input\", async (event: { text: string }) => ({ action: \"transform\", text: event.text + \" (hooked)\" }));\n}",
     )
-    .await;
-
-    assert_eq!(run.outcome, EntryOutcome::Original);
-    assert_eq!(run.stdout, "");
-}
-
-#[tokio::test]
-async fn leaves_the_session_file_untouched_when_it_hands_the_call_to_the_original() {
-    let dir = TempDir::new().unwrap();
-    write_models(dir.path(), None);
-    let project = dir.path().join("project");
-    fs::create_dir_all(&project).unwrap();
-    let session = dir.path().join("existing.jsonl");
-    let header = format!(
-        "{}{}\n{}\n",
-        session_header(&project),
-        serde_json::json!({
-            "type": "message",
-            "id": "a1b2c3d4",
-            "parentId": null,
-            "timestamp": "2026-01-01T00:00:01.000Z",
-            "message": {"role": "user", "content": "hi", "timestamp": 1},
-        }),
-        serde_json::json!({
-            "type": "thinking_level_change",
-            "id": "e5f6a7b8",
-            "parentId": "a1b2c3d4",
-            "timestamp": "2026-01-01T00:00:02.000Z",
-            "thinkingLevel": "off",
-        })
-    );
-    fs::write(&session, &header).unwrap();
+    .unwrap();
 
     let run = run(
         request(
             dir.path(),
+            &["--no-session", "--model", "mock/mock-1", "-p", "hi"],
+            false,
+        ),
+        none_stdin(),
+    )
+    .await;
+
+    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
+    let body = requests.recv().unwrap();
+    assert!(body.contains("hi (hooked)"), "{body}");
+}
+
+#[tokio::test]
+async fn runs_an_extension_given_with_dash_e_in_the_pixy_host() {
+    let dir = TempDir::new().unwrap();
+    let (port, requests) = serve("hello");
+    write_models(dir.path(), Some(port));
+    let extension = dir.path().join("explicit.ts");
+    fs::write(
+        &extension,
+        "export default function(pi: any) {\n  pi.on(\"input\", async (event: { text: string }) => ({ action: \"transform\", text: event.text + \" (explicit)\" }));\n}",
+    )
+    .unwrap();
+    let path = extension.to_string_lossy().into_owned();
+    let run = run(
+        request(
+            dir.path(),
             &[
-                "--session",
-                session.to_str().unwrap(),
-                "--name",
-                "fresh name",
+                "--no-session",
+                "-e",
+                &path,
+                "--model",
+                "mock/mock-1",
                 "-p",
                 "hi",
             ],
             false,
         ),
-        never_read(),
+        none_stdin(),
+    )
+    .await;
+    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
+    let body = requests.recv().unwrap();
+    assert!(body.contains("hi (explicit)"), "{body}");
+}
+
+#[tokio::test]
+async fn reports_a_missing_dash_e_extension_without_delegating() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path(), Some(1));
+    let missing = dir.path().join("missing.ts").to_string_lossy().into_owned();
+    let run = run(
+        request(
+            dir.path(),
+            &[
+                "--no-session",
+                "-e",
+                &missing,
+                "--model",
+                "mock/mock-1",
+                "-p",
+                "hi",
+            ],
+            false,
+        ),
+        none_stdin(),
+    )
+    .await;
+    assert_eq!(run.outcome, EntryOutcome::Exit(1));
+    assert!(
+        run.stderr.contains("Extension path does not exist"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[tokio::test]
+async fn continues_with_the_session_when_an_extension_package_only_warns() {
+    let dir = TempDir::new().unwrap();
+    let (port, requests) = serve("hello");
+    write_models(dir.path(), Some(port));
+    let package = dir.path().join("pkg");
+    fs::create_dir_all(package.join("extensions")).unwrap();
+    fs::write(
+        package.join("package.json"),
+        serde_json::json!({"dependencies": {"@earendil-works/pi-coding-agent": "1.0.0"}})
+            .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        package.join("extensions/ext.ts"),
+        "export default function(pi: any) {\n  pi.on(\"input\", async (event: { text: string }) => ({ action: \"transform\", text: event.text + \" (packaged)\" }));\n}",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("agent").join("settings.json"),
+        serde_json::json!({"packages": [package.to_string_lossy()]}).to_string(),
+    )
+    .unwrap();
+    let run = run(
+        request(
+            dir.path(),
+            &["--no-session", "--model", "mock/mock-1", "-p", "hi"],
+            false,
+        ),
+        none_stdin(),
+    )
+    .await;
+    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("Warning: Extension package"),
+        "{}",
+        run.stderr
+    );
+    let body = requests.recv().unwrap();
+    assert!(body.contains("hi (packaged)"), "{body}");
+}
+
+#[tokio::test]
+async fn reports_a_failing_user_extension_file_and_exits_without_delegating() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path(), Some(1));
+    let extensions = dir.path().join("agent").join("extensions");
+    fs::create_dir_all(&extensions).unwrap();
+    fs::write(
+        extensions.join("broken.ts"),
+        "import fs from \"node:fs\";\nexport default function() { void fs; }",
+    )
+    .unwrap();
+
+    let run = run(
+        request(dir.path(), &["--model", "mock/mock-1", "-p", "hi"], false),
+        none_stdin(),
     )
     .await;
 
-    assert_eq!(run.outcome, EntryOutcome::Original);
-    assert_eq!(fs::read_to_string(&session).unwrap(), header);
+    assert_eq!(run.outcome, EntryOutcome::Exit(1));
+    assert_eq!(run.stdout, "");
+    assert!(
+        run.stderr.contains("Failed to load extension"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr
+            .contains("Node module \"node:fs\" is not supported"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr.contains("Hint: Start without extensions using"),
+        "{}",
+        run.stderr
+    );
 }
 
 #[test]
@@ -649,77 +916,134 @@ fn keeps_what_another_process_appends_to_the_session_file_when_it_hands_the_call
     assert!(session.exists());
 }
 
+fn tunnel_proxy() -> (u16, mpsc::Receiver<String>) {
+    use std::net::TcpStream;
+
+    let (sent, received) = mpsc::channel();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    thread::spawn(move || {
+        while let Ok((mut client, _)) = listener.accept() {
+            let mut buffer = [0_u8; 2048];
+            let read = client.read(&mut buffer).unwrap_or(0);
+            let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+            let line = text.lines().next().unwrap_or("").to_owned();
+            let target = line.split_whitespace().nth(1).unwrap_or("").to_owned();
+            let _ = sent.send(line);
+            let Ok(mut upstream) = TcpStream::connect(&target) else {
+                continue;
+            };
+            let _ = client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n");
+            let (mut client_read, mut upstream_write) =
+                (client.try_clone().unwrap(), upstream.try_clone().unwrap());
+            thread::spawn(move || {
+                let _ = std::io::copy(&mut client_read, &mut upstream_write);
+            });
+            let _ = std::io::copy(&mut upstream, &mut client);
+        }
+    });
+    (port, received)
+}
+
+fn write_global_settings(root: &Path, settings: serde_json::Value) {
+    fs::write(
+        root.join("agent").join("settings.json"),
+        settings.to_string(),
+    )
+    .unwrap();
+}
+
 #[tokio::test]
-async fn cuts_off_only_its_own_appended_entries_when_it_hands_the_call_over() {
+async fn sends_requests_through_the_global_http_proxy() {
     let dir = TempDir::new().unwrap();
-    write_models(dir.path(), None);
-    let project = dir.path().join("project");
-    fs::create_dir_all(&project).unwrap();
-    let session = dir.path().join("existing.jsonl");
-    let original = format!(
-        "{}{}\n",
-        session_header(&project),
-        serde_json::json!({
-            "type": "message",
-            "id": "a1b2c3d4",
-            "parentId": null,
-            "timestamp": "2026-01-01T00:00:01.000Z",
-            "message": {"role": "user", "content": "hi", "timestamp": 1},
-        })
+    let (origin_port, requests) = serve("via proxy");
+    let (proxy_port, proxied) = tunnel_proxy();
+    write_models(dir.path(), Some(origin_port));
+    write_global_settings(
+        dir.path(),
+        serde_json::json!({"httpProxy": format!("http:{}127.0.0.1:{proxy_port}", "//")}),
     );
-    fs::write(&session, &original).unwrap();
 
     let run = run(
         request(
             dir.path(),
-            &["--session", session.to_str().unwrap(), "-p", "hi"],
+            &["--no-session", "--model", "mock/mock-1", "-p", "hi"],
             false,
         ),
-        never_read(),
+        none_stdin(),
     )
     .await;
 
-    assert_eq!(run.outcome, EntryOutcome::Original);
-    assert_eq!(fs::read_to_string(&session).unwrap(), original);
+    assert_eq!(run.outcome, EntryOutcome::Exit(0));
+    assert_eq!(run.stdout, "via proxy\n");
+    assert!(requests.recv().unwrap().contains("hi"));
+    assert_eq!(
+        proxied.recv().unwrap(),
+        format!("CONNECT 127.0.0.1:{origin_port} HTTP/1.1")
+    );
 }
 
 #[tokio::test]
-async fn declines_when_the_startup_benchmark_flag_is_set() {
-    let dir = TempDir::new().unwrap();
-    write_models(dir.path(), Some(1));
+async fn lets_each_session_environment_pick_its_own_proxy() {
+    let first = TempDir::new().unwrap();
+    let second = TempDir::new().unwrap();
+    let (first_origin, _) = serve("first origin");
+    let (second_origin, _) = serve("second origin");
+    let (first_proxy, first_seen) = tunnel_proxy();
+    let (second_proxy, second_seen) = tunnel_proxy();
+    write_models(first.path(), Some(first_origin));
+    write_models(second.path(), Some(second_origin));
+    let argv = ["--no-session", "--model", "mock/mock-1", "-p", "go"];
+    let first_url = format!("http:{}127.0.0.1:{first_proxy}", "//");
+    let second_url = format!("http:{}127.0.0.1:{second_proxy}", "//");
 
-    for value in ["1", "true", "YES"] {
-        let run = run(
-            request_with_env(
-                dir.path(),
-                &["--model", "mock/mock-1", "-p", "hi"],
-                false,
-                &[("PI_STARTUP_BENCHMARK", value)],
-            ),
-            never_read(),
-        )
-        .await;
-        assert_eq!(run.outcome, EntryOutcome::Original, "{value}");
-    }
+    let (one, two) = tokio::join!(
+        run(
+            request_with_env(first.path(), &argv, false, &[("HTTP_PROXY", &first_url)]),
+            none_stdin()
+        ),
+        run(
+            request_with_env(second.path(), &argv, false, &[("http_proxy", &second_url)]),
+            none_stdin()
+        ),
+    );
+
+    assert_eq!(one.stdout, "first origin\n");
+    assert_eq!(two.stdout, "second origin\n");
+    assert_eq!(
+        first_seen.recv().unwrap(),
+        format!("CONNECT 127.0.0.1:{first_origin} HTTP/1.1")
+    );
+    assert_eq!(
+        second_seen.recv().unwrap(),
+        format!("CONNECT 127.0.0.1:{second_origin} HTTP/1.1")
+    );
 }
 
 #[tokio::test]
-async fn declines_when_the_global_settings_name_an_http_proxy() {
+async fn skips_the_proxy_for_hosts_named_in_no_proxy() {
     let dir = TempDir::new().unwrap();
-    write_models(dir.path(), Some(1));
-    fs::write(
-        dir.path().join("agent").join("settings.json"),
-        "{\"httpProxy\":\"http://proxy.invalid:3128\"}",
-    )
-    .unwrap();
+    let (port, requests) = serve("direct");
+    write_models(dir.path(), Some(port));
+    write_global_settings(
+        dir.path(),
+        serde_json::json!({"httpProxy": format!("http:{}127.0.0.1:1", "//")}),
+    );
 
     let run = run(
-        request(dir.path(), &["--model", "mock/mock-1", "-p", "hi"], false),
-        never_read(),
+        request_with_env(
+            dir.path(),
+            &["--no-session", "--model", "mock/mock-1", "-p", "hi"],
+            false,
+            &[("NO_PROXY", "localhost,127.0.0.1")],
+        ),
+        none_stdin(),
     )
     .await;
 
-    assert_eq!(run.outcome, EntryOutcome::Original);
+    assert_eq!(run.outcome, EntryOutcome::Exit(0));
+    assert_eq!(run.stdout, "direct\n");
+    assert!(requests.recv().unwrap().contains("hi"));
 }
 
 #[tokio::test]
@@ -750,7 +1074,7 @@ async fn skips_an_empty_session_dir_flag_and_environment_value() {
 }
 
 #[tokio::test]
-async fn keeps_the_current_session_when_an_rpc_switch_needs_the_original() {
+async fn switches_the_rpc_session_into_a_project_with_extensions() {
     let dir = TempDir::new().unwrap();
     write_models(dir.path(), Some(1));
     let other = dir.path().join("other");
@@ -782,41 +1106,190 @@ async fn keeps_the_current_session_when_an_rpc_switch_needs_the_original() {
     .await;
 
     assert_eq!(responses.len(), 2, "{responses:?}");
-    assert_eq!(responses[0]["success"], false, "{}", responses[0]);
+    assert_eq!(responses[0]["success"], true, "{}", responses[0]);
     assert_eq!(responses[1]["success"], true, "{}", responses[1]);
     assert_eq!(responses[1]["data"]["model"]["id"], "mock-1");
 }
 
+fn write_session_in(project: &Path, file: &Path) {
+    fs::create_dir_all(project).unwrap();
+    fs::write(file, session_header(project)).unwrap();
+}
+
 #[tokio::test]
-async fn leaves_a_session_without_a_thinking_entry_untouched_when_it_hands_over() {
+async fn keeps_a_relative_agent_dir_tied_to_the_first_working_folder() {
     let dir = TempDir::new().unwrap();
-    write_models(dir.path(), None);
+    let (port, _requests) = serve("from relative agent dir");
+    let project = dir.path().join("project");
+    let agent = project.join("agent");
+    fs::create_dir_all(&agent).unwrap();
+    let models = serde_json::json!({"providers": {"mock": {
+        "baseUrl": format!("http:{}127.0.0.1:{port}", "//"),
+        "api": "openai-completions",
+        "apiKey": "test-key",
+        "models": [{"id": "mock-1", "name": "Mock 1", "contextWindow": 128000, "maxTokens": 4096}]
+    }}});
+    fs::write(agent.join("models.json"), models.to_string()).unwrap();
+    let other = dir.path().join("other");
+    let session = dir.path().join("other-session.jsonl");
+    write_session_in(&other, &session);
+    let environment = SessionEnvironment::new(&project, dir.path(), |name| {
+        (name == "PIXY_CODING_AGENT_DIR").then(|| "agent".to_owned())
+    })
+    .with_tty(false, false);
+
+    let run = run(
+        EntryRequest {
+            argv: [
+                "--session",
+                session.to_str().unwrap(),
+                "--model",
+                "mock/mock-1",
+                "-p",
+                "go",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            environment,
+            package_dir: dir.path().join("package"),
+        },
+        none_stdin(),
+    )
+    .await;
+
+    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
+    assert_eq!(run.stdout, "from relative agent dir\n");
+}
+
+#[tokio::test]
+async fn reads_at_files_from_the_folder_the_command_ran_in() {
+    let dir = TempDir::new().unwrap();
+    let (port, requests) = serve("ok");
+    write_models(dir.path(), Some(port));
     let project = dir.path().join("project");
     fs::create_dir_all(&project).unwrap();
-    let session = dir.path().join("existing.jsonl");
-    let content = format!(
-        "{}{}\n",
-        session_header(&project),
-        serde_json::json!({
-            "type": "message",
-            "id": "a1b2c3d4",
-            "parentId": null,
-            "timestamp": "2026-01-01T00:00:01.000Z",
-            "message": {"role": "user", "content": "hi", "timestamp": 1},
-        }),
-    );
-    fs::write(&session, &content).unwrap();
+    fs::write(project.join("note.txt"), "from the start folder").unwrap();
+    let other = dir.path().join("other");
+    let session = dir.path().join("other-session.jsonl");
+    write_session_in(&other, &session);
+    fs::write(other.join("note.txt"), "from the session folder").unwrap();
 
     let run = run(
         request(
             dir.path(),
-            &["--session", session.to_str().unwrap(), "-p", "hi"],
+            &[
+                "--session",
+                session.to_str().unwrap(),
+                "--model",
+                "mock/mock-1",
+                "-p",
+                "@note.txt",
+                "go",
+            ],
             false,
+        ),
+        none_stdin(),
+    )
+    .await;
+
+    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
+    let body = requests.recv().unwrap();
+    assert!(body.contains("from the start folder"), "{body}");
+    assert!(!body.contains("from the session folder"), "{body}");
+}
+
+#[tokio::test]
+async fn sends_auth_login_requests_through_the_global_http_proxy() {
+    let dir = TempDir::new().unwrap();
+    let gateway = crate::auth_login::gateway();
+    crate::auth_login::write_radius_models(dir.path(), &gateway);
+    let (proxy_port, proxied) = tunnel_proxy();
+    write_global_settings(
+        dir.path(),
+        serde_json::json!({"httpProxy": format!("http:{}127.0.0.1:{proxy_port}", "//")}),
+    );
+
+    let run = run(
+        request(
+            dir.path(),
+            &["auth", "login", "radius", "--no-browser"],
+            true,
         ),
         never_read(),
     )
     .await;
 
-    assert_eq!(run.outcome, EntryOutcome::Original);
-    assert_eq!(fs::read_to_string(&session).unwrap(), content);
+    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
+    let connects: Vec<String> = proxied.try_iter().collect();
+    assert!(!connects.is_empty());
+    assert!(
+        connects
+            .iter()
+            .all(|line| line.starts_with("CONNECT 127.0.0.1:")),
+        "{connects:?}"
+    );
+    assert!(gateway.seen().contains(&"POST /v1/oauth/device".to_owned()));
+}
+
+#[tokio::test]
+async fn refreshes_model_catalogs_through_the_global_http_proxy() {
+    let dir = TempDir::new().unwrap();
+    let (proxy_port, proxied) = tunnel_proxy();
+    write_models(dir.path(), None);
+    fs::write(
+        dir.path().join("agent").join("auth.json"),
+        r#"{"anthropic": {"type": "api_key", "key": "test-key"}}"#,
+    )
+    .unwrap();
+    write_global_settings(
+        dir.path(),
+        serde_json::json!({"httpProxy": format!("http:{}127.0.0.1:{proxy_port}", "//")}),
+    );
+
+    let run = run(
+        request(dir.path(), &["update", "--models"], false),
+        never_read(),
+    )
+    .await;
+
+    let connects: Vec<String> = proxied.try_iter().collect();
+    assert!(
+        connects.iter().any(|line| line.starts_with("CONNECT ")),
+        "{connects:?} {} {}",
+        run.stdout,
+        run.stderr
+    );
+}
+
+#[tokio::test]
+async fn reports_a_broken_extra_ca_file_to_the_session_stderr() {
+    let dir = TempDir::new().unwrap();
+    let (port, _requests) = serve("ok");
+    write_models(dir.path(), Some(port));
+    let broken = dir.path().join("broken.pem");
+    fs::write(&broken, "not a certificate").unwrap();
+    let broken_path = broken.to_string_lossy().into_owned();
+
+    let run = run(
+        request_with_env(
+            dir.path(),
+            &["--no-session", "--model", "mock/mock-1", "-p", "hi"],
+            false,
+            &[("NODE_EXTRA_CA_CERTS", &broken_path)],
+        ),
+        none_stdin(),
+    )
+    .await;
+
+    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
+    assert_eq!(
+        run.stderr
+            .matches(&format!(
+                "Warning: Ignoring extra certs from `{broken_path}`, load failed: no certificates found"
+            ))
+            .count(),
+        1,
+        "{}",
+        run.stderr
+    );
 }

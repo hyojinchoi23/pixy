@@ -548,3 +548,217 @@ async fn fails_with_ripgrep_style_messages_when_a_file_cannot_be_read() {
     assert_eq!(error, "rg: ./sub/bad.txt: Permission denied (os error 13)");
     assert!(limited.starts_with("ok.txt:1: needle"));
 }
+
+#[tokio::test]
+async fn honors_core_excludes_file_of_the_session_git_configuration() {
+    let dir = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("keep.txt"), "needle\n").unwrap();
+    std::fs::write(project.join("drop.tmp"), "needle\n").unwrap();
+    std::fs::write(home.path().join("my-excludes"), "*.tmp\n").unwrap();
+    std::fs::write(
+        home.path().join(".gitconfig"),
+        "[user]\n\tname = Someone\n[core]\n\texcludesFile = ~/my-excludes\n",
+    )
+    .unwrap();
+    let harness =
+        ToolHarness::with_environment(SessionEnvironment::new(&project, home.path(), |_| None));
+    let tool = harness.tool(create_grep_tool_definition(None));
+
+    let result = run_tool(&tool, json!({"pattern": "needle"}), None)
+        .await
+        .unwrap();
+
+    assert_eq!(text_output(&result), "keep.txt:1: needle");
+}
+
+#[cfg(unix)]
+fn make_fifo(path: &std::path::Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn searches_a_named_pipe_until_its_writer_closes() {
+    use std::io::Write;
+
+    let fixture = fixture();
+    let fifo = fixture.dir.path().join("pipe");
+    make_fifo(&fifo);
+    let writer = fifo.clone();
+    let feeding = std::thread::spawn(move || {
+        let mut pipe = std::fs::OpenOptions::new()
+            .write(true)
+            .open(writer)
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        pipe.write_all(b"first\nneedle here\n").unwrap();
+    });
+
+    let output = fixture
+        .grep_text(json!({"pattern": "needle", "path": fifo.to_string_lossy()}))
+        .await;
+
+    feeding.join().unwrap();
+    assert_eq!(output, "pipe:2: needle here");
+}
+
+#[cfg(unix)]
+async fn wait_until_no_reader_has_the_pipe_open(fifo: &std::path::Path) {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let reopened = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(fifo);
+        if reopened
+            .as_ref()
+            .is_err_and(|error| error.raw_os_error() == Some(libc::ENXIO))
+        {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a reader still has the pipe open: {reopened:?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_writer_that_closes_without_data_ends_the_search_at_end_of_file() {
+    let fixture = fixture();
+    let fifo = fixture.dir.path().join("pipe");
+    make_fifo(&fifo);
+    let writer = fifo.clone();
+    let opening = std::thread::spawn(move || {
+        drop(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(writer)
+                .unwrap(),
+        );
+    });
+    let tool = fixture.harness.tool(create_grep_tool_definition(None));
+
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        run_tool(
+            &tool,
+            json!({"pattern": "needle", "path": fifo.to_string_lossy()}),
+            None,
+        ),
+    )
+    .await
+    .expect("end of file must end the search")
+    .unwrap();
+
+    opening.join().unwrap();
+    assert_eq!(text_output(&result), "No matches found");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn aborting_stops_a_search_while_a_writer_holds_the_pipe_open_without_writing() {
+    let fixture = fixture();
+    let fifo = fixture.dir.path().join("pipe");
+    make_fifo(&fifo);
+    let writer = fifo.clone();
+    let (release, hold) = std::sync::mpsc::channel::<()>();
+    let (connected, writer_open) = tokio::sync::oneshot::channel::<()>();
+    let holding = std::thread::spawn(move || {
+        let _pipe = std::fs::OpenOptions::new()
+            .write(true)
+            .open(writer)
+            .unwrap();
+        let _ = connected.send(());
+        let _ = hold.recv();
+    });
+    let tool = fixture.harness.tool(create_grep_tool_definition(None));
+    let signal = tokio_util::sync::CancellationToken::new();
+    let cancel = signal.clone();
+    tokio::spawn(async move {
+        let _ = writer_open.await;
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        cancel.cancel();
+    });
+
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        run_tool(
+            &tool,
+            json!({"pattern": "needle", "path": fifo.to_string_lossy()}),
+            Some(signal),
+        ),
+    )
+    .await
+    .expect("aborting must end the search");
+
+    assert_eq!(result.unwrap_err().to_string(), "Operation aborted");
+    wait_until_no_reader_has_the_pipe_open(&fifo).await;
+    release.send(()).unwrap();
+    holding.join().unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn aborting_releases_a_search_still_waiting_for_a_writer() {
+    let fixture = fixture();
+    let fifo = fixture.dir.path().join("pipe");
+    make_fifo(&fifo);
+    let tool = fixture.harness.tool(create_grep_tool_definition(None));
+    let signal = tokio_util::sync::CancellationToken::new();
+    let cancel = signal.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        cancel.cancel();
+    });
+
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        run_tool(
+            &tool,
+            json!({"pattern": "needle", "path": fifo.to_string_lossy()}),
+            Some(signal),
+        ),
+    )
+    .await
+    .expect("aborting must end the search");
+
+    assert_eq!(result.unwrap_err().to_string(), "Operation aborted");
+    wait_until_no_reader_has_the_pipe_open(&fifo).await;
+}
+
+#[tokio::test]
+async fn resolves_a_relative_core_excludes_file_against_the_tool_directory() {
+    let dir = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("keep.txt"), "needle\n").unwrap();
+    std::fs::write(project.join("drop.tmp"), "needle\n").unwrap();
+    std::fs::write(project.join("relative-excludes"), "*.tmp\n").unwrap();
+    std::fs::write(
+        home.path().join(".gitconfig"),
+        "[core]\n\texcludesFile = relative-excludes\n",
+    )
+    .unwrap();
+    let harness =
+        ToolHarness::with_environment(SessionEnvironment::new(&project, home.path(), |_| None));
+    let tool = harness.tool(create_grep_tool_definition(None));
+
+    let result = run_tool(&tool, json!({"pattern": "needle"}), None)
+        .await
+        .unwrap();
+
+    assert_eq!(text_output(&result), "keep.txt:1: needle");
+}

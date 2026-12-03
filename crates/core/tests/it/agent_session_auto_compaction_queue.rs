@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 use pixy_ai::types::StopReason;
 use pixy_core::core::{
     agent_session::{AgentSessionEvent, CompactionEventReason},
-    session_manager::{SessionStorage, SummaryMetadata},
+    session_manager::SummaryMetadata,
 };
 use serde_json::json;
 

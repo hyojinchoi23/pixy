@@ -23,13 +23,15 @@ use crate::core::{
         estimate_projected_context_tokens, estimate_tokens, prepare_compaction, should_compact,
     },
     extensions::{
-        CompactionReason, SessionBeforeCompactEvent, SessionCompactEvent, SessionCompactFailedEvent,
+        CompactionReason, ModelRouteReason, SessionBeforeCompactEvent, SessionCompactEvent,
+        SessionCompactFailedEvent,
     },
     messages::timestamp_ms,
+    model_runtime::{ResolveModelOptions, resolve_shared},
     session_manager::{
-        SessionEntry, SessionProjection, SessionStorage, SummaryMetadata,
-        get_latest_compaction_entry,
+        SessionEntry, SessionProjection, SummaryMetadata, get_latest_compaction_entry,
     },
+    virtual_models::is_virtual_model,
 };
 
 use super::{
@@ -372,7 +374,47 @@ impl Inner {
         model: &Arc<Model>,
         signal: &CancellationToken,
     ) -> Result<SummarizationRequest, CompactionFailure> {
-        let thinking_level = self.agent.state().thinking_level;
+        let state = self.agent.state();
+        let (model, thinking_level) = if is_virtual_model(&model.api) {
+            let messages: Vec<crate::core::messages::AgentMessage> =
+                state.messages.iter().map(super::convert::to_core).collect();
+            let route = resolve_shared(
+                &self.model_runtime,
+                model,
+                crate::core::messages::convert_to_llm(&messages),
+                ResolveModelOptions {
+                    reason: ModelRouteReason::Direct,
+                    thinking_level: state.thinking_level,
+                    failed: None,
+                    state: None,
+                    signal: Some(signal.clone()),
+                },
+            )
+            .await
+            .map_err(|error| {
+                if signal.is_cancelled() {
+                    CompactionFailure::Cancelled
+                } else {
+                    CompactionFailure::Failed(error)
+                }
+            })?;
+            (route.model.model.clone(), route.thinking_level)
+        } else {
+            (model.clone(), state.thinking_level)
+        };
+        let model = &model;
+        let uses_session_stream =
+            !self.custom_stream && Arc::ptr_eq(&self.agent.stream_fn(), &self.initial_stream_fn);
+        let bare = SummarizationRequest {
+            model: model.clone(),
+            api_key: None,
+            headers: ProviderHeaders::default(),
+            env: ProviderEnv::default(),
+            thinking_level,
+        };
+        if uses_session_stream {
+            return Ok(bare);
+        }
         let runtime = self.model_runtime.clone();
         let auth_model = model.clone();
         let auth_signal = signal.clone();
@@ -389,37 +431,6 @@ impl Inner {
         })
         .await
         .map_err(|error| CompactionFailure::Failed(error.to_string()))?;
-        let uses_session_stream =
-            !self.custom_stream && Arc::ptr_eq(&self.agent.stream_fn(), &self.initial_stream_fn);
-        let unauthenticated =
-            |request: SummarizationRequest| -> Result<SummarizationRequest, CompactionFailure> {
-                if uses_session_stream
-                    && request.api_key.is_none()
-                    && request.headers.is_empty()
-                    && !self
-                        .model_runtime
-                        .lock()
-                        .has_configured_auth(&model.provider)
-                {
-                    let is_oauth = self.model_runtime.lock().is_using_oauth(&model.provider);
-                    return Err(CompactionFailure::Failed(if is_oauth {
-                        format!(
-                            "Authentication failed for \"{provider}\". Credentials may have expired or network is unavailable. Run '/login {provider}' to re-authenticate.",
-                            provider = model.provider
-                        )
-                    } else {
-                        self.no_api_key_message(&model.provider)
-                    }));
-                }
-                Ok(request)
-            };
-        let bare = SummarizationRequest {
-            model: model.clone(),
-            api_key: None,
-            headers: ProviderHeaders::default(),
-            env: ProviderEnv::default(),
-            thinking_level,
-        };
         match resolved {
             Ok(Some(result)) => {
                 let request_model = match &result.auth.base_url {
@@ -430,7 +441,7 @@ impl Inner {
                     }
                     None => model.clone(),
                 };
-                unauthenticated(SummarizationRequest {
+                Ok(SummarizationRequest {
                     model: request_model,
                     api_key: result.auth.api_key,
                     headers: result.auth.headers,
@@ -438,14 +449,29 @@ impl Inner {
                     thinking_level,
                 })
             }
-            Ok(None) => unauthenticated(bare),
+            Ok(None) => Ok(bare),
             Err(_) => {
                 if signal.is_cancelled() {
                     return Err(CompactionFailure::Cancelled);
                 }
-                unauthenticated(bare)
+                Ok(bare)
             }
         }
+    }
+
+    pub(super) fn summarization_failure_message(&self, provider: &str, message: String) -> String {
+        if message.contains("authHeader requires a resolved API key") {
+            return self.no_api_key_message(provider);
+        }
+        if message.contains("Provider is not configured") || message.contains("Unknown provider") {
+            if self.model_runtime.lock().is_using_oauth(provider) {
+                return format!(
+                    "Authentication failed for \"{provider}\". Credentials may have expired or network is unavailable. Run '/login {provider}' to re-authenticate."
+                );
+            }
+            return self.no_api_key_message(provider);
+        }
+        message
     }
 
     async fn run_default_compaction(
@@ -483,7 +509,9 @@ impl Inner {
                 if signal.is_cancelled() {
                     CompactionFailure::Cancelled
                 } else {
-                    CompactionFailure::Failed(error.to_string())
+                    CompactionFailure::Failed(
+                        self.summarization_failure_message(&model.provider, error.to_string()),
+                    )
                 }
             })
     }
@@ -667,7 +695,11 @@ impl Inner {
             .await
     }
 
-    fn exceeds_compaction_threshold(&self, model: &Model, projection: &SessionProjection) -> bool {
+    pub(super) fn exceeds_compaction_threshold(
+        &self,
+        model: &Model,
+        projection: &SessionProjection,
+    ) -> bool {
         if model.context_window <= 0 {
             return false;
         }
@@ -685,20 +717,17 @@ impl Inner {
 
     pub(super) async fn compact_before_next_assistant_response(
         self: &Arc<Self>,
-    ) -> Vec<crate::core::messages::AgentMessage> {
+    ) -> crate::core::session_manager::SessionProjection {
         let projection = self.session_manager.lock().build_session_projection();
         let Some(model) = self.current_model() else {
-            return projection.messages;
+            return projection;
         };
-        if !self.exceeds_compaction_threshold(&model, &projection) {
-            return projection.messages;
+        if is_virtual_model(&model.api) || !self.exceeds_compaction_threshold(&model, &projection) {
+            return projection;
         }
         self.run_auto_compaction(CompactionEventReason::Threshold, false)
             .await;
-        self.session_manager
-            .lock()
-            .build_session_projection()
-            .messages
+        self.session_manager.lock().build_session_projection()
     }
 
     pub(super) async fn check_compaction(
@@ -832,7 +861,11 @@ impl Inner {
                 self.report_runtime_error("compaction", error);
                 return false;
             }
-            return run(CompactionEventReason::Overflow, will_retry).await;
+            let retry = run(CompactionEventReason::Overflow, will_retry).await;
+            if retry {
+                self.state.lock().failed_response = Some(message.clone());
+            }
+            return retry;
         }
 
         let has_context_edits = projection

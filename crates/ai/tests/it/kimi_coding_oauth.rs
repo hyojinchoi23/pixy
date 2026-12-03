@@ -275,3 +275,21 @@ async fn retries_refresh_on_429_and_fails_unauthorized_on_invalid_grant() -> Tes
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_refresh_response_missing_a_field_names_the_field_without_echoing_token_values() {
+    let oauth = oauth(|_: &HttpRequest| {
+        json_response(
+            200,
+            json!({"access_token": "fake-secret-access", "refresh_token": "fake-secret-refresh"}),
+        )
+    });
+    let error = oauth
+        .refresh(&stored("old"), &CancellationToken::new())
+        .await
+        .err()
+        .expect("refresh must fail");
+    let message = error.to_string();
+    assert!(message.contains("expires_in"), "{message}");
+    assert!(!message.contains("fake-secret"), "{message}");
+}

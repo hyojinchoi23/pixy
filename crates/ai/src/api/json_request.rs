@@ -12,7 +12,7 @@ use crate::{
     types::{AnyModel, ModelCost, StreamOptions, Usage, UsageCost},
     utils::{
         error_body::ProviderFailure,
-        http::{Fetch, HttpBody, HttpHeaders, HttpRequest, ReqwestFetch, apply_headers},
+        http::{Fetch, HttpBody, HttpHeaders, HttpRequest, apply_headers, fetch_for_options},
         identity::get_identity_headers_for,
         provider_retry::server_delay,
     },
@@ -77,7 +77,7 @@ pub(crate) fn json_request(url: &str, headers: HttpHeaders, payload: &Value) -> 
 pub(crate) fn resolve_fetch(options: &StreamOptions) -> Result<Arc<dyn Fetch>, ProviderFailure> {
     match &options.fetch {
         Some(fetch) => Ok(fetch.clone()),
-        None => Ok(Arc::new(ReqwestFetch::new()?)),
+        None => Ok(Arc::new(fetch_for_options(options)?)),
     }
 }
 

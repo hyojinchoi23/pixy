@@ -3,6 +3,7 @@
 
 use napi_derive::napi;
 
+pub mod js;
 pub mod port;
 pub mod wire;
 
@@ -70,29 +71,19 @@ pub fn parse_key(data: String) -> napi::Result<napi::bindgen_prelude::Either<Str
 
 /// `decodeKittyPrintable`.
 #[napi(js_name = "decodeKittyPrintable")]
-pub fn decode_kitty_printable(
-    data: String,
-) -> napi::Result<napi::bindgen_prelude::Either<String, ()>> {
+pub fn decode_kitty_printable(data: String) -> napi::Result<String> {
     run(move || {
         let out = port::decode_kitty_printable(data)?;
-        Ok(out.map_or(
-            napi::bindgen_prelude::Either::B(()),
-            napi::bindgen_prelude::Either::A,
-        ))
+        crate::js::to_json(&out)
     })
 }
 
 /// `decodePrintableKey`.
 #[napi(js_name = "decodePrintableKey")]
-pub fn decode_printable_key(
-    data: String,
-) -> napi::Result<napi::bindgen_prelude::Either<String, ()>> {
+pub fn decode_printable_key(data: String) -> napi::Result<String> {
     run(move || {
         let out = port::decode_printable_key(data)?;
-        Ok(out.map_or(
-            napi::bindgen_prelude::Either::B(()),
-            napi::bindgen_prelude::Either::A,
-        ))
+        crate::js::to_json(&out)
     })
 }
 
@@ -236,6 +227,8 @@ pub fn parse_key_wire() -> napi::Result<f64> {
     })
 }
 
+static S_DECODE_KITTY_PRINTABLE_OUT: wire::Schema = wire::Schema::OptJs(&wire::Schema::Str16);
+
 /// `decodeKittyPrintable` over the binary wire.
 #[napi(js_name = "decodeKittyPrintableWire")]
 pub fn decode_kitty_printable_wire() -> napi::Result<f64> {
@@ -245,13 +238,15 @@ pub fn decode_kitty_printable_wire() -> napi::Result<f64> {
         match out {
             Some(x0) => {
                 w.tag(1);
-                w.string16(x0);
+                wire::write_value(w, x0, S_DECODE_KITTY_PRINTABLE_OUT.inner())?;
             }
             None => w.tag(0),
         }
         Ok(())
     })
 }
+
+static S_DECODE_PRINTABLE_KEY_OUT: wire::Schema = wire::Schema::OptJs(&wire::Schema::Str16);
 
 /// `decodePrintableKey` over the binary wire.
 #[napi(js_name = "decodePrintableKeyWire")]
@@ -262,7 +257,7 @@ pub fn decode_printable_key_wire() -> napi::Result<f64> {
         match out {
             Some(x0) => {
                 w.tag(1);
-                w.string16(x0);
+                wire::write_value(w, x0, S_DECODE_PRINTABLE_KEY_OUT.inner())?;
             }
             None => w.tag(0),
         }

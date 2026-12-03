@@ -182,7 +182,13 @@ impl ExtensionRunner {
             },
             RuntimeChange::UnregisterProvider(name) => match &actions.unregister_provider {
                 Some(unregister) => unregister(&name),
-                None => model_registry(&core, |registry| registry.unregister_provider(&name)),
+                None => {
+                    model_registry(&core, |registry| registry.unregister_provider(&name))?;
+                    if let Some(runtime) = &core.model_runtime {
+                        crate::core::model_runtime::spawn_pending_modifications(runtime, || {});
+                    }
+                    Ok(())
+                }
             },
             RuntimeChange::VirtualModel(model) => {
                 if crate::utils::text::trim_js(&model.provider).is_empty()
@@ -713,6 +719,41 @@ impl ExtensionAPI {
                 }
             }),
         })
+    }
+
+    pub fn emit_event_deferred(
+        &self,
+        channel: &str,
+        data: Value,
+        exclude: &Path,
+    ) -> ExtensionResult<futures::future::BoxFuture<'static, ()>> {
+        let runner = self.runner()?;
+        let handlers: Vec<_> = runner
+            .inner
+            .state
+            .lock()
+            .bus
+            .get(channel)
+            .into_iter()
+            .flat_map(|handlers| handlers.values().cloned())
+            .filter(|(path, _)| path != exclude)
+            .collect();
+        let data = Arc::new(data);
+        let pending: Vec<_> = handlers
+            .into_iter()
+            .map(|(path, handler)| (path, handler(data.clone())))
+            .collect();
+        let inner = self.inner.clone();
+        let channel = channel.to_owned();
+        Ok(Box::pin(async move {
+            for (path, future) in pending {
+                if let Err(error) = future.await
+                    && let Ok(runner) = ExtensionRunner::upgrade(&inner)
+                {
+                    runner.report(&path, &format!("events:{channel}"), error);
+                }
+            }
+        }))
     }
 
     pub async fn emit_event(&self, channel: &str, data: Value) -> ExtensionResult<()> {

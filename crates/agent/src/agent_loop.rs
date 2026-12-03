@@ -648,83 +648,11 @@ async fn prepare_tool(
 }
 
 fn validate_tool(tool: &AgentTool, call: &AgentToolCall) -> Result<Value, StreamError> {
-    let input = match &tool.prepare_arguments {
-        Some(prepare) => prepare(call.arguments.clone())?,
-        None => call.arguments.clone(),
-    };
-    if let Some(error) = call
-        .arguments_error
-        .as_deref()
-        .filter(|error| !error.is_empty())
-    {
-        return Err(StreamError::new(format!(
-            "Invalid arguments for tool \"{}\": {error}",
-            call.name
-        )));
+    let mut prepared = call.clone();
+    if let Some(prepare) = &tool.prepare_arguments {
+        prepared.arguments = prepare(call.arguments.clone())?;
     }
-    let validator = tool
-        .validator
-        .get_or_init(|| {
-            pixy_schema::compile_coercing(
-                tool.declaration().parameters.clone(),
-                pixy_schema::CompileOptions {
-                    formats: pixy_schema::formats::formats(),
-                    unresolved_refs: pixy_schema::UnresolvedRefs::Reject,
-                    ..Default::default()
-                },
-            )
-        })
-        .as_ref()
-        .map_err(|error| StreamError::new(error.clone()))?;
-    validator
-        .parse(&pixy_schema::Value::from(input.clone()))
-        .map(|value| schema_json(&value))
-        .map_err(|errors| {
-            let mut lines = Vec::new();
-            for error in errors {
-                let path = error.path.strip_prefix('/').map_or_else(
-                    || "root".into(),
-                    |path| {
-                        path.split('/')
-                            .map(|part| part.replace("~1", "/").replace("~0", "~"))
-                            .collect::<Vec<_>>()
-                            .join(".")
-                    },
-                );
-                lines.push(format!("  - {path}: {}", error.message));
-            }
-            let args = serde_json::to_string_pretty(&input).unwrap_or_else(|_| input.to_string());
-            StreamError::new(format!(
-                "Validation failed for tool \"{}\":\n{}\n\nReceived arguments:\n{args}",
-                call.name,
-                lines.join("\n")
-            ))
-        })
-}
-
-fn schema_json(value: &pixy_schema::Value) -> Value {
-    use pixy_schema::Value as Schema;
-    match value {
-        Schema::Bool(value) => Value::Bool(*value),
-        Schema::Number(value)
-            if value.fract() == 0.0
-                && value.abs() <= 9_007_199_254_740_991.0
-                && (*value != 0.0 || value.is_sign_positive()) =>
-        {
-            Value::from(*value as i64)
-        }
-        Schema::Number(value) => Value::from(*value),
-        Schema::String(value) => Value::String(String::from_utf16_lossy(&value.units())),
-        Schema::Array(array) => Value::Array(array.iter().map(schema_json).collect()),
-        Schema::Object(object) => Value::Object(
-            object
-                .iter()
-                .filter(|(_, value)| !matches!(value, Schema::Undefined))
-                .map(|(key, value)| (key.clone(), schema_json(value)))
-                .collect(),
-        ),
-        _ => Value::Null,
-    }
+    tool.validator.validate(&prepared)
 }
 
 fn error_tool_result(message: impl Into<String>) -> AgentToolResult {

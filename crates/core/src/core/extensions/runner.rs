@@ -596,6 +596,28 @@ impl ExtensionRunner {
         }
     }
 
+    pub fn pending_virtual_models(&self) -> Vec<VirtualModelDefinition> {
+        self.inner
+            .state
+            .lock()
+            .pending_providers
+            .iter()
+            .filter_map(|(_, change)| match change {
+                RuntimeChange::VirtualModel(model) => Some(model.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub async fn route_pending_virtual_model(
+        &self,
+        definition: &VirtualModelDefinition,
+        request: ModelRouteRequest,
+    ) -> ExtensionResult<ModelRoute> {
+        self.inner.state.lock().check_active()?;
+        (definition.route)((request, self.create_context())).await
+    }
+
     pub fn get_virtual_model(&self, provider: &str, id: &str) -> Option<VirtualModelDefinition> {
         self.inner
             .state

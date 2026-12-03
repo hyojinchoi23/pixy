@@ -200,3 +200,85 @@ async fn allows_direct_api_calls_when_automatic_version_checks_are_disabled() {
     assert_eq!(version.as_deref(), Some("1.2.4"));
     assert_eq!(fetcher.calls(), 1);
 }
+
+#[tokio::test]
+async fn sends_the_version_check_through_the_session_proxy() {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
+
+    use pixy_core::utils::management_http::ReqwestFetcher;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buffer = [0_u8; 4096];
+        let read = stream.read(&mut buffer).unwrap();
+        let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+        let _ = sent.send(text.lines().next().unwrap_or("").to_owned());
+        let _ = stream.write_all(
+            b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+        );
+    });
+    let proxy = format!("http://127.0.0.1:{port}");
+    let environment = SessionEnvironment::new("/work", "/home", move |name| {
+        (name == "HTTPS_PROXY").then(|| proxy.clone())
+    });
+    let fetcher = ReqwestFetcher::for_environment(&environment).unwrap();
+
+    let result = get_latest_pi_release(
+        &fetcher,
+        &environment,
+        "1.0.0",
+        &LatestReleaseOptions {
+            retry: false,
+            timeout: Some(std::time::Duration::from_secs(5)),
+        },
+    )
+    .await;
+
+    assert!(result.is_err());
+    assert!(received.recv().unwrap().starts_with("CONNECT "));
+}
+
+#[tokio::test]
+async fn tunnels_plain_http_management_requests_with_connect() {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
+
+    use pixy_core::utils::management_http::{FetchRequest, Fetcher, ReqwestFetcher};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buffer = [0_u8; 4096];
+        let read = stream.read(&mut buffer).unwrap();
+        let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+        let _ = sent.send(text.lines().next().unwrap_or("").to_owned());
+        let _ = stream.write_all(
+            b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+        );
+    });
+    let proxy = format!("http://127.0.0.1:{port}");
+    let environment = SessionEnvironment::new("/work", "/home", move |name| {
+        (name == "HTTP_PROXY").then(|| proxy.clone())
+    });
+    let fetcher = ReqwestFetcher::for_environment(&environment).unwrap();
+
+    let result = fetcher
+        .fetch(FetchRequest::new("http://origin.invalid/version"))
+        .await;
+
+    assert!(result.is_err());
+    assert_eq!(
+        received.recv().unwrap(),
+        "CONNECT origin.invalid:80 HTTP/1.1"
+    );
+}

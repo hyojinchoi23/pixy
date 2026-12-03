@@ -13,7 +13,6 @@ use pixy_ai::{
 use crate::core::{
     extensions::{RegisteredTool, ToolDefinition, ToolExposure, ToolLoadout},
     mcp_servers::is_mcp_tool_name,
-    session_manager::SessionStorage,
     settings_manager::apply_tool_modifiers,
     source_info::{
         BUILTIN_PATH_PREFIX, SourceInfo, SyntheticSourceOptions, create_synthetic_source_info,

@@ -21,8 +21,8 @@ use crate::{
             SystemPromptRenderer,
         },
         prompt_templates::expand_prompt_template,
-        session_manager::SessionStorage,
         system_prompt::{NormalizedBuildSystemPromptOptions, build_normalized_system_prompt},
+        virtual_models::{get_branch_selection, is_virtual_model},
     },
     utils::{
         frontmatter::strip_frontmatter,
@@ -662,7 +662,7 @@ impl Inner {
         let mut hints = Vec::new();
         let options = ProcessImageOptions {
             auto_resize_images: Some(self.settings.lock().get_image_auto_resize()),
-            resize_options: None,
+            resize_options: self.limits_resize_options(),
         };
         for image in images.unwrap_or_default() {
             let bytes = decode_base64_lenient(&image.data);
@@ -831,6 +831,7 @@ impl Inner {
         if let Some(on_started) = on_started {
             on_started();
         }
+        self.state.lock().failed_response = None;
         self.record_selection();
         self.state.lock().pending_tool_names.clear();
 
@@ -842,6 +843,7 @@ impl Inner {
         {
             let mut state = self.state.lock();
             state.run_system_prompt_options = None;
+            state.failed_response = None;
         }
         self.flush_pending_bash_messages();
         self.flush_pending_custom_messages();
@@ -937,6 +939,7 @@ impl Inner {
             if self.abort_requested() {
                 self.finish_cancelled_retry();
             }
+            self.state.lock().failed_response = Some(message.clone());
             return Ok(!self.abort_requested());
         }
         if self.abort_requested() {
@@ -1023,10 +1026,42 @@ impl Inner {
     }
 
     pub(super) fn record_selection(&self) {
+        let branch = self.session_manager.lock().get_branch(None);
+        self.record_model_selection(&branch);
+        self.record_thinking_level(&branch);
+    }
+
+    fn record_model_selection(&self, branch: &[crate::core::session_manager::SessionEntry]) {
         let Some(model) = self.current_model() else {
             return;
         };
-        let branch = self.session_manager.lock().get_branch(None);
+        let lookup = |provider: &str, model_id: &str| {
+            self.model_runtime
+                .lock()
+                .get_model(provider, model_id)
+                .map(|configured| configured.model.clone())
+        };
+        let Some((provider, model_id)) = get_branch_selection(branch, &lookup) else {
+            return;
+        };
+        if provider == model.provider && model_id == model.id {
+            return;
+        }
+        let recorded_is_virtual =
+            lookup(&provider, &model_id).is_some_and(|recorded| is_virtual_model(&recorded.api));
+        if !is_virtual_model(&model.api) && !recorded_is_virtual {
+            return;
+        }
+        let _ = self
+            .session_manager
+            .lock()
+            .append_model_change(&model.provider, &model.id);
+    }
+
+    fn record_thinking_level(&self, branch: &[crate::core::session_manager::SessionEntry]) {
+        let Some(model) = self.current_model() else {
+            return;
+        };
         let Some(recorded) = branch
             .iter()
             .rev()

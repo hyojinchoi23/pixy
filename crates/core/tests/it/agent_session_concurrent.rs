@@ -13,7 +13,6 @@ use pixy_core::core::{
     extensions::{
         InputEvent, InputSource, MessageContent, SendUserMessageOptions, StreamingBehavior,
     },
-    session_manager::SessionStorage,
 };
 use serde_json::json;
 
@@ -292,9 +291,8 @@ fn message_roles(harness: &Harness) -> Vec<String> {
 async fn should_wait_for_queued_agent_events_before_emitting_tool_call() {
     let snapshots: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = snapshots.clone();
-    let manager_slot: Arc<
-        Mutex<Option<Arc<Mutex<pixy_core::core::session_manager::SessionManager>>>>,
-    > = Arc::new(Mutex::new(None));
+    let manager_slot: Arc<Mutex<Option<pixy_core::core::session_manager::SharedSession>>> =
+        Arc::new(Mutex::new(None));
     let manager_for_hook = manager_slot.clone();
     let harness = create_harness(HarnessOptions {
         tools: vec![dummy_tool()],

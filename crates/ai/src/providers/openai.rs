@@ -1,17 +1,35 @@
 use std::sync::Arc;
 
+use indexmap::IndexMap;
+
 use crate::{
     auth::{
-        helpers::env_api_key_auth,
-        types::{Credential, ProviderAuth},
+        helpers::{LazyOAuth, env_api_key_auth},
+        oauth::openai_chatgpt::OpenAIChatGPTOAuth,
+        types::{AuthContext, Credential, OAuthAuth, ProviderAuth},
     },
     models::{CreateProviderOptions, Provider, ProviderApis},
     models_generated::provider_catalog,
-    providers::{api_streams::openai_responses_api, builtin},
+    providers::{
+        api_streams::{openai_decisions_api, openai_responses_api},
+        builtin,
+    },
     types::{AnyModel, ModelType},
 };
 
-pub fn openai_provider() -> Arc<dyn Provider> {
+pub fn openai_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
+    let oauth = LazyOAuth::new(
+        "OpenAI (ChatGPT subscription)",
+        true,
+        Some("Sign in with ChatGPT".into()),
+        move || {
+            let context = auth_context.clone();
+            Box::pin(async move {
+                OpenAIChatGPTOAuth::system(context)
+                    .map(|oauth| Arc::new(oauth) as Arc<dyn OAuthAuth>)
+            })
+        },
+    );
     let mut options = CreateProviderOptions::new(
         "openai",
         ProviderAuth {
@@ -19,7 +37,7 @@ pub fn openai_provider() -> Arc<dyn Provider> {
                 "OpenAI API key",
                 &["OPENAI_API_KEY"],
             ))),
-            oauth: None,
+            oauth: Some(Arc::new(oauth)),
         },
     );
     options.name = Some("OpenAI".into());
@@ -38,5 +56,9 @@ pub fn openai_provider() -> Arc<dyn Provider> {
         }
     }));
     options.api = Some(ProviderApis::Single(openai_responses_api()));
+    options.classifiers = Some(IndexMap::from([(
+        "openai-decisions".to_owned(),
+        openai_decisions_api(),
+    )]));
     builtin(options)
 }

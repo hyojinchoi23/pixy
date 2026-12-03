@@ -37,7 +37,8 @@ use crate::{
         trust_manager::ProjectTrustStore,
     },
     utils::{
-        open_browser::open_browser, platform::HostPlatform, terminal_question::question_terminal,
+        open_browser::open_browser, platform::HostPlatform, terminal_input::TerminalInput,
+        terminal_question::question_terminal,
     },
 };
 
@@ -360,7 +361,7 @@ fn create_connection(
     })
 }
 
-pub async fn run_mcp_command(args: Vec<String>, options: McpCommandOptions) -> i32 {
+pub async fn run_mcp_command(args: Vec<String>, mut options: McpCommandOptions) -> i32 {
     let output = Output {
         log: options
             .log
@@ -371,6 +372,28 @@ pub async fn run_mcp_command(args: Vec<String>, options: McpCommandOptions) -> i
             .clone()
             .unwrap_or_else(|| Arc::new(|line| eprintln!("{line}"))),
     };
+    if options.environment.http_proxy_setting().is_none()
+        && options.environment.http_idle_timeout_ms().is_none()
+    {
+        let project_trusted = ProjectTrustStore::new(&options.environment, &options.agent_dir)
+            .get(&options.cwd)
+            .ok()
+            .flatten()
+            == Some(true);
+        if let Ok(settings) = crate::core::settings_manager::SettingsManager::create(
+            &options.environment,
+            Some(&options.agent_dir),
+            crate::core::settings_manager::SettingsManagerCreateOptions { project_trusted },
+        ) {
+            match crate::core::sdk::environment_with_http(&options.environment, &settings) {
+                Ok(environment) => options.environment = environment,
+                Err(error) => {
+                    (output.error)(&error.to_string());
+                    return 1;
+                }
+            }
+        }
+    }
     let app = app_name(&options);
     let hint = help_hint(&options);
     let command = args.first().map(String::as_str);
@@ -1023,12 +1046,18 @@ impl McpSignInPrompt for CliPrompt {
             let token = super::manager::token_from_signal(&signal);
             let (answer, received) = tokio::sync::oneshot::channel();
             std::thread::spawn(move || {
-                let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+                let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                else {
+                    return;
+                };
+                let Ok(mut input) = TerminalInput::standard() else {
                     return;
                 };
                 let line = runtime.block_on(question_terminal(
                     "If the browser cannot reach this machine, paste the URL it was redirected to: ",
-                    &mut tokio::io::stdin(),
+                    &mut input,
                     &mut std::io::stderr(),
                     &token,
                     None,
@@ -1104,7 +1133,7 @@ async fn login(
         }),
         signal: Some(timeout.signal()),
         app_name: app_name(options),
-        fetch: options.fetch.clone(),
+        fetch: super::runtime::environment_fetch(&options.fetch, &options.environment),
     })
     .await;
     timer.abort();

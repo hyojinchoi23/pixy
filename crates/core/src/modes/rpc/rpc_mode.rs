@@ -47,7 +47,6 @@ use crate::{
             UiUpdate, UserBashEvent, UserBashEventResult, WidgetContent, WidgetPlacement,
         },
         output_guard::OutputGuard,
-        session_manager::SessionStorage,
         source_info::{
             SourceInfo, SyntheticSourceOptions, create_synthetic_source_info,
             get_synthetic_path_source, is_synthetic_path,
@@ -61,8 +60,8 @@ use crate::{
         rpc::{
             jsonl::{JsonlEvent, JsonlLines, serialize_json_line},
             rpc_types::{
-                RpcSessionState, RpcSlashCommand, RpcSlashCommandSource, model_value,
-                parse_queue_mode, prompt_disposition_name, queued_disposition_name,
+                RpcSessionState, RpcSlashCommand, RpcSlashCommandSource, configured_model_value,
+                model_value, parse_queue_mode, prompt_disposition_name, queued_disposition_name,
             },
         },
     },
@@ -1023,7 +1022,11 @@ impl RpcState {
             "get_state" => {
                 let model = session.model();
                 let state = RpcSessionState {
-                    model: RpcSessionState::model_value(model.as_deref()).map_err(session_error)?,
+                    model: model
+                        .as_deref()
+                        .map(|model| session_model_value(&session, model))
+                        .transpose()
+                        .map_err(session_error)?,
                     thinking_level: session.thinking_level(),
                     is_streaming: session.is_streaming(),
                     is_compacting: session.is_compacting(),
@@ -1056,7 +1059,7 @@ impl RpcState {
                 Ok(Some(success(
                     id,
                     "set_model",
-                    Some(model_value(&*model).map_err(session_error)?),
+                    Some(configured_model_value(&model).map_err(session_error)?),
                 )))
             }
             "cycle_model" => {
@@ -1069,7 +1072,7 @@ impl RpcState {
                 let data = match result {
                     None => Value::Null,
                     Some(result) => json!({
-                        "model": model_value(&*result.model).map_err(session_error)?,
+                        "model": session_model_value(&session, &result.model).map_err(session_error)?,
                         "thinkingLevel": thinking_level_name(result.thinking_level),
                         "isScoped": result.is_scoped,
                     }),
@@ -1080,7 +1083,7 @@ impl RpcState {
                 let models = session.model_runtime().lock().get_available_snapshot();
                 let models = models
                     .iter()
-                    .map(|model| model_value(&**model))
+                    .map(|model| configured_model_value(model))
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(session_error)?;
                 Ok(Some(success(
@@ -1218,7 +1221,7 @@ impl RpcState {
                     }),
                 );
                 wire.insert("cost".into(), json!(stats.cost));
-                if let Some(usage) = session.get_context_usage() {
+                if let Some(usage) = &stats.context_usage {
                     let mut context = Map::new();
                     context.insert("tokens".into(), json!(usage.tokens));
                     context.insert("contextWindow".into(), json!(usage.context_window));
@@ -1231,7 +1234,19 @@ impl RpcState {
                     Some(Value::Object(wire)),
                 )))
             }
-            "export_html" => Err("HTML export is not available in this build".to_owned()),
+            "export_html" => {
+                let output_path = command.get("outputPath").and_then(Value::as_str);
+                let path = self
+                    .runtime
+                    .session()
+                    .export_to_html(output_path.map(Path::new), None)
+                    .map_err(|error| error.to_string())?;
+                Ok(Some(success(
+                    id,
+                    "export_html",
+                    Some(json!({"path": path.to_string_lossy()})),
+                )))
+            }
             "switch_session" => {
                 let path = required_str(command, "sessionPath")?;
                 let result = self
@@ -1525,4 +1540,18 @@ pub async fn run_rpc_mode(runtime_host: &AgentSessionRuntime, io: RpcModeIo) -> 
     state.check_shutdown_requested();
 
     finished_receiver.await.unwrap_or(0)
+}
+
+fn session_model_value(
+    session: &AgentSession,
+    model: &pixy_ai::types::Model,
+) -> serde_json::Result<Value> {
+    let configured = session
+        .model_runtime()
+        .lock()
+        .get_model(&model.provider, &model.id);
+    match configured {
+        Some(configured) => configured_model_value(&configured),
+        None => model_value(model),
+    }
 }

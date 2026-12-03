@@ -129,6 +129,15 @@ pub async fn create_agent_session_services(
         ),
         None => get_agent_dir(environment)?,
     };
+    let settings = match options.settings_manager {
+        Some(settings) => settings,
+        None => Arc::new(Mutex::new(SettingsManager::create(
+            environment,
+            Some(Path::new(&agent_dir)),
+            SettingsManagerCreateOptions::default(),
+        )?)),
+    };
+    let environment = &super::sdk::environment_with_http(environment, &settings.lock())?;
     let mut model_runtime = match options.model_runtime {
         Some(runtime) => runtime,
         None => ModelRuntime::create(
@@ -143,14 +152,7 @@ pub async fn create_agent_session_services(
         .await
         .map_err(|error| ServicesError::ModelRuntime(error.to_string()))?,
     };
-    let settings = match options.settings_manager {
-        Some(settings) => settings,
-        None => Arc::new(Mutex::new(SettingsManager::create(
-            environment,
-            Some(Path::new(&agent_dir)),
-            SettingsManagerCreateOptions::default(),
-        )?)),
-    };
+    model_runtime.set_http_settings_source(super::sdk::http_settings_source(settings.clone()));
     let mut resource_loader = DefaultResourceLoader::new(
         environment,
         &cwd,

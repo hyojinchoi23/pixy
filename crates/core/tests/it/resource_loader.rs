@@ -196,8 +196,12 @@ async fn should_not_treat_a_project_manifest_as_the_owner_of_a_project_extension
     let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
     assert_eq!(
-        loader.get_extensions().unsupported_paths,
-        vec![dir.join("project-extension.ts")]
+        extension_paths(loader.get_extensions()),
+        vec![
+            dir.join("project-extension.ts")
+                .to_string_lossy()
+                .into_owned()
+        ]
     );
     assert!(loader.get_extensions().warnings.is_empty());
 }
@@ -218,7 +222,7 @@ async fn should_warn_about_host_dependencies_in_an_extension_package_manifest() 
     let mut loader = fx.loader_with(settings, DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
     let result = loader.get_extensions();
-    assert_eq!(result.unsupported_paths.len(), 1);
+    assert_eq!(result.extensions.len(), 1);
     assert_eq!(result.warnings.len(), 1);
     assert_eq!(result.warnings[0].path, root.join("package.json"));
     assert_eq!(
@@ -447,10 +451,10 @@ async fn should_load_symlinked_user_and_project_extensions_once() {
     let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
     let result = loader.get_extensions();
-    assert_eq!(result.unsupported_paths.len(), 1);
+    assert_eq!(result.extensions.len(), 1);
     assert!(result.errors.is_empty());
     assert_eq!(
-        result.unsupported_paths[0],
+        result.extensions[0].path,
         fx.cwd.join(".pi/extensions/shared.ts")
     );
 }
@@ -480,9 +484,9 @@ async fn should_honor_overrides_for_auto_discovered_resources() {
     assert!(
         !loader
             .get_extensions()
-            .unsupported_paths
+            .extensions
             .iter()
-            .any(|p| p.ends_with("disabled.ts"))
+            .any(|e| e.path.ends_with("disabled.ts"))
     );
     assert!(!skill_names(&loader).contains(&"skip-skill".to_owned()));
     assert!(
@@ -634,7 +638,6 @@ async fn should_skip_project_resources_that_require_trust_when_project_is_not_tr
     assert!(paths.contains(&fx.agent.join("AGENTS.md")));
     assert!(paths.contains(&fx.cwd.join("AGENTS.md")));
     assert!(loader.get_extensions().extensions.is_empty());
-    assert!(loader.get_extensions().unsupported_paths.is_empty());
     assert!(loader.get_extensions().errors.is_empty());
     assert!(!skill_names(&loader).contains(&"project-skill".to_owned()));
     assert!(
@@ -1102,20 +1105,13 @@ async fn should_load_built_in_extensions_after_file_extensions_with_and_without_
         },
     );
     loader.reload(trust(true)).await.unwrap();
-    assert_eq!(
-        extension_paths(loader.get_extensions()),
-        ["builtin:mcp"].map(String::from)
-    );
-    assert_eq!(
-        loader.get_extensions().unsupported_paths,
-        vec![user.clone()]
-    );
+    let expected = vec![
+        user.to_string_lossy().into_owned(),
+        "builtin:mcp".to_owned(),
+    ];
+    assert_eq!(extension_paths(loader.get_extensions()), expected);
     reload(&mut loader).await;
-    assert_eq!(
-        extension_paths(loader.get_extensions()),
-        ["builtin:mcp"].map(String::from)
-    );
-    assert_eq!(loader.get_extensions().unsupported_paths, vec![user]);
+    assert_eq!(extension_paths(loader.get_extensions()), expected);
 }
 
 #[tokio::test]
@@ -1445,4 +1441,261 @@ async fn two_loaders_keep_resources_and_extensions_separate() {
         extension_paths(loader_b.get_extensions()),
         ["<inline:b>"].map(String::from)
     );
+}
+
+fn command_descriptions(result: &LoadExtensionsResult) -> Vec<(String, Option<String>)> {
+    result
+        .runner
+        .get_registered_commands()
+        .into_iter()
+        .map(|command| (command.invocation_name, command.command.options.description))
+        .collect()
+}
+
+fn command_extension(commands: &[(&str, &str)]) -> String {
+    let body: String = commands
+        .iter()
+        .map(|(name, description)| {
+            format!("pi.registerCommand(\"{name}\", {{ description: \"{description}\", handler: async () => {{}} }});\n")
+        })
+        .collect();
+    format!("export default function(pi) {{\n{body}}}")
+}
+
+fn tool_extension(tool: &str, description: &str, command: Option<&str>) -> String {
+    let command = command.map_or(String::new(), |description| {
+        format!("pi.registerCommand(\"deploy\", {{ description: \"{description}\", handler: async () => {{}} }});")
+    });
+    format!(
+        "import type {{ ExtensionAPI }} from \"@earendil-works/pi-coding-agent\";\nimport {{ Type }} from \"typebox\";\nexport default function(pi: ExtensionAPI) {{\n  pi.registerTool({{ name: \"{tool}\", description: \"{description}\", parameters: Type.Object({{}}), execute: async () => ({{ result: \"1\" }}) }});\n  {command}\n}}"
+    )
+}
+
+#[tokio::test]
+async fn should_keep_both_extensions_loaded_when_command_names_collide() {
+    let fx = Fx::new();
+    fx.write(
+        &fx.cwd.join(".pi/extensions/project.ts"),
+        &command_extension(&[
+            ("deploy", "project deploy"),
+            ("project-only", "project only"),
+        ]),
+    );
+    fx.write(
+        &fx.agent.join("extensions/user.ts"),
+        &command_extension(&[("deploy", "user deploy"), ("user-only", "user only")]),
+    );
+    let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
+    reload(&mut loader).await;
+    let result = loader.get_extensions();
+    assert_eq!(result.extensions.len(), 2);
+    assert!(
+        !result
+            .errors
+            .iter()
+            .any(|e| e.error.contains("Command \"/deploy\" conflicts"))
+    );
+    let description = |name: &str| {
+        result
+            .runner
+            .get_command(name)
+            .and_then(|command| command.command.options.description)
+    };
+    assert_eq!(description("deploy:1").as_deref(), Some("project deploy"));
+    assert_eq!(description("deploy:2").as_deref(), Some("user deploy"));
+    assert_eq!(description("project-only").as_deref(), Some("project only"));
+    assert_eq!(description("user-only").as_deref(), Some("user only"));
+    assert_eq!(
+        command_descriptions(result),
+        [
+            ("deploy:1", "project deploy"),
+            ("project-only", "project only"),
+            ("deploy:2", "user deploy"),
+            ("user-only", "user only"),
+        ]
+        .map(|(name, description)| (name.to_owned(), Some(description.to_owned())))
+    );
+}
+
+#[tokio::test]
+async fn should_detect_tool_conflicts_between_extensions() {
+    let fx = Fx::new();
+    fx.write(
+        &fx.agent.join("extensions/ext1/index.ts"),
+        &tool_extension("duplicate-tool", "First", None),
+    );
+    fx.write(
+        &fx.agent.join("extensions/ext2/index.ts"),
+        &tool_extension("duplicate-tool", "Second", None),
+    );
+    let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
+    reload(&mut loader).await;
+    assert!(
+        loader
+            .get_extensions()
+            .errors
+            .iter()
+            .any(|e| e.error.contains("duplicate-tool") && e.error.contains("conflicts"))
+    );
+}
+
+#[tokio::test]
+async fn should_prefer_explicit_cli_extensions_over_discovered_extensions_when_commands_and_tools_conflict()
+ {
+    let fx = Fx::new();
+    fx.write(
+        &fx.agent.join("extensions/global.ts"),
+        &tool_extension("duplicate-tool", "global tool", Some("global command")),
+    );
+    let explicit = fx.temp.join("explicit-extension.ts");
+    fx.write(
+        &explicit,
+        &tool_extension("duplicate-tool", "explicit tool", Some("explicit command")),
+    );
+    let mut loader = fx.loader(DefaultResourceLoaderOptions {
+        additional_extension_paths: vec![explicit.to_string_lossy().into_owned()],
+        ..Default::default()
+    });
+    reload(&mut loader).await;
+    let result = loader.get_extensions();
+    assert_eq!(result.extensions[0].path, explicit);
+    let description = |name: &str| {
+        result
+            .runner
+            .get_command(name)
+            .and_then(|command| command.command.options.description)
+    };
+    assert_eq!(description("deploy:1").as_deref(), Some("explicit command"));
+    assert_eq!(description("deploy:2").as_deref(), Some("global command"));
+    assert_eq!(
+        command_descriptions(result),
+        [
+            ("deploy:1", "explicit command"),
+            ("deploy:2", "global command")
+        ]
+        .map(|(name, description)| (name.to_owned(), Some(description.to_owned())))
+    );
+    assert_eq!(
+        result
+            .runner
+            .get_tool_definition("duplicate-tool")
+            .unwrap()
+            .declaration
+            .description,
+        "explicit tool"
+    );
+}
+
+#[tokio::test]
+async fn should_evaluate_an_extension_module_once_when_names_are_probed_and_registered() {
+    let fx = Fx::new();
+    fx.write(
+        &fx.agent.join("extensions/once.ts"),
+        "let evaluations = 0;\nevaluations++;\nexport default function(pi) {\n  pi.registerCommand(\"once\", { description: `evaluated ${evaluations}`, handler: async () => {} });\n  pi.on(\"agent_start\", async () => {});\n}",
+    );
+    let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
+    reload(&mut loader).await;
+    let result = loader.get_extensions();
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert_eq!(
+        command_descriptions(result),
+        [("once".to_owned(), Some("evaluated 1".to_owned()))]
+    );
+    assert!(
+        result
+            .runner
+            .has_handlers::<pixy_core::core::extensions::AgentStartEvent>()
+    );
+}
+
+#[tokio::test]
+async fn should_load_user_extensions_before_trust_and_reuse_them_after_trust_resolves() {
+    let fx = Fx::new();
+    let user = fx.agent.join("extensions/user.ts");
+    let project = fx.cwd.join(".pi/extensions/project.ts");
+    fx.write(
+        &user,
+        "let loads = 0;\nloads++;\nexport default function(pi) {\n  pi.on(\"project_trust\", () => ({ trusted: \"yes\" }));\n  pi.registerCommand(\"user-trust\", { description: `user trust ${loads}`, handler: async () => {} });\n}",
+    );
+    fx.write(
+        &project,
+        &command_extension(&[("project-trusted", "project trusted")]),
+    );
+    let mut loader = fx.loader_with(fx.files(false), DefaultResourceLoaderOptions::default());
+    let user_text = user.to_string_lossy().into_owned();
+    loader
+        .reload(ResourceLoaderReloadOptions {
+            resolve_project_trust: Some(Box::new(move |pre| {
+                let paths = extension_paths(pre);
+                assert_eq!(paths, vec![user_text]);
+                Box::pin(async { true })
+            })),
+        })
+        .await
+        .unwrap();
+    let result = loader.get_extensions();
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert_eq!(
+        extension_paths(result),
+        [project, user].map(|path| path.to_string_lossy().into_owned())
+    );
+    let described = command_descriptions(result);
+    assert!(described.contains(&("user-trust".to_owned(), Some("user trust 1".to_owned()))));
+}
+
+#[tokio::test]
+async fn should_reuse_the_pre_trust_extension_instance_after_trust_resolves() {
+    let fx = Fx::new();
+    let user = fx.agent.join("extensions/user.ts");
+    fx.write(
+        &user,
+        "let trustCalls = 0;\nexport default function(pi) {\n  pi.on(\"project_trust\", () => { trustCalls++; return { trusted: \"yes\" }; });\n  pi.registerCommand(\"count\", { handler: async (_args, ctx) => { ctx.ui.notify(String(trustCalls)); } });\n}",
+    );
+    let mut loader = fx.loader_with(fx.files(false), DefaultResourceLoaderOptions::default());
+    let cwd = fx.cwd.clone();
+    loader
+        .reload(ResourceLoaderReloadOptions {
+            resolve_project_trust: Some(Box::new(move |pre| {
+                let runner = pre.runner.clone();
+                Box::pin(async move {
+                    let context = pixy_core::core::extensions::ProjectTrustContext {
+                        cwd: cwd.clone(),
+                        mode: pixy_core::core::extensions::ExtensionMode::Print,
+                        ui: None,
+                    };
+                    let (result, errors) = pixy_core::core::extensions::emit_project_trust_event(
+                        &runner,
+                        pixy_core::core::extensions::ProjectTrustEvent { cwd },
+                        &context,
+                    )
+                    .await;
+                    assert!(errors.is_empty(), "{errors:?}");
+                    result.is_some()
+                })
+            })),
+        })
+        .await
+        .unwrap();
+    let result = loader.get_extensions();
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    struct Notes(Mutex<Vec<String>>);
+    impl pixy_core::core::extensions::ExtensionUIContext for Notes {
+        fn notify(
+            &self,
+            message: &str,
+            _level: Option<pixy_core::core::extensions::NotificationLevel>,
+        ) {
+            self.0.lock().push(message.to_owned());
+        }
+    }
+    let notes = Arc::new(Notes(Mutex::default()));
+    result.runner.set_ui_context(
+        Some(notes.clone()),
+        pixy_core::core::extensions::ExtensionMode::Tui,
+    );
+    let command = result.runner.get_command("count").unwrap();
+    (command.command.options.handler)((String::new(), result.runner.create_command_context()))
+        .await
+        .unwrap();
+    assert_eq!(*notes.0.lock(), ["1"]);
 }

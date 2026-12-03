@@ -7,7 +7,10 @@ use std::{
 use bytes::Bytes;
 use futures::StreamExt;
 use parking_lot::Mutex;
-use pixy_ai::utils::http::{Fetch, HttpBody, HttpRequest, ReqwestFetch};
+use pixy_ai::{
+    types::StreamError,
+    utils::http::{Fetch, HttpBody, HttpConfig, HttpRequest, ReqwestFetch},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -363,16 +366,26 @@ pub fn llama_inference_url(server_url: &str) -> LlamaResult<String> {
     Ok(format!("{}/v1", normalize_llama_server_url(server_url)?))
 }
 
-pub fn default_fetch() -> LlamaResult<Arc<dyn Fetch>> {
-    ReqwestFetch::new()
+pub type LlamaHttp = Result<HttpConfig, StreamError>;
+
+pub fn default_fetch(http: &LlamaHttp) -> LlamaResult<Arc<dyn Fetch>> {
+    http.clone()
+        .and_then(|config| ReqwestFetch::with_config(&config))
         .map(|fetch| Arc::new(fetch) as Arc<dyn Fetch>)
         .map_err(|error| error.message)
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct FetchSource {
     configured: Option<Arc<dyn Fetch>>,
     fallback: Arc<OnceLock<Arc<dyn Fetch>>>,
+    http: LlamaHttp,
+}
+
+impl Default for FetchSource {
+    fn default() -> Self {
+        Self::new(None)
+    }
 }
 
 impl FetchSource {
@@ -380,7 +393,13 @@ impl FetchSource {
         Self {
             configured,
             fallback: Arc::default(),
+            http: Ok(HttpConfig::default()),
         }
+    }
+
+    pub fn with_http(mut self, http: LlamaHttp) -> Self {
+        self.http = http;
+        self
     }
 
     pub fn get(&self) -> LlamaResult<Arc<dyn Fetch>> {
@@ -390,7 +409,7 @@ impl FetchSource {
         if let Some(fetch) = self.fallback.get() {
             return Ok(fetch.clone());
         }
-        let fetch = default_fetch()?;
+        let fetch = default_fetch(&self.http)?;
         Ok(self.fallback.get_or_init(|| fetch).clone())
     }
 }

@@ -97,6 +97,24 @@ impl<'a> ModelRegistry<'a> {
         self.runtime.get_provider(provider)
     }
 
+    pub fn get_registered_native_provider(&self, provider: &str) -> Option<&ModelProvider> {
+        self.runtime.get_registered_native_provider(provider)
+    }
+
+    pub fn get_registered_provider_ids(&self) -> Vec<String> {
+        self.runtime
+            .get_registered_provider_ids()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    pub async fn get_provider_auth(
+        &self,
+        provider: &str,
+    ) -> pixy_ai::auth::types::AuthResultValue<Option<pixy_ai::auth::types::AuthResult>> {
+        self.runtime.get_auth(provider, Default::default()).await
+    }
+
     pub fn get_provider_display_name(&self, provider: &str) -> String {
         self.get_provider(provider)
             .map_or(provider, |entry| &entry.name)

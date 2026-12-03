@@ -16,15 +16,9 @@ use crate::{
 
 struct BedrockAuth;
 
-const STATIC_KEY_ENV: [&str; 3] = [
-    "AWS_ACCESS_KEY_ID",
-    "AWS_SECRET_ACCESS_KEY",
-    "AWS_SESSION_TOKEN",
-];
-
 const REGION_ENV: [&str; 2] = ["AWS_REGION", "AWS_DEFAULT_REGION"];
 
-const AMBIENT_ENV: [&str; 17] = [
+const AMBIENT_ENV: [&str; 26] = [
     "AWS_BEARER_TOKEN_BEDROCK",
     "AWS_PROFILE",
     "AWS_ACCESS_KEY_ID",
@@ -35,6 +29,15 @@ const AMBIENT_ENV: [&str; 17] = [
     "AWS_CONTAINER_AUTHORIZATION_TOKEN",
     "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
     "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "AWS_ROLE_ARN",
+    "AWS_ROLE_SESSION_NAME",
+    "AWS_ENDPOINT_URL",
+    "AWS_ENDPOINT_URL_STS",
+    "AWS_ENDPOINT_URL_SSO",
+    "AWS_ENDPOINT_URL_SSO_OIDC",
+    "AWS_EC2_METADATA_DISABLED",
+    "AWS_EC2_METADATA_SERVICE_ENDPOINT",
+    "AWS_EC2_INSTANCE_PROFILE_NAME",
     "AWS_REGION",
     "AWS_DEFAULT_REGION",
     "AWS_CONFIG_FILE",
@@ -154,11 +157,7 @@ impl ApiKeyAuth for BedrockAuth {
             };
             let ambient = |source: &str, base: Option<&ProviderEnv>| {
                 let mut session = ProviderEnv::new();
-                let scoped_profile = base.is_some_and(|base| base.contains_key("AWS_PROFILE"));
                 for name in AMBIENT_ENV {
-                    if scoped_profile && STATIC_KEY_ENV.contains(&name) {
-                        continue;
-                    }
                     if let Some(value) = ctx.env(name).filter(|value| !value.is_empty()) {
                         session.insert(name.into(), value);
                     }
@@ -222,19 +221,26 @@ impl ApiKeyAuth for BedrockAuth {
             if env("AWS_WEB_IDENTITY_TOKEN_FILE")?.is_some() {
                 return Ok(Some(ambient("web identity token", None)));
             }
+            if (env("AWS_EC2_INSTANCE_PROFILE_NAME")?.is_some()
+                || env("AWS_EC2_METADATA_SERVICE_ENDPOINT")?.is_some())
+                && env("AWS_EC2_METADATA_DISABLED")?.as_deref() != Some("true")
+            {
+                return Ok(Some(ambient("EC2 instance metadata", None)));
+            }
             Ok(None)
         })
     }
 }
 
+pub fn provider_auth() -> ProviderAuth {
+    ProviderAuth {
+        api_key: Some(Arc::new(BedrockAuth)),
+        oauth: None,
+    }
+}
+
 pub fn amazon_bedrock_provider() -> Arc<dyn Provider> {
-    let mut options = CreateProviderOptions::new(
-        "amazon-bedrock",
-        ProviderAuth {
-            api_key: Some(Arc::new(BedrockAuth)),
-            oauth: None,
-        },
-    );
+    let mut options = CreateProviderOptions::new("amazon-bedrock", provider_auth());
     options.name = Some("Amazon Bedrock".into());
     options.models = provider_catalog("amazon-bedrock")
         .map(|catalog| catalog.chat())

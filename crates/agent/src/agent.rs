@@ -53,6 +53,15 @@ pub struct AgentOptions {
 #[derive(Clone)]
 pub struct Agent(Arc<Mutex<Inner>>);
 
+#[derive(Clone)]
+pub struct WeakAgent(std::sync::Weak<Mutex<Inner>>);
+
+impl WeakAgent {
+    pub fn upgrade(&self) -> Option<Agent> {
+        self.0.upgrade().map(Agent)
+    }
+}
+
 struct Inner {
     state: AgentState,
     options: AgentOptions,
@@ -197,6 +206,10 @@ impl Agent {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn downgrade(&self) -> WeakAgent {
+        WeakAgent(Arc::downgrade(&self.0))
     }
 
     pub fn state(&self) -> AgentState {

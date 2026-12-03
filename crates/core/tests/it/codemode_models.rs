@@ -25,7 +25,7 @@ use pixy_core::{
         model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath},
         models_store::InMemoryCodingAgentModelsStore,
         session_environment::SessionEnvironment,
-        session_manager::{NewSessionOptions, SessionManager, SessionStorage},
+        session_manager::{NewSessionOptions, SessionManager, SessionStorage, share_session},
     },
     extensions::{
         built_in_extensions_with,
@@ -272,7 +272,7 @@ async fn setup() -> Harness {
     }
     runner
         .bind_core(CoreBindings {
-            session_manager: Some(Arc::new(Mutex::new(manager))),
+            session_manager: Some(share_session(manager)),
             model_runtime: Some(Arc::new(Mutex::new(runtime))),
             ..Default::default()
         })

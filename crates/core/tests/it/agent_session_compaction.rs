@@ -17,7 +17,6 @@ use pixy_core::core::{
         SessionBeforeCompactResult, SessionCompactFailedEvent,
     },
     messages::AgentMessage as CoreMessage,
-    session_manager::SessionStorage,
     settings_manager::Settings,
 };
 use serde_json::{Value, json};

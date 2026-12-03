@@ -7,7 +7,6 @@ use tokio_util::sync::CancellationToken;
 use crate::core::{
     bash_executor::{BashExecutorOptions, BashResult, ChunkCallback, execute_bash_with_operations},
     messages::AgentMessage as CoreMessage,
-    session_manager::SessionStorage,
     tools::bash::{BashOperations, create_local_bash_operations},
 };
 

@@ -778,6 +778,7 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "pixy-tui",
+ "serde",
  "serde_json",
 ]
 

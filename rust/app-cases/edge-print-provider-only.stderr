@@ -1,0 +1,1 @@
+Error: --provider requires --model (for example: --provider mock --model <pattern>)

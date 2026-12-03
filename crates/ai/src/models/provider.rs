@@ -40,6 +40,24 @@ pub trait ProviderStreams: Send + Sync {
         context: TranscriptContext,
         options: SimpleStreamOptions,
     ) -> Result<AssistantMessageEventStream, StreamError>;
+
+    fn fetch_deferred(
+        &self,
+        _model: Arc<Model>,
+        _handle: crate::types::DeferredHandle,
+        _options: crate::types::DeferredFetchOptions,
+    ) -> Option<Result<AssistantMessageEventStream, StreamError>> {
+        None
+    }
+
+    fn cancel_deferred(
+        &self,
+        _model: Arc<Model>,
+        _handle: crate::types::DeferredHandle,
+        _options: crate::types::DeferredCancelOptions,
+    ) -> Option<BoxFuture<'static, Result<(), StreamError>>> {
+        None
+    }
 }
 
 pub trait ProviderImages: Send + Sync {
@@ -92,6 +110,7 @@ pub struct RefreshModelsContext {
     pub force: Option<bool>,
     pub signal: CancellationToken,
     pub base_url: Option<String>,
+    pub http: Result<crate::utils::http::HttpConfig, crate::types::StreamError>,
     pub(crate) publisher: PublishFn,
 }
 
@@ -104,6 +123,7 @@ impl RefreshModelsContext {
             force: None,
             signal,
             base_url: None,
+            http: Ok(crate::utils::http::HttpConfig::default()),
             publisher,
         }
     }
@@ -192,6 +212,24 @@ pub trait Provider: Send + Sync {
         context: TranscriptContext,
         options: SimpleStreamOptions,
     ) -> Result<AssistantMessageEventStream, StreamError>;
+
+    fn fetch_deferred(
+        &self,
+        _model: Arc<Model>,
+        _handle: crate::types::DeferredHandle,
+        _options: crate::types::DeferredFetchOptions,
+    ) -> Option<Result<AssistantMessageEventStream, StreamError>> {
+        None
+    }
+
+    fn cancel_deferred(
+        &self,
+        _model: Arc<Model>,
+        _handle: crate::types::DeferredHandle,
+        _options: crate::types::DeferredCancelOptions,
+    ) -> Option<BoxFuture<'static, Result<(), StreamError>>> {
+        None
+    }
 }
 
 pub enum ProviderApis {
@@ -330,7 +368,17 @@ pub struct ConfiguredProvider {
 pub fn create_provider(
     input: CreateProviderOptions,
 ) -> Result<Arc<ConfiguredProvider>, StreamError> {
-    if matches!(&input.api, Some(ProviderApis::ByApi(apis)) if apis.is_empty()) {
+    let has_streams = match &input.api {
+        Some(ProviderApis::Single(_)) => true,
+        Some(ProviderApis::ByApi(apis)) => !apis.is_empty(),
+        None => false,
+    };
+    let has_images = input.images.as_ref().is_some_and(|apis| !apis.is_empty());
+    let has_classifiers = input
+        .classifiers
+        .as_ref()
+        .is_some_and(|apis| !apis.is_empty());
+    if !has_streams && !has_images && !has_classifiers {
         return Err(StreamError::new(format!(
             "Provider {}: at least one of \"api\", \"images\", or \"classifiers\" is required.",
             input.id
@@ -546,6 +594,30 @@ impl Provider for ConfiguredProvider {
     ) -> Result<AssistantMessageEventStream, StreamError> {
         self.streams_for(&model.api)?
             .stream_simple(model, context, options)
+    }
+
+    fn fetch_deferred(
+        &self,
+        model: Arc<Model>,
+        handle: crate::types::DeferredHandle,
+        options: crate::types::DeferredFetchOptions,
+    ) -> Option<Result<AssistantMessageEventStream, StreamError>> {
+        match self.streams_for(&model.api) {
+            Ok(streams) => streams.fetch_deferred(model, handle, options),
+            Err(error) => Some(Err(error)),
+        }
+    }
+
+    fn cancel_deferred(
+        &self,
+        model: Arc<Model>,
+        handle: crate::types::DeferredHandle,
+        options: crate::types::DeferredCancelOptions,
+    ) -> Option<BoxFuture<'static, Result<(), StreamError>>> {
+        match self.streams_for(&model.api) {
+            Ok(streams) => streams.cancel_deferred(model, handle, options),
+            Err(error) => Some(Box::pin(async move { Err(error) })),
+        }
     }
 }
 

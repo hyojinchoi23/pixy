@@ -20,7 +20,7 @@ use pixy_core::{
         },
         sdk::{CreateAgentSessionOptions, create_agent_session},
         session_environment::SessionEnvironment,
-        session_manager::{NewSessionOptions, SessionManager, SessionStorage},
+        session_manager::{NewSessionOptions, SessionManager, SharedSession, share_session},
         settings_manager::{SettingsManager, SettingsManagerCreateOptions},
         skills::Skill,
         source_info::{
@@ -112,10 +112,8 @@ fn dirs() -> Dirs {
     }
 }
 
-fn in_memory_manager(env: &SessionEnvironment) -> Arc<Mutex<SessionManager>> {
-    Arc::new(Mutex::new(
-        SessionManager::in_memory(env, NewSessionOptions::default(), Vec::new()).unwrap(),
-    ))
+fn in_memory_manager(env: &SessionEnvironment) -> SharedSession {
+    share_session(SessionManager::in_memory(env, NewSessionOptions::default(), Vec::new()).unwrap())
 }
 
 #[tokio::test]
@@ -270,7 +268,6 @@ impl StubLoader {
                 extensions: Vec::new(),
                 errors: Vec::new(),
                 warnings: Vec::new(),
-                unsupported_paths: Vec::new(),
             },
             skills,
         }

@@ -166,7 +166,8 @@ fn build_params(
         params.insert("tool_choice".into(), choice.clone());
     }
     if let Some(priority) = overrides.and_then(|compat| compat.vllm_priority) {
-        params.insert("priority".into(), json!(priority));
+        let priority = javascript_number(priority);
+        params.insert("priority".into(), priority);
     }
     if model.reasoning {
         let budget = options.reasoning_effort.and_then(|level| {
@@ -378,4 +379,37 @@ fn apply_cache_control(messages: &mut [Value], tools: Option<&mut [Value]>, long
             break;
         }
     }
+}
+
+fn javascript_number(number: f64) -> Value {
+    if number.fract() == 0.0
+        && number.is_finite()
+        && let Some(integer) = shortest_integer(number)
+    {
+        return if let Ok(value) = i64::try_from(integer) {
+            json!(value)
+        } else if let Ok(value) = u64::try_from(integer) {
+            json!(value)
+        } else {
+            json!(number)
+        };
+    }
+    json!(number)
+}
+
+fn shortest_integer(number: f64) -> Option<i128> {
+    let text = format!("{:e}", number.abs());
+    let (mantissa, exponent) = text.split_once('e')?;
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let exponent: u32 = exponent.parse().ok()?;
+    let zeros = exponent.checked_sub(u32::try_from(digits.len() - 1).ok()?)?;
+    let magnitude = digits
+        .parse::<i128>()
+        .ok()?
+        .checked_mul(10_i128.checked_pow(zeros)?)?;
+    Some(if number.is_sign_negative() {
+        -magnitude
+    } else {
+        magnitude
+    })
 }

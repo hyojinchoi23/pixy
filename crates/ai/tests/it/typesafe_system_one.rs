@@ -635,7 +635,7 @@ async fn type_safe_open_router_vercel_opencode_and_copilot_providers_serve_syste
             "https://opencode.ai/inference/systemone/v1/systemone",
         ),
         (
-            github_copilot_provider(),
+            github_copilot_provider(Arc::new(pixy_ai::auth::context::EmptyAuthContext)),
             "https://api.individual.githubcopilot.com/v1/systemone",
         ),
     ];

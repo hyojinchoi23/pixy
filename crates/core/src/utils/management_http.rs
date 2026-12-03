@@ -138,73 +138,67 @@ pub trait Fetcher: Send + Sync {
 }
 
 pub struct ReqwestFetcher {
-    follow: reqwest::Client,
-    manual: reqwest::Client,
+    follow: pixy_ai::utils::http::ReqwestFetch,
+    manual: pixy_ai::utils::http::ReqwestFetch,
 }
 
 impl ReqwestFetcher {
-    pub fn new() -> Result<Self, FetchError> {
-        let build = |policy: reqwest::redirect::Policy| {
-            reqwest::Client::builder()
-                .redirect(policy)
-                .build()
-                .map_err(|error| FetchError::new(error.to_string()))
-        };
+    pub fn for_environment(
+        environment: &crate::core::session_environment::SessionEnvironment,
+    ) -> Result<Self, FetchError> {
+        let config = environment.http_config().map_err(describe_stream_error)?;
+        Self::with_config(&config)
+    }
+
+    pub fn with_config(config: &pixy_ai::utils::http::HttpConfig) -> Result<Self, FetchError> {
+        use pixy_ai::utils::http::ReqwestFetch;
+
         Ok(Self {
-            follow: build(reqwest::redirect::Policy::default())?,
-            manual: build(reqwest::redirect::Policy::none())?,
+            follow: ReqwestFetch::with_config(config).map_err(describe_stream_error)?,
+            manual: ReqwestFetch::with_config_without_redirects(config)
+                .map_err(describe_stream_error)?,
         })
     }
 }
 
-fn describe_reqwest_error(error: &reqwest::Error) -> FetchError {
-    let mut cause = None;
-    let mut source = std::error::Error::source(error);
-    let mut messages = Vec::new();
-    while let Some(current) = source {
-        messages.push(current.to_string());
-        source = current.source();
-    }
-    for message in messages.into_iter().rev() {
-        let mut next = FetchError::new(message);
-        next.cause = cause.map(Box::new);
-        cause = Some(next);
-    }
-    let mut top = FetchError::new("fetch failed");
-    top.cause = cause.map(Box::new);
-    top
+fn describe_stream_error(error: pixy_ai::types::StreamError) -> FetchError {
+    let detail = error
+        .message
+        .strip_prefix("Connection error.: ")
+        .unwrap_or(&error.message)
+        .to_owned();
+    FetchError::new("fetch failed").with_cause(FetchError::new(detail))
 }
 
 impl Fetcher for ReqwestFetcher {
     fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<FetchResponse, FetchError>> {
         Box::pin(async move {
-            let client = match request.redirect {
+            use pixy_ai::utils::http::{Fetch, HttpRequest};
+
+            let fetch = match request.redirect {
                 RedirectMode::Follow => &self.follow,
                 RedirectMode::Manual => &self.manual,
             };
-            let mut builder = client.get(&request.url);
-            for (name, value) in &request.headers {
-                builder = builder.header(name, value);
-            }
-            let response = builder
-                .send()
+            let outgoing = HttpRequest {
+                method: "GET".into(),
+                url: request.url.clone(),
+                headers: request.headers.iter().cloned().collect(),
+                body: serde_json::Value::Null,
+                body_bytes: Some(Bytes::new()),
+            };
+            let response = fetch
+                .fetch(&outgoing)
                 .await
-                .map_err(|error| describe_reqwest_error(&error))?;
-            let status = response.status().as_u16();
-            let headers = response
-                .headers()
-                .iter()
-                .filter_map(|(name, value)| {
-                    Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
-                })
-                .collect();
-            let body = response
-                .bytes_stream()
-                .map(|chunk| chunk.map_err(|error| describe_reqwest_error(&error)))
-                .boxed();
+                .map_err(describe_stream_error)?;
+            let body = match response.body {
+                Some(stream) => stream
+                    .map(|chunk| chunk.map_err(describe_stream_error))
+                    .boxed(),
+                None => futures::stream::empty().boxed(),
+            };
             Ok(FetchResponse {
-                status,
-                headers,
+                status: response.info.status,
+                headers: response.info.headers.into_iter().collect(),
                 body,
             })
         })

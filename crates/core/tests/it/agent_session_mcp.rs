@@ -14,7 +14,6 @@ use pixy_core::{
         agent_session::{ExtensionBindings, PromptOptions},
         extensions::{ExtensionUIContext, NotificationLevel},
         mcp_servers::validate_mcp_server_config,
-        session_manager::SessionStorage,
     },
     extensions::{
         codemode::create_codemode_extension,
@@ -204,7 +203,7 @@ struct SetupOptions {
     built_in_tools: Option<Vec<String>>,
     allowed_tool_names: Option<Vec<String>>,
     excluded_tool_names: Option<Vec<String>>,
-    session_manager: Option<Arc<Mutex<pixy_core::core::session_manager::SessionManager>>>,
+    session_manager: Option<pixy_core::core::session_manager::SharedSession>,
     wait_for_tools: Option<bool>,
     tool_exposure: Option<Value>,
     resources: bool,
@@ -1795,7 +1794,7 @@ struct Resumed {
 }
 
 async fn setup_resumable(
-    session_manager: Option<Arc<Mutex<pixy_core::core::session_manager::SessionManager>>>,
+    session_manager: Option<pixy_core::core::session_manager::SharedSession>,
     plugins: Vec<crate::session_support::Factory>,
     initialize_delay: Delay,
 ) -> Resumed {

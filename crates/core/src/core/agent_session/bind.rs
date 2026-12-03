@@ -11,14 +11,14 @@ use crate::core::{
     extensions::{
         AppendEntryAction, CompactOptions, CoreBindings, CustomMessage, ExtensionActions,
         ExtensionContextActions, MessageContent, NestedToolRequest, ProviderActions,
-        RegisterNativeProvider, RegisterProvider, RegisteredTool, ResourcesDiscoverEvent,
-        SendMessageOptions, SendUserMessageOptions, SessionStartEvent, SlashCommandInfo,
-        UnregisterProvider,
+        RegisterNativeProvider, RegisterProvider, RegisterVirtualModel, RegisteredTool,
+        ResourcesDiscoverEvent, SendMessageOptions, SendUserMessageOptions, SessionStartEvent,
+        SlashCommandInfo, UnregisterProvider, UnregisterVirtualModel,
     },
     model_registry::ModelRegistry,
+    model_runtime::{SharedRefreshOptions, VirtualRoute, refresh_shared},
     package_manager::PathMetadata,
     resource_loader::ResourceExtensionPaths,
-    session_manager::SessionStorage,
     source_info::{SourceOrigin, SourceScope, is_synthetic_path},
 };
 
@@ -42,6 +42,24 @@ fn extension_source_label(path: &Path) -> String {
         .or_else(|| base.strip_suffix(".js"))
         .unwrap_or(&base);
     format!("extension:{name}")
+}
+
+fn check_provisional_providers(inner: &Arc<Inner>) {
+    let providers = inner.model_runtime.lock().take_provisional_providers();
+    if providers.is_empty() {
+        return;
+    }
+    let runtime = inner.model_runtime.clone();
+    spawn_detached(async move {
+        refresh_shared(
+            &runtime,
+            SharedRefreshOptions {
+                providers: Some(providers),
+                ..Default::default()
+            },
+        )
+        .await;
+    });
 }
 
 impl Inner {
@@ -351,6 +369,20 @@ impl Inner {
                 }
             });
 
+        let w = weak.clone();
+        let exec: pixy_agent::types::AsyncCallback<
+            crate::core::extensions::ExecRequest,
+            crate::core::extensions::ExtensionResult<crate::core::extensions::ExecResult>,
+        > = Arc::new(move |request| {
+            let w = w.clone();
+            Box::pin(async move {
+                let Some(inner) = w.upgrade() else {
+                    return Err("The session is no longer running".to_owned());
+                };
+                crate::core::exec::exec_command(&inner.environment, request).await
+            })
+        });
+
         let actions = ExtensionActions {
             send_message: Some(send_message),
             send_user_message: Some(send_user_message),
@@ -367,7 +399,7 @@ impl Inner {
             set_model: Some(set_model),
             get_thinking_level: Some(get_thinking_level),
             set_thinking_level: Some(set_thinking_level),
-            exec: None,
+            exec: Some(exec),
         };
 
         let w = weak.clone();
@@ -398,7 +430,7 @@ impl Inner {
             let handler = session.inner.state.lock().extension_abort_handler.clone();
             match handler {
                 Some(handler) => handler(),
-                None => spawn_detached(async move { session.abort().await }),
+                None => session.begin_abort(),
             }
         });
         let w = weak.clone();
@@ -502,6 +534,7 @@ impl Inner {
                 .ok_or_else(|| "Session is no longer active".to_owned())?;
             ModelRegistry::new(&mut inner.model_runtime.lock()).register_provider(name, config)?;
             inner.refresh_current_model_from_registry();
+            check_provisional_providers(&inner);
             Ok(())
         });
         let w = weak.clone();
@@ -512,6 +545,7 @@ impl Inner {
             ModelRegistry::new(&mut inner.model_runtime.lock())
                 .register_native_provider(provider)?;
             inner.refresh_current_model_from_registry();
+            check_provisional_providers(&inner);
             Ok(())
         });
         let w = weak.clone();
@@ -521,13 +555,55 @@ impl Inner {
                 .ok_or_else(|| "Session is no longer active".to_owned())?;
             ModelRegistry::new(&mut inner.model_runtime.lock()).unregister_provider(name);
             inner.refresh_current_model_from_registry();
+            let refreshed = inner.clone();
+            crate::core::model_runtime::spawn_pending_modifications(
+                &inner.model_runtime,
+                move || {
+                    refreshed.refresh_current_model_from_registry();
+                },
+            );
+            Ok(())
+        });
+        let w = weak.clone();
+        let register_virtual_model: RegisterVirtualModel = Arc::new(move |definition| {
+            let inner = w
+                .upgrade()
+                .ok_or_else(|| "Session is no longer active".to_owned())?;
+            let routing = w.clone();
+            let route: VirtualRoute = Arc::new(move |request| {
+                let routing = routing.clone();
+                Box::pin(async move {
+                    let inner = routing
+                        .upgrade()
+                        .ok_or_else(|| "Session is no longer active".to_owned())?;
+                    inner.runner().route_virtual_model(request).await
+                })
+            });
+            inner
+                .model_runtime
+                .lock()
+                .register_virtual_model(&definition, route)?;
+            inner.refresh_current_model_from_registry();
+            Ok(())
+        });
+        let w = weak.clone();
+        let unregister_virtual_model: UnregisterVirtualModel = Arc::new(move |provider, id| {
+            let inner = w
+                .upgrade()
+                .ok_or_else(|| "Session is no longer active".to_owned())?;
+            inner
+                .model_runtime
+                .lock()
+                .unregister_virtual_model(provider, id);
+            inner.refresh_current_model_from_registry();
             Ok(())
         });
         let providers = ProviderActions {
             register_provider: Some(register_provider),
             register_native_provider: Some(register_native_provider),
             unregister_provider: Some(unregister_provider),
-            ..Default::default()
+            register_virtual_model: Some(register_virtual_model),
+            unregister_virtual_model: Some(unregister_virtual_model),
         };
 
         let context = ExtensionContextActions {

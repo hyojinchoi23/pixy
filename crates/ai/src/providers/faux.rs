@@ -562,14 +562,15 @@ async fn stream_with_deltas(
                         finish_aborted(sender, &partial);
                         return Ok(());
                     }
-                    let preview = arguments.append(&chunk);
-                    partial.update(|message| {
-                        if let Some(AssistantContent::ToolCall(current)) =
-                            message.content.get_mut(index)
-                        {
-                            current.arguments = preview;
-                        }
-                    });
+                    if let Some(preview) = arguments.append_changed(&chunk) {
+                        partial.update(|message| {
+                            if let Some(AssistantContent::ToolCall(current)) =
+                                message.content.get_mut(index)
+                            {
+                                current.arguments = preview;
+                            }
+                        });
+                    }
                     sender.push(AssistantMessageEvent::ToolCallDelta {
                         content_index: index,
                         delta: chunk,

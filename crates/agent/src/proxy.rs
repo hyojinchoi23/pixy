@@ -10,7 +10,7 @@ use pixy_ai::{
     utils::{
         ToolCallArgumentsPreview,
         event_stream::{EventSender, now_ms},
-        http::{Fetch, HttpRequest, ReqwestFetch},
+        http::{Fetch, HttpRequest, fetch_for_options},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -242,7 +242,7 @@ impl ProxyResponse {
         let fetch = match &options.options.stream.fetch {
             Some(fetch) => fetch.as_ref(),
             None => {
-                default_fetch = ReqwestFetch::new()?;
+                default_fetch = fetch_for_options(&options.options.stream)?;
                 &default_fetch as &dyn Fetch
             }
         };

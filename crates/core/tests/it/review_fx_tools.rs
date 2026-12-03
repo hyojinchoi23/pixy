@@ -365,6 +365,28 @@ fn zip_timestamps_follow_the_zone_offset() {
     );
 }
 
+#[test]
+fn zip_calendar_seconds_read_a_calendar_time_as_utc() {
+    use pixy_core::utils::zip::calendar_to_seconds;
+
+    assert_eq!(calendar_to_seconds(1970, 1, 1, 0, 0, 0), 0);
+    assert_eq!(calendar_to_seconds(2023, 11, 14, 22, 13, 20), 1_700_000_000);
+    assert_eq!(calendar_to_seconds(2024, 2, 29, 12, 0, 0), 1_709_208_000);
+    let instant = SystemTime::UNIX_EPOCH + Duration::from_secs(1_709_208_000);
+    let local = ZipTimestamp::from_system_time_with_offset(instant, -5 * 3600);
+    assert_eq!(
+        calendar_to_seconds(
+            i64::from(local.year),
+            i64::from(local.month),
+            i64::from(local.day),
+            i64::from(local.hour),
+            i64::from(local.minute),
+            i64::from(local.second)
+        ) - 1_709_208_000,
+        -5 * 3600
+    );
+}
+
 fn session_tools(context_factory: ToolContextFactory) -> SessionTools {
     let settings = SettingsManager::in_memory(
         &SessionEnvironment::new("/", "/", |_| None),

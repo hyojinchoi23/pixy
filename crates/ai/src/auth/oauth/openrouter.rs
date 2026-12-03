@@ -1,14 +1,11 @@
+use crate::auth::oauth::http::safe_code;
 use std::{sync::Arc, time::Duration};
 
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 use url::{Url, form_urlencoded};
 
-use crate::{
-    env_api_keys::provider_env_value,
-    types::ProviderEnv,
-    utils::http::{Fetch, ReqwestFetch},
-};
+use crate::{env_api_keys::provider_env_value, types::ProviderEnv, utils::http::Fetch};
 
 use super::{
     callback_server::{
@@ -57,16 +54,7 @@ fn parse_authorization_input(input: &str) -> Option<String> {
 }
 
 fn error_detail(body: &Map<String, Value>) -> Option<String> {
-    for key in ["error_description", "message", "error"] {
-        if let Some(value) = body.get(key).and_then(Value::as_str) {
-            return Some(value.into());
-        }
-    }
-    body.get("error")
-        .and_then(Value::as_object)
-        .and_then(|error| error.get("message"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+    safe_code(body.get("error").and_then(Value::as_str))
 }
 
 impl OpenRouterOAuth {
@@ -75,9 +63,7 @@ impl OpenRouterOAuth {
     }
 
     pub fn system(context: Arc<dyn AuthContext>) -> AuthResultValue<Self> {
-        let fetch = ReqwestFetch::new().map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+        let fetch = super::system_fetch(&*context)?;
         Ok(Self::new(context, Arc::new(fetch)))
     }
 }

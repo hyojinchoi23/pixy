@@ -6,7 +6,7 @@ cd "$root"
 
 cases="$(mktemp)"
 trap 'rm -f "$cases"' EXIT
-node tools/pixy/cases/print-modes.mjs >"$cases"
+{ node tools/pixy/cases/print-modes.mjs; node tools/pixy/cases/entry-edges.mjs; } >"$cases"
 
 tools/pixy/with-mock.sh rust-anything app record . \
 	--no-traps \

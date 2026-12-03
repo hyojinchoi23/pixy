@@ -1,0 +1,8 @@
+bin.name = "pixy"
+args = ["--export", "home/s.jsonl", "home/exported-session.html"]
+env.add.HOME = "home"
+env.add.PIXY_CODING_AGENT_DIR = "home/.pixy/agent"
+env.add.USERPROFILE = "home"
+status.code = 0
+fs.sandbox = true
+fs.base = "edge-export.in"

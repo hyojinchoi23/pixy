@@ -1,13 +1,14 @@
 use std::{path::PathBuf, sync::Arc};
 
+use futures::future::BoxFuture;
 use indexmap::IndexMap;
 use pixy_ai::{
     auth::{
         helpers::env_api_key_auth,
         types::{
             ApiKeyAuth, ApiKeyCredential, AuthCheck, AuthContext, AuthError, AuthErrorKind,
-            AuthFuture, AuthInteraction, AuthResult, AuthResultValue, AuthType, OAuthAuth,
-            ProviderAuth,
+            AuthFuture, AuthInteraction, AuthResult, AuthResultValue, AuthType, Credential,
+            OAuthAuth, OAuthCredential, ProviderAuth,
         },
     },
     models::{ProviderClassifier, ProviderImages},
@@ -34,6 +35,54 @@ pub type ProviderStream = dyn Fn(
     + Send
     + Sync;
 
+#[derive(Clone)]
+pub struct ProviderRefreshContext {
+    pub allow_network: bool,
+    pub force: bool,
+    pub signal: tokio_util::sync::CancellationToken,
+}
+
+pub type ProviderRefreshModels = dyn Fn(
+        ProviderRefreshContext,
+    ) -> futures::future::BoxFuture<'static, pixy_ai::auth::types::AuthResultValue<()>>
+    + Send
+    + Sync;
+
+pub type ProviderFetchDeferred = dyn Fn(
+        Arc<Model>,
+        pixy_ai::types::DeferredHandle,
+        pixy_ai::types::DeferredFetchOptions,
+    ) -> Result<AssistantMessageEventStream, StreamError>
+    + Send
+    + Sync;
+
+pub type ProviderCancelDeferred = dyn Fn(
+        Arc<Model>,
+        pixy_ai::types::DeferredHandle,
+        pixy_ai::types::DeferredCancelOptions,
+    ) -> futures::future::BoxFuture<'static, Result<(), StreamError>>
+    + Send
+    + Sync;
+
+#[derive(Clone, Default)]
+pub struct RefreshModelsRequest {
+    pub provider: String,
+    pub store: Option<Arc<dyn crate::core::models_store::ModelsStore>>,
+    pub credential: Option<Credential>,
+    pub allow_network: bool,
+    pub signal: Option<CancellationToken>,
+    pub base_url: Option<String>,
+}
+
+pub type RefreshModelsHook = Arc<
+    dyn Fn(RefreshModelsRequest) -> BoxFuture<'static, Result<Vec<ModelsJsonModel>, String>>
+        + Send
+        + Sync,
+>;
+
+pub type ModifyModelsHook =
+    Arc<dyn Fn(Vec<Value>, &OAuthCredential) -> Result<Vec<Value>, String> + Send + Sync>;
+
 #[derive(Clone, Default)]
 pub struct ProviderConfigInput {
     pub name: Option<String>,
@@ -48,6 +97,8 @@ pub struct ProviderConfigInput {
     pub other_models: Option<Vec<AnyModel>>,
     pub classifier: Option<Arc<dyn ProviderClassifier>>,
     pub images: Option<Arc<dyn ProviderImages>>,
+    pub refresh_models: Option<RefreshModelsHook>,
+    pub modify_models: Option<ModifyModelsHook>,
 }
 
 impl ProviderConfigInput {
@@ -65,6 +116,8 @@ impl ProviderConfigInput {
             other_models: self.other_models.or(old.other_models),
             classifier: self.classifier.or(old.classifier),
             images: self.images.or(old.images),
+            refresh_models: self.refresh_models.or(old.refresh_models),
+            modify_models: self.modify_models.or(old.modify_models),
         }
     }
 }
@@ -103,6 +156,9 @@ pub struct ModelProvider {
     pub other_models: Vec<AnyModel>,
     pub classifier: Option<Arc<dyn ProviderClassifier>>,
     pub images: Option<Arc<dyn ProviderImages>>,
+    pub fetch_deferred: Option<Arc<ProviderFetchDeferred>>,
+    pub cancel_deferred: Option<Arc<ProviderCancelDeferred>>,
+    pub refresh_models: Option<Arc<ProviderRefreshModels>>,
 }
 
 impl ModelProvider {
@@ -123,7 +179,25 @@ impl ModelProvider {
             other_models: Vec::new(),
             classifier: None,
             images: None,
+            fetch_deferred: None,
+            cancel_deferred: None,
+            refresh_models: None,
         }
+    }
+
+    pub fn with_refresh_models(mut self, refresh: Arc<ProviderRefreshModels>) -> Self {
+        self.refresh_models = Some(refresh);
+        self
+    }
+
+    pub fn with_deferred(
+        mut self,
+        fetch: Arc<ProviderFetchDeferred>,
+        cancel: Arc<ProviderCancelDeferred>,
+    ) -> Self {
+        self.fetch_deferred = Some(fetch);
+        self.cancel_deferred = Some(cancel);
+        self
     }
 
     pub fn with_other_models(mut self, models: Vec<AnyModel>) -> Self {
@@ -288,6 +362,29 @@ fn apply_models_json(
             *model = overlay_model(model, &fields)?;
         }
     }
+    let other_base_url = config
+        .base_url
+        .as_deref()
+        .filter(|_| config.oauth.is_none());
+    provider.other_models = provider
+        .other_models
+        .iter()
+        .map(|model| {
+            let mut model = match other_base_url {
+                Some(base_url) => model.with_base_url(base_url),
+                None => model.clone(),
+            };
+            if let (AnyModel::Classifier(classifier), Some(compat)) = (&model, &config.compat) {
+                let mut merged = (**classifier).clone();
+                merged
+                    .compat
+                    .get_or_insert_with(Default::default)
+                    .extend(compat.clone());
+                model = AnyModel::Classifier(Arc::new(merged));
+            }
+            model
+        })
+        .collect();
     for definition in &config.models {
         let model = model_from_definition(
             provider,
@@ -355,7 +452,7 @@ fn apply_extension(
         provider.other_models = models
             .iter()
             .filter(|model| !matches!(model, AnyModel::Chat(_)))
-            .cloned()
+            .map(|model| model.with_provider(&provider.id))
             .collect();
     }
     if let Some(classifier) = &extension.classifier {
@@ -455,7 +552,44 @@ fn model_from_definition(
         model["compat"] = compat.clone();
     }
     apply_model_fields(&mut model, &definition.fields.values);
+    if !extension {
+        model = reorder_keys(model, MODELS_JSON_KEY_ORDER);
+    }
     deserialize_model(model)
+}
+
+const MODELS_JSON_KEY_ORDER: &[&str] = &[
+    "id",
+    "name",
+    "api",
+    "provider",
+    "baseUrl",
+    "reasoning",
+    "thinkingLevelMap",
+    "input",
+    "inputLimits",
+    "cost",
+    "promptCache",
+    "contextWindow",
+    "maxTokens",
+    "samplingParams",
+    "samplingParamsByThinkingLevel",
+    "headers",
+    "compat",
+];
+
+fn reorder_keys(value: Value, order: &[&str]) -> Value {
+    let Value::Object(mut object) = value else {
+        return value;
+    };
+    let mut ordered = JsonObject::new();
+    for key in order {
+        if let Some(entry) = object.shift_remove(*key) {
+            ordered.insert((*key).to_owned(), entry);
+        }
+    }
+    ordered.append(&mut object);
+    Value::Object(ordered)
 }
 
 fn overlay_model(

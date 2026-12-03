@@ -233,7 +233,6 @@ async fn supports_tools_that_call_other_tools_under_any_name_through_the_extensi
         ]
     );
     let persisted: Value = {
-        use pixy_core::core::session_manager::SessionStorage;
         let manager = harness.session_manager.lock();
         manager
             .get_branch(None)

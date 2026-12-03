@@ -447,7 +447,7 @@ fn is_streamable_range(offset: Option<f64>, limit: Option<f64>) -> bool {
         && limit.is_none_or(|limit| limit.fract() == 0.0 && limit >= 0.0)
 }
 
-fn resize_options_from_model(options: &ModelImageResizeOptions) -> ImageResizeOptions {
+pub(crate) fn resize_options_from_model(options: &ModelImageResizeOptions) -> ImageResizeOptions {
     ImageResizeOptions {
         max_width: options
             .max_width

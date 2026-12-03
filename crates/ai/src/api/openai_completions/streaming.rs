@@ -6,7 +6,7 @@ use crate::{
     api::{
         constrained_sampling::GrammarInput,
         openai_completions_reasoning::{
-            REASONING_FIELDS, ThinkingSignature, append_reasoning_detail, parse_reasoning_detail,
+            REASONING_FIELDS, ReasoningDetails, ThinkingSignature, parse_reasoning_detail,
         },
     },
     models::calculate_cost,
@@ -25,7 +25,7 @@ use crate::{
 };
 
 enum ToolInput {
-    Json(ToolCallArgumentsStream),
+    Json(Box<ToolCallArgumentsStream>),
     Custom {
         property: String,
         buffer: GrammarInput,
@@ -59,7 +59,7 @@ pub(super) struct CompletionStream<'a> {
     thinking: Option<usize>,
     reasoning_field: Option<String>,
     reasoning_opaque: Option<String>,
-    reasoning_details: Vec<Value>,
+    reasoning_details: ReasoningDetails,
     tool_indices: HashMap<i64, usize>,
     tool_ids: HashMap<String, usize>,
     tools: HashMap<usize, ToolState>,
@@ -84,7 +84,7 @@ impl<'a> CompletionStream<'a> {
             thinking: None,
             reasoning_field: None,
             reasoning_opaque: None,
-            reasoning_details: Vec::new(),
+            reasoning_details: ReasoningDetails::default(),
             tool_indices: HashMap::new(),
             tool_ids: HashMap::new(),
             tools: HashMap::new(),
@@ -229,7 +229,7 @@ impl<'a> CompletionStream<'a> {
         if let Some(details) = delta["reasoning_details"].as_array() {
             for detail in details.iter().filter_map(parse_reasoning_detail) {
                 self.ensure_thinking("");
-                append_reasoning_detail(&mut self.reasoning_details, detail);
+                self.reasoning_details.append(detail);
             }
         }
     }
@@ -258,7 +258,7 @@ impl<'a> CompletionStream<'a> {
                 let input = if custom {
                     ToolInput::custom(name, &self.grammar_properties)
                 } else {
-                    ToolInput::Json(ToolCallArgumentsStream::default())
+                    ToolInput::Json(Box::default())
                 };
                 let arguments = match &input {
                     ToolInput::Custom { property, buffer } => buffer.arguments(property),
@@ -324,7 +324,7 @@ impl<'a> CompletionStream<'a> {
                 ToolInput::Json(arguments) => {
                     let delta = call["function"]["arguments"].as_str().unwrap_or_default();
                     if !delta.is_empty() {
-                        block.arguments = arguments.append(delta);
+                        arguments.append_to(delta, &mut block.arguments);
                     }
                     delta.into()
                 }
@@ -350,9 +350,7 @@ impl<'a> CompletionStream<'a> {
         let Some(index) = self.thinking else { return };
         let opaque = self.reasoning_opaque.take();
         let signature = if !self.reasoning_details.is_empty() {
-            Some(ThinkingSignature::Details(std::mem::take(
-                &mut self.reasoning_details,
-            )))
+            Some(std::mem::take(&mut self.reasoning_details).finish())
         } else {
             opaque.map(|opaque| ThinkingSignature::Opaque {
                 field: self.reasoning_field.take(),

@@ -54,7 +54,7 @@ fn text(message: &Value) -> String {
     }
 }
 
-fn roles(session: &SessionManager) -> Vec<String> {
+fn roles(session: &dyn SessionStorage) -> Vec<String> {
     session
         .build_session_projection()
         .messages
@@ -63,7 +63,7 @@ fn roles(session: &SessionManager) -> Vec<String> {
         .collect()
 }
 
-fn summaries_or_text(session: &SessionManager) -> Vec<String> {
+fn summaries_or_text(session: &dyn SessionStorage) -> Vec<String> {
     session
         .build_session_projection()
         .messages

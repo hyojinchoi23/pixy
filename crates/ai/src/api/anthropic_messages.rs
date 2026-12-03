@@ -25,7 +25,7 @@ use crate::{
     utils::{
         error_body::sdk_error_message,
         event_stream::{EventSender, now_ms},
-        http::{DEFAULT_TIMEOUT_MS, Fetch, HttpResponse, HttpResponseInfo, ReqwestFetch},
+        http::{DEFAULT_TIMEOUT_MS, Fetch, HttpResponse, HttpResponseInfo, fetch_for_options},
         provider_retry::{RequestError, RetryOptions, fetch_with_http_errors},
         transcript::{get_current_tools, resolve_transcript},
     },
@@ -180,7 +180,7 @@ async fn run(
     check_signal()?;
     let fetch: &dyn Fetch = match base.fetch.as_deref() {
         Some(fetch) => fetch,
-        None => &ReqwestFetch::new()?,
+        None => &fetch_for_options(base)?,
     };
     let on_response = async |response: HttpResponseInfo| {
         if let Some(hooks) = &base.hooks {

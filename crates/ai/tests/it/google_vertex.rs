@@ -181,7 +181,7 @@ async fn uses_regional_hosts_for_global_and_multi_region_locations() {
 }
 
 #[tokio::test]
-async fn reports_missing_project_location_and_credentials() {
+async fn reports_missing_project_and_location() {
     for (options, expected) in [
         (
             GoogleVertexOptions {
@@ -196,14 +196,6 @@ async fn reports_missing_project_location_and_credentials() {
                 ..Default::default()
             },
             "Vertex AI requires a location. Set GOOGLE_CLOUD_LOCATION or pass location in options.",
-        ),
-        (
-            GoogleVertexOptions {
-                project: Some("test-project".into()),
-                location: Some("us-central1".into()),
-                ..Default::default()
-            },
-            "Vertex AI requires an API key or an access token: Application Default Credentials are not supported.",
         ),
     ] {
         let fetch = Script::constant(|| panic!("no request expected"));

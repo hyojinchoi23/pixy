@@ -274,6 +274,7 @@ fn to_chat_model(
         }),
         input_limits: None,
         prompt_cache: None,
+        wire_order: None,
     }))
 }
 

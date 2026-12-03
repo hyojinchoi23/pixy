@@ -36,7 +36,7 @@ use crate::{
     core::{
         extensions::{ExecuteToolOptions, ExtensionToolContext, ToolNamespace},
         session_environment::SessionEnvironment,
-        session_manager::{SessionEntry, SessionStorage},
+        session_manager::SessionEntry,
     },
     extensions::tool_search::tool::{
         Bm25Ranker, DEFAULT_TOOL_SEARCH_LIMIT, ToolRanker, create_tool_search_document,

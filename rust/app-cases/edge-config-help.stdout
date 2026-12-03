@@ -1,0 +1,12 @@
+Usage:
+  pixy config [-l] [--approve|--no-approve]
+
+Open the resource configuration TUI to enable or disable package resources.
+Without -l, starts in global settings (~/.pixy/agent/settings.json).
+Press Tab in the TUI to switch between global and project-local modes.
+
+Options:
+  -l, --local       Edit project overrides (.pixy/settings.json)
+  -a, --approve     Trust project-local files for this command with -l
+  -na, --no-approve Ignore project-local files for this command with -l
+

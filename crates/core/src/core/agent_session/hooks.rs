@@ -19,20 +19,25 @@ use crate::core::{
     compaction::estimate_projected_context_tokens,
     extensions::{
         AgentActivityOutcome, BoundaryContextPreview, ContextEvent, ContextWithSystemEvent,
-        ExtensionError, SessionBoundaryDraft, ToolCallEvent, ToolInvocation, ToolResultEvent,
-        TurnEndEvent,
+        ExtensionError, ModelRouteReason, SessionBoundaryDraft, ToolCallEvent, ToolInvocation,
+        ToolResultEvent, TurnEndEvent,
     },
     messages::{AgentMessage as CoreMessage, convert_to_llm},
+    model_runtime::{ResolveModelOptions, resolve_shared},
     session_manager::{
-        NewSessionOptions, SessionEntry, SessionManager, SessionStorage, SummaryMetadata,
+        NewSessionOptions, SessionEntry, SessionProjection, SessionSource, SessionStorage,
+        SummaryMetadata,
     },
     system_prompt::{NormalizedBuildSystemPromptOptions, normalize_build_system_prompt_options},
+    virtual_models::{
+        VIRTUAL_MODEL_STATE_ENTRY, VirtualModelStateData, get_virtual_model_state, is_virtual_model,
+    },
 };
 
 use super::{
     convert::{as_assistant, from_core, message_ptr, to_core},
     session::Inner,
-    types::AgentSessionEvent,
+    types::{AgentSessionEvent, CompactionEventReason},
 };
 use crate::utils::tool_result_images::{
     NormalizeToolResultImagesOptions, normalize_tool_result_images,
@@ -182,7 +187,7 @@ impl Inner {
             .unwrap_or_default();
         let options = NormalizeToolResultImagesOptions {
             auto_resize_images: Some(self.settings.lock().get_image_auto_resize()),
-            resize_options: None,
+            resize_options: self.limits_resize_options(),
         };
         let normalized = normalize_tool_result_images(&content, Some(&options)).await;
         if hook_result.is_none() && normalized.is_none() {
@@ -207,25 +212,97 @@ impl Inner {
         }))
     }
 
-    fn projected_agent_messages(&self) -> Vec<AgentMessage> {
-        self.session_manager
-            .lock()
-            .build_session_projection()
-            .messages
-            .iter()
-            .filter_map(from_core)
-            .collect()
-    }
-
     async fn prepare_request(
-        &self,
+        self: &Arc<Self>,
         _request: PrepareRequestContext,
         signal: Option<tokio_util::sync::CancellationToken>,
         previous: Option<pixy_agent::types::PrepareRequest>,
     ) -> Result<Option<AgentRequestUpdate>, StreamError> {
+        let failed = self.state.lock().failed_response.take();
+        let (mut update, mut projection) = self
+            .prepare_request_base(signal.clone(), previous.clone())
+            .await?;
         let state = self.agent.state();
+        let model = update.model.clone().unwrap_or(state.model);
+        let thinking_level = update.thinking_level.unwrap_or(state.thinking_level);
+        if !is_virtual_model(&model.api) {
+            return Ok(Some(update));
+        }
+
+        let messages = update
+            .context
+            .as_ref()
+            .map(|context| context.messages.clone())
+            .unwrap_or_default();
+        let last_response = messages
+            .iter()
+            .rposition(|message| as_assistant(message).is_some());
+        let user_turn = messages[last_response.map_or(0, |index| index + 1)..]
+            .iter()
+            .any(|message| matches!(message, AgentMessage::Llm(Message::User(_))));
+        let branch = self.session_manager.lock().get_branch(None);
+        let route_state = get_virtual_model_state(&branch, &model.provider, &model.id);
+        let core: Vec<CoreMessage> = messages.iter().map(to_core).collect();
+        let route = resolve_shared(
+            &self.model_runtime,
+            &model,
+            convert_to_llm(&core),
+            ResolveModelOptions {
+                reason: if failed.is_some() {
+                    ModelRouteReason::Retry
+                } else if user_turn {
+                    ModelRouteReason::User
+                } else {
+                    ModelRouteReason::Continuation
+                },
+                thinking_level,
+                failed,
+                state: route_state.clone(),
+                signal: signal.clone(),
+            },
+        )
+        .await
+        .map_err(StreamError::new)?;
+        if let Some(new_state) = route.state.clone()
+            && route_state.as_ref() != Some(&new_state)
+        {
+            let data = serde_json::to_value(VirtualModelStateData {
+                provider: model.provider.clone(),
+                model_id: model.id.clone(),
+                state: new_state,
+            })
+            .unwrap_or(Value::Null);
+            let entry = {
+                let mut manager = self.session_manager.lock();
+                let id = manager
+                    .append_custom_entry(VIRTUAL_MODEL_STATE_ENTRY, Some(data))
+                    .map_err(|error| StreamError::new(error.to_string()))?;
+                manager.get_entry(&id).cloned()
+            };
+            if let Some(entry) = entry {
+                self.emit(AgentSessionEvent::EntryAppended { entry });
+            }
+        }
+        if self.exceeds_compaction_threshold(&route.model, &projection) {
+            self.run_auto_compaction(CompactionEventReason::Threshold, false)
+                .await;
+            (update, projection) = self.prepare_request_base(signal, previous).await?;
+        }
+        let _ = projection;
+        update.model = Some(route.model.model.clone());
+        update.thinking_level = Some(route.thinking_level);
+        Ok(Some(update))
+    }
+
+    async fn prepare_request_base(
+        &self,
+        signal: Option<tokio_util::sync::CancellationToken>,
+        previous: Option<pixy_agent::types::PrepareRequest>,
+    ) -> Result<(AgentRequestUpdate, SessionProjection), StreamError> {
+        let state = self.agent.state();
+        let projection = self.session_manager.lock().build_session_projection();
         let canonical = AgentContext {
-            messages: self.projected_agent_messages(),
+            messages: self.adopt_projection(&projection),
             tools: Some(state.tools.clone()),
         };
         let previous_update = match previous {
@@ -252,7 +329,7 @@ impl Inner {
         if update.thinking_level.is_none() {
             update.thinking_level = Some(state.thinking_level);
         }
-        Ok(Some(update))
+        Ok((update, projection))
     }
 
     async fn prepare_next_turn(
@@ -263,7 +340,7 @@ impl Inner {
     ) -> Result<Option<AgentLoopTurnUpdate>, StreamError> {
         let projected = self.compact_before_next_assistant_response().await;
         let context = AgentContext {
-            messages: projected.iter().filter_map(from_core).collect(),
+            messages: self.adopt_projection(&projected),
             ..turn.context.clone()
         };
         let previous_update = match previous {
@@ -411,20 +488,43 @@ impl Inner {
             .collect()
     }
 
+    pub(super) fn adopt_projection(&self, projection: &SessionProjection) -> Vec<AgentMessage> {
+        let messages: Vec<AgentMessage> =
+            projection.messages.iter().filter_map(from_core).collect();
+        let ids = projected_entry_ids(projection);
+        let mut state = self.state.lock();
+        for (message, id) in messages.iter().zip(ids) {
+            if let Some(ptr) = message_ptr(message) {
+                state.entry_ids_by_message.insert(ptr, id);
+            }
+        }
+        messages
+    }
+
     pub(super) fn find_persisted_message_entry_id(&self, message: &AgentMessage) -> Option<String> {
         if let Some(ptr) = message_ptr(message)
             && let Some(id) = self.state.lock().entry_ids_by_message.get(&ptr)
         {
             return Some(id.clone());
         }
-        let value = serde_json::to_value(message).ok()?;
-        let manager = self.session_manager.lock();
-        manager
-            .get_branch(None)
+        self.projected_message_entry_id(message)
+    }
+
+    fn projected_message_entry_id(&self, message: &AgentMessage) -> Option<String> {
+        let ptr = message_ptr(message)?;
+        let index = self
+            .agent
+            .state()
+            .messages
             .iter()
-            .rev()
-            .find(|entry| entry["type"] == "message" && entry["message"] == value)
-            .and_then(|entry| entry["id"].as_str().map(str::to_owned))
+            .position(|candidate| message_ptr(candidate) == Some(ptr))?;
+        let projection = self.session_manager.lock().build_session_projection();
+        let id = projected_entry_ids(&projection).into_iter().nth(index)?;
+        self.state
+            .lock()
+            .entry_ids_by_message
+            .insert(ptr, id.clone());
+        Some(id)
     }
 
     pub(super) async fn dispatch_turn_end_boundary(
@@ -508,7 +608,7 @@ impl Inner {
     }
 
     pub(super) fn apply_boundary_drafts(
-        manager: &mut SessionManager,
+        manager: &mut dyn SessionStorage,
         drafts: &[SessionBoundaryDraft],
     ) -> Result<Vec<SessionEntry>, String> {
         let mut appended = Vec::new();
@@ -562,7 +662,7 @@ impl Inner {
     fn create_boundary_preview(
         &self,
         drafts: &[SessionBoundaryDraft],
-    ) -> Result<SessionManager, String> {
+    ) -> Result<Box<dyn SessionStorage>, String> {
         let manager = self.session_manager.lock();
         let header = manager
             .get_header()
@@ -571,10 +671,18 @@ impl Inner {
         let mut entries = vec![header];
         entries.extend(manager.get_branch(None));
         drop(manager);
-        let mut preview =
-            SessionManager::in_memory(&self.environment, NewSessionOptions::default(), entries)
-                .map_err(|error| error.to_string())?;
-        Self::apply_boundary_drafts(&mut preview, drafts)?;
+        let mut preview = self
+            .environment
+            .session_storage()
+            .open_session(
+                &self.environment,
+                SessionSource::Memory {
+                    options: NewSessionOptions::default(),
+                    entries,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+        Self::apply_boundary_drafts(&mut *preview, drafts)?;
         Ok(preview)
     }
 
@@ -635,7 +743,7 @@ impl Inner {
     pub(super) fn commit_boundary_drafts(&self, drafts: &[SessionBoundaryDraft]) {
         let appended = {
             let mut manager = self.session_manager.lock();
-            Self::apply_boundary_drafts(&mut manager, drafts).unwrap_or_default()
+            Self::apply_boundary_drafts(&mut **manager, drafts).unwrap_or_default()
         };
         self.refresh_finalized_context();
         for entry in appended {
@@ -755,6 +863,21 @@ fn convert_messages_to_llm(messages: Vec<AgentMessage>, block: bool) -> Vec<Mess
                 Message::ToolResult(Arc::new(next))
             }
             other => other,
+        })
+        .collect()
+}
+
+pub(super) fn projected_entry_ids(projection: &SessionProjection) -> Vec<String> {
+    projection
+        .entries
+        .iter()
+        .flat_map(|entry| {
+            let id = entry.source_entry["id"].as_str().map(str::to_owned);
+            entry
+                .messages
+                .iter()
+                .filter(|message| from_core(message).is_some())
+                .filter_map(move |_| id.clone())
         })
         .collect()
 }

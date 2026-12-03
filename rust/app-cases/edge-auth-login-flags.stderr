@@ -1,0 +1,1 @@
+--no-browser only applies to account sign-in; omit it with --api-key.

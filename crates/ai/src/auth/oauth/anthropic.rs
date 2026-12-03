@@ -8,10 +8,7 @@ use url::{Url, form_urlencoded};
 use crate::{
     env_api_keys::provider_env_value,
     types::ProviderEnv,
-    utils::{
-        event_stream::now_ms,
-        http::{Fetch, ReqwestFetch},
-    },
+    utils::{event_stream::now_ms, http::Fetch},
 };
 
 use super::{
@@ -60,9 +57,7 @@ impl AnthropicOAuth {
     }
 
     pub fn system(context: Arc<dyn AuthContext>) -> AuthResultValue<Self> {
-        let fetch = ReqwestFetch::new().map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+        let fetch = super::system_fetch(&*context)?;
         Ok(Self::new(context, Arc::new(fetch)))
     }
 

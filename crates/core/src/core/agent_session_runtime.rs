@@ -23,7 +23,7 @@ use super::{
     session_cwd::{MissingSessionCwdError, assert_session_cwd_exists},
     session_environment::SessionEnvironment,
     session_manager::{
-        NewSessionOptions as StorageNewSessionOptions, SessionError, SessionManager, SessionStorage,
+        NewSessionOptions as StorageNewSessionOptions, SessionError, SessionSource, SharedSession,
     },
 };
 
@@ -56,7 +56,7 @@ pub struct CreateAgentSessionRuntimeResult {
 pub struct CreateAgentSessionRuntimeOptions {
     pub cwd: PathBuf,
     pub agent_dir: PathBuf,
-    pub session_manager: Arc<Mutex<SessionManager>>,
+    pub session_manager: SharedSession,
     pub session_start_event: Option<SessionStartEvent>,
     pub project_trust_context: Option<ProjectTrustContext>,
 }
@@ -76,9 +76,6 @@ pub type CreateAgentSessionRuntimeFactory = Arc<
 >;
 
 pub type RebindSession = Arc<dyn Fn(AgentSession) -> BoxFuture<'static, ()> + Send + Sync>;
-
-pub type SwitchPreflight =
-    Arc<dyn Fn(PathBuf) -> BoxFuture<'static, Result<(), RuntimeFactoryError>> + Send + Sync>;
 
 pub type BeforeSessionInvalidate = Arc<dyn Fn() + Send + Sync>;
 
@@ -139,7 +136,6 @@ fn extract_user_message_text(content: &Value) -> String {
 struct RuntimeState {
     rebind_session: Option<RebindSession>,
     before_session_invalidate: Option<BeforeSessionInvalidate>,
-    switch_preflight: Option<SwitchPreflight>,
     session: AgentSession,
     services: AgentSessionRuntimeServices,
     diagnostics: Vec<AgentSessionRuntimeDiagnostic>,
@@ -179,7 +175,6 @@ impl AgentSessionRuntime {
                 state: Mutex::new(RuntimeState {
                     rebind_session: None,
                     before_session_invalidate: None,
-                    switch_preflight: None,
                     session,
                     services,
                     diagnostics,
@@ -234,12 +229,6 @@ impl AgentSessionRuntime {
 
     pub fn set_rebind_session(&self, rebind_session: Option<RebindSession>) {
         self.inner.state.lock().rebind_session = rebind_session;
-    }
-
-    /// Sets a check that runs before the current session is torn down for `switch_session`. When
-    /// it fails the switch fails and the current session stays untouched.
-    pub fn set_switch_preflight(&self, preflight: Option<SwitchPreflight>) {
-        self.inner.state.lock().switch_preflight = preflight;
     }
 
     /// Set a synchronous callback that runs after `session_shutdown` handlers finish but before
@@ -318,7 +307,7 @@ impl AgentSessionRuntime {
     async fn create_runtime(
         &self,
         cwd: PathBuf,
-        session_manager: Arc<Mutex<SessionManager>>,
+        session_manager: SharedSession,
         session_start_event: SessionStartEvent,
         project_trust_context: Option<ProjectTrustContext>,
     ) -> RuntimeResult<CreateAgentSessionRuntimeResult> {
@@ -345,7 +334,7 @@ impl AgentSessionRuntime {
     async fn create_and_apply(
         &self,
         cwd: PathBuf,
-        session_manager: Arc<Mutex<SessionManager>>,
+        session_manager: SharedSession,
         session_start_event: SessionStartEvent,
         project_trust_context: Option<ProjectTrustContext>,
     ) -> RuntimeResult<()> {
@@ -399,21 +388,17 @@ impl AgentSessionRuntime {
             .lock()
             .get_custom_session_dir()
             .map(Path::to_owned);
-        let session_manager = SessionManager::open(
+        let session_manager = self.inner.environment.session_storage().open_session(
             &self.inner.environment,
-            session_path,
-            custom_session_dir.as_deref(),
-            options.cwd_override.as_deref(),
+            SessionSource::Open {
+                path: session_path,
+                directory: custom_session_dir.as_deref(),
+                cwd_override: options.cwd_override.as_deref(),
+            },
         )?;
-        assert_session_cwd_exists(&session_manager, &self.environment_in(&self.cwd()))?;
+        assert_session_cwd_exists(&*session_manager, &self.environment_in(&self.cwd()))?;
         let target_session_file = session_manager.get_session_file().map(Path::to_owned);
         let session_cwd = session_manager.get_cwd().to_owned();
-        let preflight = self.inner.state.lock().switch_preflight.clone();
-        if let Some(preflight) = preflight {
-            preflight(session_cwd.clone())
-                .await
-                .map_err(AgentSessionRuntimeError::Create)?;
-        }
         let project_trust_context = options
             .project_trust_context_factory
             .as_ref()
@@ -461,16 +446,20 @@ impl AgentSessionRuntime {
             )
         };
         let mut session_manager = if persisted {
-            SessionManager::create(
+            environment.session_storage().open_session(
                 &environment,
-                session_dir.as_deref(),
-                StorageNewSessionOptions::default(),
+                SessionSource::Create {
+                    directory: session_dir.as_deref(),
+                    options: StorageNewSessionOptions::default(),
+                },
             )?
         } else {
-            SessionManager::in_memory(
+            environment.session_storage().open_session(
                 &environment,
-                StorageNewSessionOptions::default(),
-                Vec::new(),
+                SessionSource::Memory {
+                    options: StorageNewSessionOptions::default(),
+                    entries: Vec::new(),
+                },
             )?
         };
         if let Some(parent_session) = options.parent_session {
@@ -508,7 +497,7 @@ impl AgentSessionRuntime {
     async fn replace_for_fork(
         &self,
         cwd: PathBuf,
-        session_manager: Arc<Mutex<SessionManager>>,
+        session_manager: SharedSession,
         previous_session_file: Option<PathBuf>,
     ) -> RuntimeResult<()> {
         self.create_and_apply(
@@ -581,10 +570,13 @@ impl AgentSessionRuntime {
                 .get_custom_session_dir()
                 .map(Path::to_owned);
             let Some(target_leaf_id) = target_leaf_id else {
-                let mut session_manager = SessionManager::create(
-                    &self.environment_in(&cwd),
-                    session_dir.as_deref(),
-                    StorageNewSessionOptions::default(),
+                let fork_environment = self.environment_in(&cwd);
+                let mut session_manager = fork_environment.session_storage().open_session(
+                    &fork_environment,
+                    SessionSource::Create {
+                        directory: session_dir.as_deref(),
+                        options: StorageNewSessionOptions::default(),
+                    },
                 )?;
                 session_manager.new_session(StorageNewSessionOptions {
                     id: None,
@@ -612,11 +604,13 @@ impl AgentSessionRuntime {
                     "This session has not been saved yet. Send a message before cloning or forking it.",
                 ));
             }
-            let mut session_manager = SessionManager::open(
+            let mut session_manager = self.inner.environment.session_storage().open_session(
                 &self.inner.environment,
-                &current_session_file,
-                session_dir.as_deref(),
-                Some(&cwd),
+                SessionSource::Open {
+                    path: &current_session_file,
+                    directory: session_dir.as_deref(),
+                    cwd_override: Some(&cwd),
+                },
             )?;
             if session_manager
                 .create_branched_session(&target_leaf_id)?
@@ -743,14 +737,16 @@ impl AgentSessionRuntime {
             io::copy(&mut source, &mut destination)?;
         }
 
-        let session_manager = SessionManager::open(
+        let session_manager = self.inner.environment.session_storage().open_session(
             &self.inner.environment,
-            &destination_path,
-            custom_session_dir.as_deref(),
-            cwd_override,
+            SessionSource::Open {
+                path: &destination_path,
+                directory: custom_session_dir.as_deref(),
+                cwd_override,
+            },
         )?;
         if let Err(error) =
-            assert_session_cwd_exists(&session_manager, &self.environment_in(&self.cwd()))
+            assert_session_cwd_exists(&*session_manager, &self.environment_in(&self.cwd()))
         {
             if !source_already_stored {
                 let _ = fs::remove_file(&destination_path);
@@ -813,7 +809,7 @@ pub async fn create_agent_session_runtime(
     options: CreateAgentSessionRuntimeOptions,
 ) -> RuntimeResult<AgentSessionRuntime> {
     assert_session_cwd_exists(
-        &*options.session_manager.lock(),
+        &**options.session_manager.lock(),
         &environment.clone().with_cwd(&options.cwd),
     )?;
     let result = create_runtime(options)

@@ -698,7 +698,7 @@ async fn reports_the_shell_s_exit_code_when_background_processes_kept_writing_un
     let mut message = Err(String::new());
     for _ in 0..8 {
         message = run_expecting_timeout(
-            "(while :; do echo tick; i=0; while [ $i -lt 2000 ]; do i=$((i+1)); done; done) & sleep 0.2; echo boom >&2; exit 3",
+            "for n in 1 2 3 4 5 6 7 8; do (while :; do echo tick; sleep 0.01; done) & done; sleep 0.2; echo boom >&2; exit 3",
             1.0,
         )
         .await;
@@ -895,7 +895,7 @@ async fn exposes_current_session_state_to_the_bash_tool_environment() {
     use pixy_ai::types::{Model, ThinkingLevel};
     use pixy_core::core::{
         extensions::types::{CoreBindings, ExtensionActions, ExtensionContextActions},
-        session_manager::{NewSessionOptions, SessionManager, SessionStorage},
+        session_manager::{NewSessionOptions, SessionManager, SessionStorage, share_session},
     };
 
     let sandbox = Sandbox::new();
@@ -926,7 +926,7 @@ async fn exposes_current_session_state_to_the_bash_tool_environment() {
                 get_model: Some(Arc::new(move || Some(model.clone()))),
                 ..ExtensionContextActions::default()
             },
-            session_manager: Some(Arc::new(parking_lot::Mutex::new(manager))),
+            session_manager: Some(share_session(manager)),
             ..CoreBindings::default()
         })
         .await

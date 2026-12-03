@@ -498,7 +498,7 @@ impl StreamableHttpTransport {
     pub fn new(options: StreamableHttpTransportOptions) -> Result<Self, McpFailure> {
         let fetch: SharedFetch = match &options.fetch {
             Some(fetch) => fetch.clone(),
-            None => Arc::new(ReqwestMcpFetch::new()?),
+            None => Arc::new(ReqwestMcpFetch::with_config(&Default::default())?),
         };
         Ok(Self(Arc::new(HttpInner {
             url: options.url.clone(),

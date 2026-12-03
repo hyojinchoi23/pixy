@@ -17,7 +17,7 @@ use crate::{
     types::ProviderEnv,
     utils::{
         event_stream::now_ms,
-        http::{Fetch, HttpRequest, ReqwestFetch},
+        http::{Fetch, HttpRequest},
     },
 };
 
@@ -106,9 +106,7 @@ impl OpenAICodexOAuth {
     }
 
     pub fn system(context: Arc<dyn AuthContext>) -> AuthResultValue<Self> {
-        let fetch = ReqwestFetch::new().map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+        let fetch = super::system_fetch(&*context)?;
         Ok(Self::new(context, Arc::new(fetch), Arc::new(SystemBrowser)))
     }
 

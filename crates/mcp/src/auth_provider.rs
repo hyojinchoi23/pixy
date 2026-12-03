@@ -51,17 +51,27 @@ pub trait McpFetch: Send + Sync {
     ) -> BoxFuture<'static, Result<McpHttpResponse, McpFailure>>;
 }
 
+pub struct FailingMcpFetch(pub String);
+
+impl McpFetch for FailingMcpFetch {
+    fn fetch(
+        &self,
+        _request: McpHttpRequest,
+    ) -> BoxFuture<'static, Result<McpHttpResponse, McpFailure>> {
+        let message = self.0.clone();
+        Box::pin(async move { Err(McpFailure::Network(message)) })
+    }
+}
+
 pub struct ReqwestMcpFetch {
-    client: reqwest::Client,
+    fetch: pixy_ai::utils::http::ReqwestFetch,
 }
 
 impl ReqwestMcpFetch {
-    pub fn new() -> Result<Self, McpFailure> {
-        reqwest::Client::builder()
-            .use_rustls_tls()
-            .build()
-            .map(|client| Self { client })
-            .map_err(|error| McpFailure::Network(error.to_string()))
+    pub fn with_config(config: &pixy_ai::utils::http::HttpConfig) -> Result<Self, McpFailure> {
+        pixy_ai::utils::http::ReqwestFetch::with_config(config)
+            .map(|fetch| Self { fetch })
+            .map_err(|error| McpFailure::Network(error.message))
     }
 }
 
@@ -70,20 +80,20 @@ impl McpFetch for ReqwestMcpFetch {
         &self,
         request: McpHttpRequest,
     ) -> BoxFuture<'static, Result<McpHttpResponse, McpFailure>> {
-        let client = self.client.clone();
+        let fetch = self.fetch.clone();
         Box::pin(async move {
             use futures::StreamExt;
-            let method = reqwest::Method::from_bytes(request.method.as_bytes())
-                .map_err(|error| McpFailure::Network(error.to_string()))?;
-            let mut builder = client.request(method, request.url.clone());
-            for (name, value) in &request.headers {
-                builder = builder.header(name, value);
-            }
-            if let Some(body) = request.body.clone() {
-                builder = builder.body(body);
-            }
+            use pixy_ai::utils::http::{Fetch, HttpRequest};
+
+            let outgoing = HttpRequest {
+                method: request.method.clone(),
+                url: request.url.to_string(),
+                headers: request.headers.clone().into_iter().collect(),
+                body: serde_json::Value::Null,
+                body_bytes: Some(bytes::Bytes::from(request.body.clone().unwrap_or_default())),
+            };
             let signal = request.signal.clone();
-            let send = builder.send();
+            let send = fetch.fetch(&outgoing);
             let response = match &signal {
                 Some(signal) => tokio::select! {
                     () = signal.cancelled() => return Err(McpFailure::Abort(
@@ -93,45 +103,30 @@ impl McpFetch for ReqwestMcpFetch {
                 },
                 None => send.await,
             }
-            .map_err(|error| McpFailure::Network(describe_network_error(&error)))?;
-            let status = response.status().as_u16();
-            let mut headers: IndexMap<String, String> = IndexMap::new();
-            for (name, value) in response.headers() {
-                let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
-                headers
-                    .entry(name.as_str().to_owned())
-                    .and_modify(|existing| {
-                        existing.push_str(", ");
-                        existing.push_str(&value);
-                    })
-                    .or_insert(value);
-            }
-            let stream = response.bytes_stream().map(|chunk| {
-                chunk.map_err(|error| McpFailure::Network(describe_network_error(&error)))
+            .map_err(|error| McpFailure::Network(error.message))?;
+            let headers: IndexMap<String, String> = response
+                .info
+                .headers
+                .into_iter()
+                .map(|(name, value)| (name.to_lowercase(), value))
+                .collect();
+            let body: Option<McpBodyStream> = response.body.map(|stream| {
+                let stream =
+                    stream.map(|chunk| chunk.map_err(|error| McpFailure::Network(error.message)));
+                match signal {
+                    Some(signal) => {
+                        Box::pin(stream.take_until(signal.cancelled())) as McpBodyStream
+                    }
+                    None => Box::pin(stream) as McpBodyStream,
+                }
             });
-            let body: McpBodyStream = match signal {
-                Some(signal) => Box::pin(stream.take_until(signal.cancelled())),
-                None => Box::pin(stream),
-            };
             Ok(McpHttpResponse {
-                status,
+                status: response.info.status,
                 headers,
-                body: Some(body),
+                body,
             })
         })
     }
-}
-
-fn describe_network_error(error: &reqwest::Error) -> String {
-    use std::error::Error;
-    let mut message = error.to_string();
-    let mut source = error.source();
-    while let Some(next) = source {
-        message.push_str(": ");
-        message.push_str(&next.to_string());
-        source = next.source();
-    }
-    message
 }
 
 pub type SharedFetch = Arc<dyn McpFetch>;

@@ -753,3 +753,37 @@ async fn reads_the_global_fd_ignore_file_from_the_session_environment() {
 
     assert_eq!(text_output(&result), "keep.log");
 }
+
+#[tokio::test]
+async fn honors_core_excludes_file_of_the_session_git_configuration() {
+    use pixy_core::core::session_environment::SessionEnvironment;
+
+    let fixture = fixture();
+    fixture.file("keep.log", "");
+    fixture.file("drop.tmp", "");
+    let home = TempDir::new().unwrap();
+    let config = TempDir::new().unwrap();
+    std::fs::create_dir_all(config.path().join("git")).unwrap();
+    std::fs::write(home.path().join("my-excludes"), "*.tmp\n").unwrap();
+    std::fs::write(
+        config.path().join("git").join("config"),
+        format!(
+            "[core]\n\texcludesfile = \"{}\"\n",
+            home.path().join("my-excludes").display()
+        ),
+    )
+    .unwrap();
+    let config_text = config.path().to_string_lossy().into_owned();
+    let harness = ToolHarness::with_environment(SessionEnvironment::new(
+        fixture.root(),
+        home.path(),
+        move |name| (name == "XDG_CONFIG_HOME").then(|| config_text.clone()),
+    ));
+    let tool = harness.tool(create_find_tool_definition(None));
+
+    let result = run_tool(&tool, json!({"pattern": "*"}), None)
+        .await
+        .unwrap();
+
+    assert_eq!(text_output(&result), "keep.log");
+}

@@ -286,9 +286,10 @@ async fn exchanges_the_browser_callback_code_before_showing_the_sign_in_page() -
 
     let (failed, (status, page)) = attempt().await;
     let error = failed.err().expect("exchange should fail");
-    assert!(error.message.contains("invalid_grant: code expired"));
+    assert!(error.message.contains("invalid_grant"));
+    assert!(!error.message.contains("code expired"));
     assert_eq!(status, 502);
-    assert!(page.contains("code expired"));
+    assert!(!page.contains("code expired"));
 
     tokio::time::sleep(Duration::from_millis(100)).await;
     *token_status.lock().unwrap() = 200;

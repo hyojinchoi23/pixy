@@ -14,7 +14,24 @@ use crate::{
     types::ProviderEnv,
 };
 
-const VERTEX_ADC_PATH: &str = "~/.config/gcloud/application_default_credentials.json";
+const AMBIENT_ENV: [&str; 16] = [
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_CLOUD_PROJECT",
+    "GCLOUD_PROJECT",
+    "GOOGLE_CLOUD_LOCATION",
+    "GOOGLE_CLOUD_QUOTA_PROJECT",
+    "GCE_METADATA_HOST",
+    "GCE_METADATA_IP",
+    "AWS_REGION",
+    "AWS_DEFAULT_REGION",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "GOOGLE_EXTERNAL_ACCOUNT_ALLOW_EXECUTABLES",
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+];
 
 struct VertexAuth;
 
@@ -170,12 +187,6 @@ impl ApiKeyAuth for VertexAuth {
                     source: Some(source.into()),
                 }));
             }
-            let adc_path = match stored_env("GOOGLE_APPLICATION_CREDENTIALS") {
-                Some(path) => Some(path),
-                None => env("GOOGLE_APPLICATION_CREDENTIALS")?,
-            };
-            check_cancelled(signal)?;
-            let has_credentials = ctx.file_exists(adc_path.as_deref().unwrap_or(VERTEX_ADC_PATH));
             check_cancelled(signal)?;
             let project = match stored_env("GOOGLE_CLOUD_PROJECT") {
                 Some(project) => Some(project),
@@ -188,12 +199,17 @@ impl ApiKeyAuth for VertexAuth {
                 Some(location) => Some(location),
                 None => env("GOOGLE_CLOUD_LOCATION")?,
             };
-            if has_credentials
-                && project.is_some_and(|project| !project.is_empty())
+            if project.is_some_and(|project| !project.is_empty())
                 && location.is_some_and(|location| !location.is_empty())
             {
+                let mut session = ProviderEnv::new();
+                for name in AMBIENT_ENV {
+                    if let Some(value) = env(name)?.filter(|value| !value.is_empty()) {
+                        session.insert(name.into(), value);
+                    }
+                }
                 return Ok(Some(AuthResult {
-                    session_env: None,
+                    session_env: (!session.is_empty()).then_some(session),
                     auth: ModelAuth::default(),
                     env: credential.and_then(|credential| credential.env.clone()),
                     source: Some(
@@ -211,14 +227,15 @@ impl ApiKeyAuth for VertexAuth {
     }
 }
 
+pub fn provider_auth() -> ProviderAuth {
+    ProviderAuth {
+        api_key: Some(Arc::new(VertexAuth)),
+        oauth: None,
+    }
+}
+
 pub fn google_vertex_provider() -> Arc<dyn Provider> {
-    let mut options = CreateProviderOptions::new(
-        "google-vertex",
-        ProviderAuth {
-            api_key: Some(Arc::new(VertexAuth)),
-            oauth: None,
-        },
-    );
+    let mut options = CreateProviderOptions::new("google-vertex", provider_auth());
     options.name = Some("Google Vertex AI".into());
     options.models = provider_catalog("google-vertex")
         .map(|catalog| catalog.chat())

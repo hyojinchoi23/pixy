@@ -1,0 +1,21 @@
+[package]
+name = "pixy-ext-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "QuickJS host for TypeScript and JavaScript extensions (ADR-056)"
+
+[dependencies]
+futures = "0.3"
+oxc = { version = "0.161", features = ["transformer", "codegen", "semantic"] }
+rquickjs = { version = "0.15", features = ["loader"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "1", features = ["rt", "time"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+disallowed_methods = "deny"

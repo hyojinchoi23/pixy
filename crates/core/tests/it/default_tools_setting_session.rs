@@ -13,7 +13,9 @@ use pixy_core::{
         },
         sdk::{CreateAgentSessionOptions, NoTools, create_agent_session},
         session_environment::SessionEnvironment,
-        session_manager::{NewSessionOptions, SessionManager, SessionStorage, SummaryMetadata},
+        session_manager::{
+            NewSessionOptions, SessionManager, SharedSession, SummaryMetadata, share_session,
+        },
         settings_manager::SettingsManager,
     },
 };
@@ -77,7 +79,7 @@ fn extension_tools(inactive_only: bool) -> InlineExtension {
 async fn session_with(
     setup: &Setup,
     settings: Arc<Mutex<SettingsManager>>,
-    session_manager: Arc<Mutex<SessionManager>>,
+    session_manager: SharedSession,
     extension: InlineExtension,
     options: ToolOptions,
 ) -> AgentSession {
@@ -132,10 +134,10 @@ async fn file_session(setup: &Setup, options: ToolOptions) -> AgentSession {
         )
         .unwrap(),
     ));
-    let manager = Arc::new(Mutex::new(
+    let manager = share_session(
         SessionManager::in_memory(&setup.environment, NewSessionOptions::default(), Vec::new())
             .unwrap(),
-    ));
+    );
     session_with(setup, settings, manager, extension_tools(true), options).await
 }
 
@@ -254,11 +256,7 @@ fn tool_references(names: &[&str]) -> Value {
     )
 }
 
-fn record_loadout_change(
-    manager: &Arc<Mutex<SessionManager>>,
-    added: &[&str],
-    removed: &[&str],
-) -> String {
+fn record_loadout_change(manager: &SharedSession, added: &[&str], removed: &[&str]) -> String {
     let mut message = json!({"role": "system", "content": "", "timestamp": 1});
     if !added.is_empty() {
         message["toolsAdded"] = tool_references(added);
@@ -272,7 +270,7 @@ fn record_loadout_change(
         .unwrap()
 }
 
-fn append_user(manager: &Arc<Mutex<SessionManager>>, text: &str) -> String {
+fn append_user(manager: &SharedSession, text: &str) -> String {
     manager
         .lock()
         .append_message(CoreMessage::new(
@@ -281,30 +279,26 @@ fn append_user(manager: &Arc<Mutex<SessionManager>>, text: &str) -> String {
         .unwrap()
 }
 
-fn new_manager(setup: &Setup) -> Arc<Mutex<SessionManager>> {
-    Arc::new(Mutex::new(
+fn new_manager(setup: &Setup) -> SharedSession {
+    share_session(
         SessionManager::in_memory(&setup.environment, NewSessionOptions::default(), Vec::new())
             .unwrap(),
-    ))
+    )
 }
 
-fn recorded_manager(setup: &Setup, tool_names: &[&str]) -> Arc<Mutex<SessionManager>> {
+fn recorded_manager(setup: &Setup, tool_names: &[&str]) -> SharedSession {
     let manager = new_manager(setup);
     record_loadout_change(&manager, tool_names, &[]);
     manager
 }
 
-fn changed_manager(setup: &Setup) -> Arc<Mutex<SessionManager>> {
+fn changed_manager(setup: &Setup) -> SharedSession {
     let manager = recorded_manager(setup, &["read", "grep", "active_tool"]);
     record_loadout_change(&manager, &["inactive_tool"], &["active_tool"]);
     manager
 }
 
-async fn resume(
-    setup: &Setup,
-    manager: Arc<Mutex<SessionManager>>,
-    options: ToolOptions,
-) -> AgentSession {
+async fn resume(setup: &Setup, manager: SharedSession, options: ToolOptions) -> AgentSession {
     let settings = Arc::new(Mutex::new(SettingsManager::in_memory(
         &setup.environment,
         Default::default(),

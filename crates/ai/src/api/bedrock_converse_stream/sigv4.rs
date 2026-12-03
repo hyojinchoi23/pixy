@@ -113,7 +113,7 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (if month <= 2 { year + 1 } else { year }, month, day)
 }
 
-pub(super) fn amz_date(now_ms: i64) -> String {
+pub(crate) fn amz_date(now_ms: i64) -> String {
     let seconds = now_ms.div_euclid(1000);
     let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
     let in_day = seconds.rem_euclid(86_400);

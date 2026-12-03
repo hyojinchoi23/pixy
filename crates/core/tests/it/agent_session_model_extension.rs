@@ -21,7 +21,6 @@ use pixy_core::core::{
     messages::AgentMessage as CoreMessage,
     model_config::ConfiguredModel,
     model_resolver::ScopedModel,
-    session_manager::SessionStorage,
 };
 use serde_json::{Value, json};
 
@@ -55,6 +54,7 @@ fn scoped(harness: &Harness, id: &str, level: Option<ThinkingLevel>) -> ScopedMo
             model: harness.faux.get_model(Some(id)).unwrap(),
             input_limits: None,
             prompt_cache: None,
+            wire_order: None,
         }),
         thinking_level: level,
     }

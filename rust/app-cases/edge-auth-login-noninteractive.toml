@@ -1,0 +1,8 @@
+bin.name = "pixy"
+args = ["auth", "login", "openai"]
+env.add.HOME = "home"
+env.add.PIXY_CODING_AGENT_DIR = "home/.pixy/agent"
+env.add.USERPROFILE = "home"
+status.code = 1
+fs.sandbox = true
+fs.base = "edge-auth-login-noninteractive.in"

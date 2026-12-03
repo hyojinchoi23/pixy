@@ -158,13 +158,18 @@ impl Provider for RadiusProvider {
                 Some(Credential::ApiKey(credential)) => credential.key.clone(),
                 None => None,
             };
-            let fetch: Arc<dyn Fetch> =
-                match &self.fetch {
-                    Some(fetch) => fetch.clone(),
-                    None => Arc::new(ReqwestFetch::new().map_err(|error| {
-                        AuthError::new(AuthErrorKind::ModelSource, error.message)
-                    })?),
-                };
+            let fetch: Arc<dyn Fetch> = match &self.fetch {
+                Some(fetch) => fetch.clone(),
+                None => Arc::new(
+                    context
+                        .http
+                        .clone()
+                        .and_then(|config| ReqwestFetch::with_config(&config))
+                        .map_err(|error| {
+                            AuthError::new(AuthErrorKind::ModelSource, error.message)
+                        })?,
+                ),
+            };
             let config = load_radius_gateway_config(
                 &self.gateway,
                 api_key.as_deref(),

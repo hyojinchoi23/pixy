@@ -13,6 +13,12 @@ pub trait OutputSink: Send + Sync {
 
     fn flush_stdout(&self) -> io::Result<()>;
 
+    /// `WouldBlock` while earlier stderr text is still queued. Sinks that write stderr directly
+    /// have nothing queued.
+    fn flush_stderr(&self) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Writes a prefix of `bytes` without waiting and returns how many bytes it took. A full pipe
     /// is a `WouldBlock` error, not a wait. The default takes all of `bytes` through
     /// `write_stdout`, which only works for whole UTF-8 chunks.
@@ -29,6 +35,8 @@ pub trait OutputSink: Send + Sync {
 }
 
 const STDOUT_QUEUE_LIMIT: usize = 64 * 1024;
+const STDERR_QUEUE_LIMIT: usize = 1024 * 1024;
+const STDERR_FLUSH_TIMEOUT: Duration = Duration::from_millis(1000);
 
 #[derive(Default)]
 struct WorkerState {
@@ -38,20 +46,22 @@ struct WorkerState {
     closed: bool,
 }
 
-struct StdoutWorker {
+struct OutputWorker {
     state: Mutex<WorkerState>,
     wake: Condvar,
+    limit: usize,
 }
 
-impl StdoutWorker {
-    fn spawn(mut writer: Box<dyn io::Write + Send>) -> Arc<Self> {
+impl OutputWorker {
+    fn spawn(name: &str, limit: usize, mut writer: Box<dyn io::Write + Send>) -> Arc<Self> {
         let worker = Arc::new(Self {
             state: Mutex::new(WorkerState::default()),
             wake: Condvar::new(),
+            limit,
         });
         let thread_worker = worker.clone();
         let spawned = std::thread::Builder::new()
-            .name("pixy-stdout".to_owned())
+            .name(name.to_owned())
             .spawn(move || thread_worker.run(&mut writer));
         if let Err(error) = spawned {
             worker.state.lock().failure = Some((error.kind(), error.to_string()));
@@ -92,7 +102,7 @@ impl StdoutWorker {
     fn try_write(&self, bytes: &[u8]) -> io::Result<usize> {
         let mut state = self.state.lock();
         Self::failure(&state)?;
-        let room = STDOUT_QUEUE_LIMIT.saturating_sub(state.queue.len());
+        let room = self.limit.saturating_sub(state.queue.len());
         if room == 0 {
             return Err(io::ErrorKind::WouldBlock.into());
         }
@@ -100,6 +110,23 @@ impl StdoutWorker {
         state.queue.extend_from_slice(&bytes[..taken]);
         self.wake.notify_one();
         Ok(taken)
+    }
+
+    fn try_write_all(&self, bytes: &[u8]) -> io::Result<()> {
+        let mut state = self.state.lock();
+        Self::failure(&state)?;
+        if bytes.len() > self.limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "stderr write exceeds the queue limit",
+            ));
+        }
+        if state.queue.len() + bytes.len() > self.limit {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        state.queue.extend_from_slice(bytes);
+        self.wake.notify_one();
+        Ok(())
     }
 
     fn flush(&self) -> io::Result<()> {
@@ -125,11 +152,24 @@ impl io::Write for ProcessStdout {
     }
 }
 
+struct ProcessStderr;
+
+impl io::Write for ProcessStderr {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        io::stderr().lock().write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        io::stderr().flush()
+    }
+}
+
 /// The process's own stdout and stderr. Raw stdout bytes go to a dedicated writer thread through a
 /// bounded queue, so a reader that stops draining the pipe stalls that thread and nothing else.
 pub struct StdioOutputSink {
     stderr_color: bool,
-    worker: Arc<StdoutWorker>,
+    worker: Arc<OutputWorker>,
+    stderr_worker: Arc<OutputWorker>,
 }
 
 impl StdioOutputSink {
@@ -138,17 +178,28 @@ impl StdioOutputSink {
     }
 
     pub fn with_stdout(stderr_color: bool, stdout: impl io::Write + Send + 'static) -> Self {
+        Self::with_streams(stderr_color, stdout, ProcessStderr)
+    }
+
+    pub fn with_streams(
+        stderr_color: bool,
+        stdout: impl io::Write + Send + 'static,
+        stderr: impl io::Write + Send + 'static,
+    ) -> Self {
         Self {
             stderr_color,
-            worker: StdoutWorker::spawn(Box::new(stdout)),
+            worker: OutputWorker::spawn("pixy-stdout", STDOUT_QUEUE_LIMIT, Box::new(stdout)),
+            stderr_worker: OutputWorker::spawn("pixy-stderr", STDERR_QUEUE_LIMIT, Box::new(stderr)),
         }
     }
 }
 
 impl Drop for StdioOutputSink {
     fn drop(&mut self) {
-        self.worker.state.lock().closed = true;
-        self.worker.wake.notify_one();
+        for worker in [&self.worker, &self.stderr_worker] {
+            worker.state.lock().closed = true;
+            worker.wake.notify_one();
+        }
     }
 }
 
@@ -166,10 +217,6 @@ fn write_bytes_waiting(mut stream: impl io::Write, bytes: &[u8]) -> io::Result<(
     Ok(())
 }
 
-fn write_all_waiting(stream: impl io::Write, text: &str) -> io::Result<()> {
-    write_bytes_waiting(stream, text.as_bytes())
-}
-
 impl OutputSink for StdioOutputSink {
     fn write_stdout(&self, text: &str) -> io::Result<()> {
         let mut remaining = text.as_bytes();
@@ -184,7 +231,11 @@ impl OutputSink for StdioOutputSink {
     }
 
     fn write_stderr(&self, text: &str) -> io::Result<()> {
-        write_all_waiting(io::stderr().lock(), text)
+        self.stderr_worker.try_write_all(text.as_bytes())
+    }
+
+    fn flush_stderr(&self) -> io::Result<()> {
+        self.stderr_worker.flush()
     }
 
     fn flush_stdout(&self) -> io::Result<()> {
@@ -348,6 +399,12 @@ impl OutputGuard {
     }
 
     pub async fn flush_raw_stdout(&self) -> io::Result<()> {
+        let result = self.flush_stdout_queue().await;
+        self.flush_stderr().await;
+        result
+    }
+
+    async fn flush_stdout_queue(&self) -> io::Result<()> {
         self.wait_for_raw_stdout_backpressure().await?;
         loop {
             match self.sink.flush_stdout() {
@@ -356,6 +413,19 @@ impl OutputGuard {
                 }
                 other => return other,
             }
+        }
+    }
+
+    /// Waits for queued stderr text for at most one second, so a stalled reader cannot hold up exit.
+    pub async fn flush_stderr(&self) {
+        let deadline = tokio::time::Instant::now() + STDERR_FLUSH_TIMEOUT;
+        while self
+            .sink
+            .flush_stderr()
+            .is_err_and(|error| is_retryable(&error))
+            && tokio::time::Instant::now() < deadline
+        {
+            tokio::time::sleep(RAW_STDOUT_RETRY_DELAY).await;
         }
     }
 

@@ -1,3 +1,5 @@
+use crate::auth::oauth::http::{body_code_suffix, safe_code};
+use crate::auth::types::AuthContext;
 use std::{
     sync::Arc,
     time::{Duration, SystemTime},
@@ -8,7 +10,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::utils::http::{Fetch, HttpHeaders, HttpRequest, ReqwestFetch};
+use crate::utils::http::{Fetch, HttpHeaders, HttpRequest};
 
 use super::{
     device_code::{
@@ -20,8 +22,8 @@ use super::{
 use crate::auth::{
     helpers::cancelable,
     types::{
-        AuthError, AuthErrorKind, AuthEvent, AuthFuture, AuthInteraction, AuthPrompt,
-        AuthResultValue, LoginOptions, ModelAuth, OAuthAuth, OAuthCredential, check_cancelled,
+        AuthError, AuthEvent, AuthFuture, AuthInteraction, AuthPrompt, AuthResultValue,
+        LoginOptions, ModelAuth, OAuthAuth, OAuthCredential, check_cancelled,
     },
 };
 
@@ -272,10 +274,10 @@ fn copilot_enterprise_domain(credential: &OAuthCredential) -> Option<String> {
 
 fn failure(reply: &HttpReply) -> AuthError {
     AuthError::oauth(format!(
-        "{} {}: {}",
+        "{} {}{}",
         reply.status,
         reply.status_text(),
-        reply.body
+        body_code_suffix(&reply.body)
     ))
 }
 
@@ -293,10 +295,8 @@ impl GitHubCopilotOAuth {
         }
     }
 
-    pub fn system(is_known_model: KnownModel) -> AuthResultValue<Self> {
-        let fetch = ReqwestFetch::new().map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+    pub fn system(context: &dyn AuthContext, is_known_model: KnownModel) -> AuthResultValue<Self> {
+        let fetch = super::system_fetch(context)?;
         Ok(Self::new(Arc::new(fetch), is_known_model))
     }
 
@@ -469,16 +469,12 @@ impl GitHubCopilotOAuth {
                         "slow_down" => OAuthDeviceCodePollResult::SlowDown {
                             interval_seconds: raw.get("interval").and_then(Value::as_f64),
                         },
-                        _ => {
-                            let suffix = raw
-                                .get("error_description")
-                                .and_then(Value::as_str)
-                                .filter(|description| !description.is_empty())
-                                .map_or_else(String::new, |description| format!(": {description}"));
-                            OAuthDeviceCodePollResult::Failed {
-                                message: format!("Device flow failed: {error}{suffix}"),
-                            }
-                        }
+                        _ => OAuthDeviceCodePollResult::Failed {
+                            message: format!(
+                                "Device flow failed: {}",
+                                safe_code(Some(error)).unwrap_or_else(|| "unknown_error".into())
+                            ),
+                        },
                     });
                 }
                 Ok(OAuthDeviceCodePollResult::Failed {

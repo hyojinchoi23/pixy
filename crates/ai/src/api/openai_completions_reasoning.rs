@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde_json::{Map, Value, json};
 
 use crate::types::{ThinkingContent, ToolCall};
@@ -42,7 +44,7 @@ fn is_reasoning_field(field: &str) -> bool {
     REASONING_FIELDS.contains(&field)
 }
 
-fn decode(signature: &str) -> Option<ThinkingSignature> {
+pub(super) fn decode(signature: &str) -> Option<ThinkingSignature> {
     if is_reasoning_field(signature) {
         return Some(ThinkingSignature::Field(signature.into()));
     }
@@ -117,39 +119,117 @@ pub(super) fn parse_reasoning_detail(detail: &Value) -> Option<Value> {
     }
 }
 
-pub(super) fn append_reasoning_detail(details: &mut Vec<Value>, detail: Value) {
-    if let Some(last) = details.last_mut()
-        && (last.get("index").is_none()
-            || detail.get("index").is_none()
-            || last["index"] == detail["index"])
-        && last["type"] == detail["type"]
-    {
-        let field = match detail["type"].as_str() {
-            Some("reasoning.text") => Some("text"),
-            Some("reasoning.summary") => Some("summary"),
-            _ => None,
-        };
-        if let Some(field) = field {
-            if let (Some(Value::String(text)), Some(delta)) =
-                (last.get_mut(field), detail[field].as_str())
-            {
-                text.push_str(delta);
-            }
-            for field in ["id", "format", "index", "signature"] {
-                let empty = last[field].is_null()
-                    || (matches!(field, "format" | "signature") && last[field] == "");
-                if empty
-                    && let Some(value) = detail.get(field)
-                    && (field != "signature"
-                        || value.as_str().is_some_and(|value| !value.is_empty()))
-                {
-                    last[field] = value.clone();
-                }
-            }
-            return;
-        }
+#[derive(Default)]
+pub(super) struct ReasoningDetails {
+    details: Vec<Value>,
+    undefined: Vec<HashSet<String>>,
+}
+
+impl ReasoningDetails {
+    pub(super) fn is_empty(&self) -> bool {
+        self.details.is_empty()
     }
-    details.push(detail);
+
+    pub(super) fn finish(self) -> ThinkingSignature {
+        let details = self
+            .details
+            .into_iter()
+            .zip(self.undefined)
+            .map(|(mut detail, undefined)| {
+                if let Value::Object(members) = &mut detail {
+                    members.retain(|key, _| !undefined.contains(key));
+                }
+                detail
+            })
+            .collect();
+        ThinkingSignature::Details(details)
+    }
+
+    fn is_undefined(&self, last: &Value, key: &str) -> bool {
+        last.get(key).is_none()
+            || self
+                .undefined
+                .last()
+                .is_some_and(|undefined| undefined.contains(key))
+    }
+
+    fn assign(&mut self, key: &str, source: &Value) {
+        let Some(last) = self.details.last_mut() else {
+            return;
+        };
+        let found = source.get(key).cloned();
+        if let Some(undefined) = self.undefined.last_mut() {
+            if found.is_some() {
+                undefined.remove(key);
+            } else {
+                undefined.insert(key.into());
+            }
+        }
+        last[key] = found.unwrap_or(Value::Null);
+    }
+
+    fn falsy(&self, key: &str) -> bool {
+        let Some(last) = self.details.last() else {
+            return true;
+        };
+        self.is_undefined(last, key)
+            || match &last[key] {
+                Value::Null => true,
+                Value::String(text) => text.is_empty(),
+                _ => false,
+            }
+    }
+
+    fn nullish(&self, key: &str) -> bool {
+        let Some(last) = self.details.last() else {
+            return true;
+        };
+        self.is_undefined(last, key) || last[key].is_null()
+    }
+
+    pub(super) fn append(&mut self, detail: Value) {
+        if let Some(last) = self.details.last_mut()
+            && (detail.get("index").is_none()
+                || self.undefined.last().is_some_and(|u| u.contains("index"))
+                || last.get("index").is_none()
+                || last["index"] == detail["index"])
+            && last["type"] == detail["type"]
+        {
+            let field = match detail["type"].as_str() {
+                Some("reasoning.text") => Some("text"),
+                Some("reasoning.summary") => Some("summary"),
+                _ => None,
+            };
+            if let Some(field) = field {
+                if let (Some(Value::String(text)), Some(delta)) =
+                    (last.get_mut(field), detail[field].as_str())
+                {
+                    text.push_str(delta);
+                }
+                if field == "text"
+                    && detail
+                        .get("signature")
+                        .and_then(Value::as_str)
+                        .is_some_and(|signature| !signature.is_empty())
+                    && self.falsy("signature")
+                {
+                    self.assign("signature", &detail);
+                }
+                if self.nullish("id") {
+                    self.assign("id", &detail);
+                }
+                if self.falsy("format") {
+                    self.assign("format", &detail);
+                }
+                if self.nullish("index") {
+                    self.assign("index", &detail);
+                }
+                return;
+            }
+        }
+        self.details.push(detail);
+        self.undefined.push(HashSet::new());
+    }
 }
 
 pub(super) fn resolve_reasoning_replay(

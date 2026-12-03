@@ -30,6 +30,13 @@ pub(crate) async fn abortable<T>(
     }
 }
 
+pub(crate) fn sdk_error_value(parsed: &Value) -> &Value {
+    match parsed {
+        Value::Object(_) | Value::Array(_) if parsed["error"].is_null() => parsed,
+        _ => &parsed["error"],
+    }
+}
+
 pub(crate) struct RetryOptions<'a> {
     pub max_retries: u32,
     pub max_retry_delay_ms: Option<u64>,
@@ -74,7 +81,7 @@ where
         on_response,
         |status, parsed, body| {
             let (error, fallback) =
-                parsed.map_or((&Value::Null, body), |parsed| (&parsed["error"], ""));
+                parsed.map_or((&Value::Null, body), |parsed| (sdk_error_value(parsed), ""));
             api_error(Some(status), error, fallback)
         },
     )
@@ -129,7 +136,7 @@ where
                 let (error, fallback) = parsed
                     .as_ref()
                     .map_or((&Value::Null, body.as_ref()), |parsed| {
-                        (&parsed["error"], "")
+                        (sdk_error_value(parsed), "")
                     });
                 let status = response.info.status;
                 let retry_detail = options

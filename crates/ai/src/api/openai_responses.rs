@@ -12,8 +12,8 @@ use crate::{
     },
     utils::{
         http::{
-            DEFAULT_TIMEOUT_MS, Fetch, HttpRequest, HttpResponseInfo, ReqwestFetch, apply_headers,
-            build_sdk_url, sdk_headers,
+            DEFAULT_TIMEOUT_MS, Fetch, HttpRequest, HttpResponseInfo, apply_headers, build_sdk_url,
+            fetch_for_options, sdk_headers,
         },
         provider_retry::{RetryOptions, abortable, fetch_with_retries},
         sse::SseStream,
@@ -85,7 +85,7 @@ pub fn stream(
             let request = build_request(&model, &context, &options, api_key, retention, body)?;
             let fetch: &dyn Fetch = match base.fetch.as_deref() {
                 Some(fetch) => fetch,
-                None => &ReqwestFetch::new()?,
+                None => &fetch_for_options(base)?,
             };
             let on_response = async |info: HttpResponseInfo| {
                 if let Some(hooks) = &base.hooks {

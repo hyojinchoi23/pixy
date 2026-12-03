@@ -14,6 +14,7 @@ pixy-tui = { path = "../../crates/tui" }
 napi = "3"
 napi-derive = "3"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
+serde = "1"
 
 [build-dependencies]
 napi-build = "2"

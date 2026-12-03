@@ -12,7 +12,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::core::{
-    model_resolver::ScopedModel, model_runtime::ModelRuntime, session_manager::SessionManager,
+    model_resolver::ScopedModel, model_runtime::ModelRuntime, session_manager::SharedSession,
     settings_schema::Settings,
 };
 
@@ -374,7 +374,7 @@ pub struct CoreBindings {
     pub actions: ExtensionActions,
     pub context: ExtensionContextActions,
     pub providers: ProviderActions,
-    pub session_manager: Option<Arc<Mutex<SessionManager>>>,
+    pub session_manager: Option<SharedSession>,
     pub model_runtime: Option<Arc<Mutex<ModelRuntime>>>,
 }
 
@@ -411,7 +411,7 @@ pub struct ExtensionCommandContext {
 
 pub type ReplacedSessionContext = ExtensionCommandContext;
 pub type WithSession = AsyncCallback<ReplacedSessionContext, ExtensionResult<()>>;
-pub type SetupSession = AsyncCallback<Arc<Mutex<SessionManager>>, ExtensionResult<()>>;
+pub type SetupSession = AsyncCallback<SharedSession, ExtensionResult<()>>;
 
 #[derive(Clone, Default)]
 pub struct NewSessionOptions {

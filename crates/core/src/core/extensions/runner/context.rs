@@ -6,7 +6,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::core::{
-    model_registry::ModelRegistry, model_resolver::ScopedModel, session_manager::SessionManager,
+    model_registry::ModelRegistry, model_resolver::ScopedModel, session_manager::SessionStorage,
     settings_schema::Settings,
 };
 
@@ -189,14 +189,14 @@ impl ExtensionContext {
 
     pub fn with_session_manager<T>(
         &self,
-        read: impl FnOnce(&SessionManager) -> T,
+        read: impl FnOnce(&dyn SessionStorage) -> T,
     ) -> ExtensionResult<T> {
         let core = self.core()?;
         let manager = core
             .session_manager
             .as_ref()
             .ok_or("Extension session manager is not bound")?;
-        Ok(read(&manager.lock()))
+        Ok(read(&**manager.lock()))
     }
 
     pub fn with_model_registry<T>(
@@ -525,7 +525,7 @@ impl ExtensionCommandContext {
 }
 
 impl ExtensionAPI {
-    fn context(&self) -> ExtensionResult<ExtensionContext> {
+    pub(in crate::core::extensions) fn context(&self) -> ExtensionResult<ExtensionContext> {
         Ok(self.runner()?.create_context())
     }
 
@@ -660,6 +660,13 @@ impl ExtensionAPI {
             .as_ref()
             .ok_or(UNBOUND)?(level);
         Ok(())
+    }
+
+    pub(crate) fn has_exec_action(&self) -> bool {
+        self.runner()
+            .ok()
+            .and_then(|runner| runner.core_binding().ok().flatten())
+            .is_some_and(|core| core.actions.exec.is_some())
     }
 
     pub async fn exec(

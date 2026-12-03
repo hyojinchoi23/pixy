@@ -1,0 +1,23 @@
+[package]
+name = "pixy-serve-client"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Client library for the pixy serve host: commands, event subscription and automatic reconnection"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+sha2 = "0.10"
+
+[dev-dependencies]
+pixy-core = { path = "../core" }
+pixy-serve = { path = "../serve" }
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+disallowed_methods = "deny"

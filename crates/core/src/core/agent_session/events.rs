@@ -15,7 +15,6 @@ use crate::core::{
         ToolExecutionUpdateEvent, ToolInvocation, TurnStartEvent,
     },
     messages::AgentMessage as CoreMessage,
-    session_manager::SessionStorage,
 };
 
 use super::{
@@ -46,6 +45,9 @@ impl Inner {
         event: AgentEvent,
     ) -> Result<(), StreamError> {
         let mut event = event;
+        if matches!(event, AgentEvent::AgentStart) {
+            self.state.lock().entry_ids_by_message.clear();
+        }
         if matches!(event, AgentEvent::AgentStart) && self.state.lock().agent_run_abort_requested {
             self.agent.abort();
         }
@@ -118,7 +120,6 @@ impl Inner {
         if matches!(event, AgentEvent::AgentEnd { .. }) {
             let mut state = self.state.lock();
             state.nested_calls.clear();
-            state.entry_ids_by_message.clear();
             state.replaced_messages.clear();
         }
         if matches!(event, AgentEvent::TurnEnd { .. }) {
@@ -488,6 +489,9 @@ impl Inner {
     }
 
     pub(super) async fn emit_agent_settled(self: &Arc<Self>) {
+        if let Some(warmer) = &self.cache_warmer {
+            warmer.on_agent_settled();
+        }
         let aborted = {
             let mut state = self.state.lock();
             state.is_agent_run_active = false;

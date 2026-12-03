@@ -1,8 +1,9 @@
 mod client;
+mod credentials;
 mod error;
 mod eventstream;
 mod request;
-mod sigv4;
+pub(crate) mod sigv4;
 mod streaming;
 
 use std::{sync::Arc, time::Instant};
@@ -23,7 +24,7 @@ use crate::{
     },
     utils::{
         event_stream::now_ms,
-        http::{Fetch, ReqwestFetch},
+        http::{Fetch, fetch_for_options, fetch_for_options_without_redirects},
         provider_retry::abortable,
         text::get_system_message_text,
         transcript::{get_current_tools, resolve_transcript},
@@ -279,11 +280,11 @@ impl Session<'_> {
         let headers = custom_headers(&base.headers);
         let fetch: &dyn Fetch = match base.fetch.as_deref() {
             Some(fetch) => fetch,
-            None => &ReqwestFetch::new()?,
+            None => &fetch_for_options(base)?,
         };
         let credential_fetch: &dyn Fetch = match base.fetch.as_deref() {
             Some(fetch) => fetch,
-            None => &ReqwestFetch::without_redirects()?,
+            None => &fetch_for_options_without_redirects(base)?,
         };
         let system_prompt = match normalized.messages.first() {
             Some(crate::types::Message::System(message)) => Some(get_system_message_text(message)),
@@ -317,7 +318,15 @@ impl Session<'_> {
             let body = serialize_body(&command);
             let model_id = command["modelId"].as_str().unwrap_or(&model.id).to_owned();
             let target = resolve_target(&config, &environments)?;
-            let auth = resolve_auth(&config, &environments, credential_fetch, signal).await?;
+            let auth = resolve_auth(
+                &config,
+                &environments,
+                credential_fetch,
+                signal,
+                &target.region,
+                self.resources,
+            )
+            .await?;
             let call = Call {
                 target: &target,
                 model_id: &model_id,

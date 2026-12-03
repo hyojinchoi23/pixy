@@ -1,0 +1,2 @@
+--all cannot be combined with --self, --extensions, --models, or --extension
+Usage: pixy update [source|self|pi] [--self|--extensions|--models|--all] [--extension <source>] [--approve|--no-approve] [--force]

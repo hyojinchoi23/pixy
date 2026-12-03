@@ -348,6 +348,7 @@ pub struct ModelRouteRequest {
     pub failed: Option<(ModelSelection, Arc<AssistantMessage>)>,
     pub state: Option<Value>,
     pub messages: Vec<AgentMessage>,
+    pub signal: Option<tokio_util::sync::CancellationToken>,
 }
 
 #[derive(Clone)]

@@ -29,7 +29,7 @@ use pixy_core::{
         resource_loader::{DefaultResourceLoaderOptions, InlineExtension},
         sdk::{CreateAgentSessionOptions, create_agent_session},
         session_environment::SessionEnvironment,
-        session_manager::{NewSessionOptions, SessionManager},
+        session_manager::{NewSessionOptions, SessionManager, share_session},
     },
     modes::print_mode::{PrintModeIo, PrintModeProcess, ShutdownSignal},
 };
@@ -180,6 +180,9 @@ pub struct RuntimeSetup {
     pub without_auth: bool,
     pub diagnostics: Option<Arc<Mutex<Vec<AgentSessionRuntimeDiagnostic>>>>,
     pub models: Vec<FauxModelDefinition>,
+    pub prompt_templates: bool,
+    pub replacement_extension_factories: Option<Vec<Factory>>,
+    pub configure_environment: Option<Box<dyn FnOnce(SessionEnvironment) -> SessionEnvironment>>,
 }
 
 impl Default for RuntimeSetup {
@@ -192,6 +195,8 @@ impl Default for RuntimeSetup {
             in_memory: false,
             without_auth: false,
             diagnostics: None,
+            prompt_templates: false,
+            replacement_extension_factories: None,
             models: vec![
                 FauxModelDefinition {
                     id: "faux-1".into(),
@@ -204,6 +209,7 @@ impl Default for RuntimeSetup {
                     ..Default::default()
                 },
             ],
+            configure_environment: None,
         }
     }
 }
@@ -224,6 +230,26 @@ pub fn runtime_factory(
     bootstrap_model: bool,
     without_auth: bool,
     diagnostics: Option<Arc<Mutex<Vec<AgentSessionRuntimeDiagnostic>>>>,
+) -> CreateAgentSessionRuntimeFactory {
+    runtime_factory_with(
+        environment,
+        faux,
+        extension_factories,
+        bootstrap_model,
+        without_auth,
+        diagnostics,
+        false,
+    )
+}
+
+pub fn runtime_factory_with(
+    environment: SessionEnvironment,
+    faux: Arc<FauxProviderHandle>,
+    extension_factories: Vec<Factory>,
+    bootstrap_model: bool,
+    without_auth: bool,
+    diagnostics: Option<Arc<Mutex<Vec<AgentSessionRuntimeDiagnostic>>>>,
+    prompt_templates: bool,
 ) -> CreateAgentSessionRuntimeFactory {
     Arc::new(move |options: CreateAgentSessionRuntimeOptions| {
         let environment = environment.clone();
@@ -261,7 +287,7 @@ pub fn runtime_factory(
                             .map(InlineExtension::anonymous)
                             .collect(),
                         no_skills: true,
-                        no_prompt_templates: true,
+                        no_prompt_templates: !prompt_templates,
                         no_themes: true,
                         no_context_files: true,
                         ..Default::default()
@@ -305,7 +331,10 @@ pub async fn create_runtime_fixture(setup: RuntimeSetup) -> RuntimeFixture {
     let root = dir.path().to_owned();
     let cwd = setup.cwd.unwrap_or_else(|| root.join("project"));
     std::fs::create_dir_all(&cwd).unwrap();
-    let environment = environment(&root).with_cwd(&cwd);
+    let mut environment = environment(&root).with_cwd(&cwd);
+    if let Some(configure) = setup.configure_environment {
+        environment = configure(environment);
+    }
 
     let faux = Arc::new(faux_provider(RegisterFauxProviderOptions {
         models: setup.models,
@@ -313,14 +342,37 @@ pub async fn create_runtime_fixture(setup: RuntimeSetup) -> RuntimeFixture {
     }));
     faux.set_responses(vec![text_step("one"), text_step("two"), text_step("three")]);
 
-    let factory = runtime_factory(
+    let initial_factory = runtime_factory_with(
         environment.clone(),
         faux.clone(),
         setup.extension_factories,
         setup.bootstrap_model,
         setup.without_auth,
-        setup.diagnostics,
+        setup.diagnostics.clone(),
+        setup.prompt_templates,
     );
+    let factory: CreateAgentSessionRuntimeFactory = match setup.replacement_extension_factories {
+        None => initial_factory,
+        Some(replacement) => {
+            let replacement_factory = runtime_factory_with(
+                environment.clone(),
+                faux.clone(),
+                replacement,
+                setup.bootstrap_model,
+                setup.without_auth,
+                setup.diagnostics,
+                setup.prompt_templates,
+            );
+            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            Arc::new(move |options| {
+                if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    initial_factory(options)
+                } else {
+                    replacement_factory(options)
+                }
+            })
+        }
+    };
     let session_manager = if setup.in_memory {
         SessionManager::in_memory(&environment, NewSessionOptions::default(), Vec::new()).unwrap()
     } else {
@@ -337,7 +389,7 @@ pub async fn create_runtime_fixture(setup: RuntimeSetup) -> RuntimeFixture {
         CreateAgentSessionRuntimeOptions {
             cwd: cwd.clone(),
             agent_dir: root.join("agent"),
-            session_manager: Arc::new(Mutex::new(session_manager)),
+            session_manager: share_session(session_manager),
             session_start_event: None,
             project_trust_context: None,
         },

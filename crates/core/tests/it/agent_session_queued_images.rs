@@ -6,9 +6,7 @@ use pixy_ai::{
     providers::faux::{FauxAssistantMessageOptions, FauxResponseStep, faux_assistant_message},
     types::ImageContent,
 };
-use pixy_core::core::{
-    agent_session::PromptOptions, extensions::StreamingBehavior, session_manager::SessionStorage,
-};
+use pixy_core::core::{agent_session::PromptOptions, extensions::StreamingBehavior};
 use serde_json::Value;
 
 use crate::agent_session_compaction::reply;

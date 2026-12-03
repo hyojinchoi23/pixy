@@ -403,6 +403,7 @@ pub fn sanitize_binary_output(text: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KillSignal {
     Stop,
+    Terminate,
     Kill,
 }
 
@@ -422,6 +423,7 @@ pub struct SystemProcessControl;
 fn send_signal(target: i32, signal: KillSignal) -> io::Result<()> {
     let signal = match signal {
         KillSignal::Stop => libc::SIGSTOP,
+        KillSignal::Terminate => libc::SIGTERM,
         KillSignal::Kill => libc::SIGKILL,
     };
     // SAFETY: kill(2) takes plain integers and has no memory preconditions.

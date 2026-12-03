@@ -65,7 +65,7 @@ pub fn parse_streaming_json(text: &str) -> Value {
             let mut parser = StreamingJsonParser::default();
             parser.append(text);
             parser
-                .snapshot()
+                .snapshot_value()
                 .filter(|value| !value.is_null())
                 .unwrap_or_else(|| json!({}))
         }

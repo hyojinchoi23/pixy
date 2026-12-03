@@ -392,7 +392,7 @@ async fn does_not_resolve_relative_aws_file_paths_against_the_process_cwd() {
 }
 
 #[tokio::test]
-async fn reports_role_profiles_instead_of_signing_with_their_static_keys() {
+async fn resolves_role_profiles_through_their_source_profile_instead_of_their_own_static_keys() {
     let dir = AwsDir::new(
         "role",
         "[assumed]\naws_access_key_id = BASEKEY\naws_secret_access_key = basesecret\nrole_arn = arn:aws:iam::1:role/r\nsource_profile = base\n",
@@ -408,10 +408,7 @@ async fn reports_role_profiles_instead_of_signing_with_their_static_keys() {
         }
     })
     .await;
-    assert!(
-        message.contains("role_arn is not supported yet"),
-        "{message}"
-    );
+    assert!(message.contains("[base]"), "{message}");
     assert!(requests.is_empty());
 }
 
@@ -577,7 +574,8 @@ async fn fails_without_any_credential_source() {
     let script = ok_script();
     let fetch: Arc<dyn Fetch> = script.clone();
     let (_, result) = run(&opus(), hello(), fetch, |options| {
-        options.stream.api_key = None
+        options.stream.api_key = None;
+        env(options, &[("AWS_EC2_METADATA_DISABLED", "true")]);
     })
     .await;
     assert_eq!(result["stopReason"], "error");

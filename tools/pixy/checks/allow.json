@@ -1,16 +1,20 @@
 {
-  "sharedStatics": [],
+  "sharedStatics": [
+    "crates/core/tests/it/auth_login.rs"
+  ],
   "envAccess": [
     "rust/app/src/units/entry.rs",
     "rust/app/src/original.rs",
     "crates/core/tests/it/common/host.rs"
   ],
   "quickjsCrates": [
-    "crates/codemode"
+    "crates/codemode",
+    "crates/ext-host"
   ],
   "unsafeFiles": [
     "crates/codemode/src/runtime/engine.rs",
     "crates/core/src/modes/rpc/rpc_client.rs",
+    "crates/core/src/utils/console_echo.rs",
     "crates/core/src/utils/paths.rs",
     "crates/core/src/utils/shell.rs",
     "crates/core/src/utils/zip.rs",

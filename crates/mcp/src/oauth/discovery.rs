@@ -23,7 +23,7 @@ use crate::protocol::jsonrpc::McpFailure;
 use crate::protocol::types::LATEST_PROTOCOL_VERSION;
 
 pub(crate) fn default_fetch() -> Result<SharedFetch, McpFailure> {
-    Ok(Arc::new(ReqwestMcpFetch::new()?))
+    Ok(Arc::new(ReqwestMcpFetch::with_config(&Default::default())?))
 }
 
 pub(crate) fn parse_url(value: &str) -> Result<Url, McpFailure> {

@@ -27,7 +27,7 @@ use pixy_core::core::{
         SessionStartReason, SessionSwitchReason, ToolDefinition,
     },
     messages::AgentMessage,
-    session_manager::{NewSessionOptions, SessionManager, SessionStorage},
+    session_manager::{NewSessionOptions, SessionManager, SessionStorage, share_session},
 };
 use serde_json::json;
 use tokio::sync::Notify;
@@ -161,7 +161,7 @@ fn transcript(
         .collect()
 }
 
-fn entry_roles(manager: &SessionManager) -> Vec<String> {
+fn entry_roles(manager: &dyn SessionStorage) -> Vec<String> {
     manager
         .get_entries()
         .iter()
@@ -1161,7 +1161,7 @@ async fn keeps_the_current_session_serving_requests_when_a_switch_cannot_create_
         CreateAgentSessionRuntimeOptions {
             cwd: cwd.clone(),
             agent_dir: root.path().join("agent"),
-            session_manager: Arc::new(Mutex::new(session_manager)),
+            session_manager: share_session(session_manager),
             session_start_event: None,
             project_trust_context: None,
         },
@@ -1184,6 +1184,100 @@ async fn keeps_the_current_session_serving_requests_when_a_switch_cannot_create_
         .prompt("after failed switch", Default::default())
         .await
         .unwrap();
-    let roles = entry_roles(&runtime.session().session_manager().lock());
+    let roles = entry_roles(&**runtime.session().session_manager().lock());
     assert_eq!(&roles[roles.len() - 2..], ["user", "assistant"]);
+}
+
+#[tokio::test]
+async fn js_new_session_setup_sees_only_the_new_session_and_with_session_runs_in_it() {
+    use pixy_core::core::extensions::{
+        ExtensionCommandContextActions, NewSessionOptions as ExtensionNewSession, SessionChange,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fresh.ts");
+    std::fs::write(
+        &path,
+        r#"
+        export default function (pi) {
+            pi.registerCommand("fresh", { handler: async (_args, ctx) => {
+                await ctx.newSession({
+                    setup: async (manager) => {
+                        manager.appendCustomEntry("seed", { n: 1 });
+                        manager.appendCustomEntry("count", { n: manager.getEntries().filter((entry) => entry.type === "message").length });
+                    },
+                    withSession: async (next) => {
+                        next.sendMessage({ customType: "from-with-session", content: "hi", display: false });
+                    },
+                });
+            } });
+        }"#,
+    )
+    .unwrap();
+    let environment =
+        pixy_core::core::session_environment::SessionEnvironment::new("/work", "/home", |_| None);
+    let fixture = create_runtime_fixture(setup_with(vec![
+        pixy_core::core::extensions::extension_factory(path, environment),
+    ]))
+    .await;
+    let runtime = fixture.runtime.clone();
+    let for_actions = runtime.clone();
+    runtime
+        .session()
+        .bind_extensions(ExtensionBindings {
+            command_context_actions: Some(ExtensionCommandContextActions {
+                new_session: Some(Arc::new(move |options: Option<ExtensionNewSession>| {
+                    let runtime = for_actions.clone();
+                    Box::pin(async move {
+                        runtime
+                            .new_session(options)
+                            .await
+                            .map(|change| SessionChange {
+                                cancelled: change.cancelled,
+                            })
+                            .map_err(|error| error.to_string())
+                    })
+                })),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await;
+    runtime
+        .session()
+        .session_manager()
+        .lock()
+        .append_message(user_message("old conversation"))
+        .unwrap();
+    let old_runner = runtime.session().extension_runner();
+    let command = old_runner.get_command("fresh").unwrap();
+    (command.command.options.handler)((String::new(), old_runner.create_command_context()))
+        .await
+        .unwrap();
+    let session = runtime.session();
+    let manager = session.session_manager();
+    let entries = manager.lock().get_entries();
+    let custom: Vec<(String, serde_json::Value)> = entries
+        .iter()
+        .filter(|entry| entry["type"] == "custom")
+        .map(|entry| {
+            (
+                entry["customType"].as_str().unwrap().to_owned(),
+                entry["data"].clone(),
+            )
+        })
+        .collect();
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["type"] == "custom_message"
+                && entry["customType"] == "from-with-session"),
+        "{entries:?}"
+    );
+    assert_eq!(
+        custom,
+        [
+            ("seed".to_owned(), json!({ "n": 1 })),
+            ("count".to_owned(), json!({ "n": 0 })),
+        ]
+    );
 }

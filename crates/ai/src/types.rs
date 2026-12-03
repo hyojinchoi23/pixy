@@ -779,14 +779,45 @@ pub struct StreamOptions {
     #[serde(skip)]
     pub session_env: ProviderEnv,
     #[serde(skip)]
+    pub working_dir: Option<std::path::PathBuf>,
+    #[serde(skip)]
+    pub spawn_env: Option<Arc<Vec<(String, String)>>>,
+    #[serde(skip)]
     pub signal: Option<tokio_util::sync::CancellationToken>,
     #[serde(skip)]
     pub auth: Option<Arc<crate::models::Models>>,
     #[serde(skip)]
     pub fetch: Option<Arc<dyn crate::utils::http::Fetch>>,
     #[serde(skip)]
+    pub http: Option<crate::utils::http::HttpConfig>,
+    #[serde(skip)]
+    pub extra_ca: Arc<crate::utils::http::ExtraCa>,
+    #[serde(skip)]
     pub hooks: Option<Arc<dyn StreamHooks>>,
 }
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeferredHandle {
+    pub provider: String,
+    pub model_id: String,
+    pub api: String,
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poll_after_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+}
+
+#[derive(Clone, Default)]
+pub struct DeferredFetchOptions {
+    pub stream: StreamOptions,
+    pub wait: Option<u64>,
+}
+
+pub type DeferredCancelOptions = StreamOptions;
 
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

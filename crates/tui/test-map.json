@@ -41,7 +41,15 @@
     "test/select-list.test.ts",
     "test/settings-list.test.ts",
     "test/markdown.test.ts",
-    "test/tui-alt-screen.test.ts"
+    "test/tui-alt-screen.test.ts",
+    "test/colors.test.ts",
+    "test/slice-graphemes.test.ts",
+    "test/tab-width.test.ts",
+    "test/terminal-colors.test.ts",
+    "test/truncate-to-width.test.ts",
+    "test/visible-width.test.ts",
+    "test/wrap-ansi.test.ts",
+    "test/native-clipboard-linux.test.ts"
   ],
   "test/fuzzy.test.ts": {
     "fuzzyMatch > empty query matches everything with score 0": "tests/it/fuzzy.rs::empty_query_matches_everything_with_score_0",
@@ -1244,5 +1252,137 @@
     "TuiAltScreen > keeps viewport scrolling while transcript search is focused": "tests/it/tui_alt_screen.rs::keeps_viewport_scrolling_while_transcript_search_is_focused",
     "TuiAltScreen > defers viewport keys to a focused list instead of scrolling the transcript (#7629)": "tests/it/tui_alt_screen.rs::defers_viewport_keys_to_a_focused_list_instead_of_scrolling_the_transcript",
     "TuiAltScreen > gives viewport keys back to the transcript when editor autocomplete closes (#7629)": "tests/it/tui_alt_screen.rs::gives_viewport_keys_back_to_the_transcript_when_editor_autocomplete_closes_hash_7629"
+  },
+  "test/colors.test.ts": {
+    "colors > parses hex and OKLCH colors and rejects everything else": "tests/it/colors.rs::parses_hex_and_oklch_colors_and_rejects_everything_else",
+    "colors > gamut-maps OKLCH to sRGB, including the lightness limits": "tests/it/colors.rs::gamut_maps_oklch_to_srgb_including_the_lightness_limits",
+    "colors > parses OKHSL colors and round-trips them": "tests/it/colors.rs::parses_okhsl_colors_and_round_trips_them",
+    "colors > styles text and closes sequences in reverse order": "tests/it/colors.rs::styles_text_and_closes_sequences_in_reverse_order"
+  },
+  "test/slice-graphemes.test.ts": {
+    "grapheme slicing > slices box drawing, arrows and CJK by cell": "tests/it/slice_graphemes.rs::slices_box_drawing_arrows_and_cjk_by_cell",
+    "grapheme slicing > keeps clusters that join standalone characters": "tests/it/slice_graphemes.rs::keeps_clusters_that_join_standalone_characters"
+  },
+  "test/tab-width.test.ts": {
+    "tab width accounting > keeps slice helper widths consistent with visible width": "tests/it/tab_width.rs::keeps_slice_helper_widths_consistent_with_visible_width",
+    "tab width accounting > does not carry cursor markers into later slices": "tests/it/tab_width.rs::does_not_carry_cursor_markers_into_later_slices",
+    "tab width accounting > continues to carry persistent styling into later slices": "tests/it/tab_width.rs::continues_to_carry_persistent_styling_into_later_slices",
+    "tab width accounting > keeps overlay segment widths consistent with visible width": "tests/it/tab_width.rs::keeps_overlay_segment_widths_consistent_with_visible_width",
+    "tab width accounting > keeps tabs inside terminal control sequences byte-identical": "tests/it/tab_width.rs::keeps_tabs_inside_terminal_control_sequences_byte_identical",
+    "tab width accounting > keeps tab-containing overlays on one physical terminal row": "tests/it/tab_width.rs::keeps_tab_containing_overlays_on_one_physical_terminal_row"
+  },
+  "test/terminal-colors.test.ts": {
+    "parseTerminalColorSchemeReport > parses color scheme reports": "tests/it/terminal_colors.rs::parses_color_scheme_reports",
+    "parseOscColorResponse > parses OSC 10, 11, and 4 replies": "tests/it/terminal_colors.rs::parses_osc_10_11_and_4_replies",
+    "TUI.queryTerminalColors > queries all colors in one write and consumes the replies": "tests/it/terminal_colors.rs::queries_all_colors_in_one_write_and_consumes_the_replies",
+    "TUI.queryTerminalColors > consumes delayed Ghostty color fragments without typing their tail or opening the editor": "tests/it/terminal_colors.rs::consumes_delayed_ghostty_color_fragments_without_typing_their_tail_or_opening_the_editor",
+    "TUI.queryTerminalColors > resolves on DA1 with the replies that arrived, in query order": "tests/it/terminal_colors.rs::resolves_on_da1_with_the_replies_that_arrived_in_query_order",
+    "TUI.queryTerminalColors > reports late replies after a timeout and consumes them until DA1": "tests/it/terminal_colors.rs::reports_late_replies_after_a_timeout_and_consumes_them_until_da1"
+  },
+  "test/truncate-to-width.test.ts": {
+    "truncateToWidth > keeps output within width for very large unicode input": "tests/it/visible_width.rs::keeps_output_within_width_for_very_large_unicode_input",
+    "truncateToWidth > preserves ANSI styling for kept text and resets before and after ellipsis": "tests/it/visible_width.rs::preserves_ansi_styling_for_kept_text_and_resets_before_and_after_ellipsis",
+    "truncateToWidth > closes a BEL-terminated OSC 8 link when truncating its label": "tests/it/visible_width.rs::closes_a_bel_terminated_osc_8_link_when_truncating_its_label",
+    "truncateToWidth > handles malformed ANSI escape prefixes without hanging": "tests/it/visible_width.rs::handles_malformed_ansi_escape_prefixes_without_hanging",
+    "truncateToWidth > clips wide ellipsis safely and brackets it with resets": "tests/it/visible_width.rs::clips_wide_ellipsis_safely_and_brackets_it_with_resets",
+    "truncateToWidth > returns the original text when it already fits even if ellipsis is too wide": "tests/it/visible_width.rs::returns_the_original_text_when_it_already_fits_even_if_ellipsis_is_too_wide",
+    "truncateToWidth > pads truncated output to requested width": "tests/it/visible_width.rs::pads_truncated_output_to_requested_width",
+    "truncateToWidth > adds a trailing reset when truncating without an ellipsis": "tests/it/visible_width.rs::adds_a_trailing_reset_when_truncating_without_an_ellipsis",
+    "truncateToWidth > keeps a contiguous prefix instead of skipping a wide grapheme and resuming later": "tests/it/visible_width.rs::keeps_a_contiguous_prefix_instead_of_skipping_a_wide_grapheme_and_resuming_later",
+    "visibleWidth > counts tabs inline and skips ANSI inline": "tests/it/visible_width.rs::counts_tabs_inline_and_skips_ansi_inline",
+    "visibleWidth > counts Indic conjunct spacing code points within grapheme clusters": "tests/it/visible_width.rs::counts_indic_conjunct_spacing_code_points_within_grapheme_clusters",
+    "visibleWidth > keeps ordinary combining marks zero-width": "tests/it/visible_width.rs::keeps_ordinary_combining_marks_zero_width",
+    "visibleWidth > keeps CJK and Japanese width accounting unchanged": "tests/it/visible_width.rs::keeps_cjk_and_japanese_width_accounting_unchanged",
+    "visibleWidth > counts Myanmar marks that terminals allocate cells for": "tests/it/visible_width.rs::counts_myanmar_marks_that_terminals_allocate_cells_for",
+    "visibleWidth > keeps Thai and Lao AM clusters at their normal cell width": "tests/it/visible_width.rs::keeps_thai_and_lao_am_clusters_at_their_normal_cell_width",
+    "visibleWidth > normalizes Thai and Lao AM vowels only for terminal output": "tests/it/visible_width.rs::normalizes_thai_and_lao_am_vowels_only_for_terminal_output"
+  },
+  "test/visible-width.test.ts": {
+    "visibleWidth > measures styled ASCII without counting escape sequences": "tests/it/visible_width.rs::measures_styled_ascii_without_counting_escape_sequences",
+    "visibleWidth > counts tabs as three columns in styled text": "tests/it/visible_width.rs::counts_tabs_as_three_columns_in_styled_text",
+    "visibleWidth > measures styled non-ASCII text": "tests/it/visible_width.rs::measures_styled_non_ascii_text",
+    "visibleWidth > treats unterminated escape sequences as zero-width control characters": "tests/it/visible_width.rs::treats_unterminated_escape_sequences_as_zero_width_control_characters"
+  },
+  "test/wrap-ansi.test.ts": {
+    "wrapTextWithAnsi > underline styling > should not apply underline style before the styled text": "tests/it/wrap_ansi.rs::should_not_apply_underline_style_before_the_styled_text",
+    "wrapTextWithAnsi > underline styling > should not have whitespace before underline reset code": "tests/it/wrap_ansi.rs::should_not_have_whitespace_before_underline_reset_code",
+    "wrapTextWithAnsi > underline styling > should not bleed underline to padding - each line should end with reset for underline only": "tests/it/wrap_ansi.rs::should_not_bleed_underline_to_padding_each_line_should_end_with_reset_for_underline_only",
+    "wrapTextWithAnsi > styled words at the wrap boundary > keeps the closing code on the wrapped line and drops the following space": "tests/it/wrap_ansi.rs::keeps_the_closing_code_on_the_wrapped_line_and_drops_the_following_space",
+    "wrapTextWithAnsi > styled words at the wrap boundary > does not re-open a style closed by the dropped space": "tests/it/wrap_ansi.rs::does_not_re_open_a_style_closed_by_the_dropped_space",
+    "wrapTextWithAnsi > styled words at the wrap boundary > does not exceed width for styled whitespace wider than the line": "tests/it/wrap_ansi.rs::does_not_exceed_width_for_styled_whitespace_wider_than_the_line",
+    "wrapTextWithAnsi > styled words at the wrap boundary > trims trailing spaces before the line-end reset when a long word follows": "tests/it/wrap_ansi.rs::trims_trailing_spaces_before_the_line_end_reset_when_a_long_word_follows",
+    "wrapTextWithAnsi > styled words at the wrap boundary > resets strikethrough at line end and restores it on the next line": "tests/it/wrap_ansi.rs::resets_strikethrough_at_line_end_and_restores_it_on_the_next_line",
+    "wrapTextWithAnsi > styled words at the wrap boundary > preserves background when resetting strikethrough at line end": "tests/it/wrap_ansi.rs::preserves_background_when_resetting_strikethrough_at_line_end",
+    "wrapTextWithAnsi > background color preservation > should preserve background color across wrapped lines without full reset": "tests/it/wrap_ansi.rs::should_preserve_background_color_across_wrapped_lines_without_full_reset",
+    "wrapTextWithAnsi > background color preservation > should reset underline but preserve background when wrapping underlined text inside background": "tests/it/wrap_ansi.rs::should_reset_underline_but_preserve_background_when_wrapping_underlined_text_inside_background",
+    "wrapTextWithAnsi > basic wrapping > should handle LF, CRLF, and CR line endings": "tests/it/wrap_ansi.rs::should_handle_lf_crlf_and_cr_line_endings",
+    "wrapTextWithAnsi > basic wrapping > should preserve ANSI state across CRLF and CR line endings": "tests/it/wrap_ansi.rs::should_preserve_ansi_state_across_crlf_and_cr_line_endings",
+    "wrapTextWithAnsi > basic wrapping > should wrap plain text correctly": "tests/it/wrap_ansi.rs::should_wrap_plain_text_correctly",
+    "wrapTextWithAnsi > basic wrapping > should break CJK runs at grapheme boundaries after Latin text": "tests/it/wrap_ansi.rs::should_break_cjk_runs_at_grapheme_boundaries_after_latin_text",
+    "wrapTextWithAnsi > basic wrapping > should preserve color codes when wrapping CJK runs": "tests/it/wrap_ansi.rs::should_preserve_color_codes_when_wrapping_cjk_runs",
+    "wrapTextWithAnsi > basic wrapping > should ignore OSC 133 semantic markers in visible width": "tests/it/wrap_ansi.rs::should_ignore_osc_133_semantic_markers_in_visible_width",
+    "wrapTextWithAnsi > basic wrapping > should ignore OSC sequences terminated with ST in visible width": "tests/it/wrap_ansi.rs::should_ignore_osc_sequences_terminated_with_st_in_visible_width",
+    "wrapTextWithAnsi > basic wrapping > should treat isolated regional indicators as width 2": "tests/it/wrap_ansi.rs::should_treat_isolated_regional_indicators_as_width_2",
+    "wrapTextWithAnsi > basic wrapping > should truncate trailing whitespace that exceeds width": "tests/it/wrap_ansi.rs::should_truncate_trailing_whitespace_that_exceeds_width",
+    "wrapTextWithAnsi > basic wrapping > should preserve color codes across wraps": "tests/it/wrap_ansi.rs::should_preserve_color_codes_across_wraps",
+    "wrapTextWithAnsi with OSC 8 hyperlinks > re-emits OSC 8 open at the start of continuation lines": "tests/it/wrap_ansi.rs::re_emits_osc_8_open_at_the_start_of_continuation_lines",
+    "wrapTextWithAnsi with OSC 8 hyperlinks > closes OSC 8 before each line break": "tests/it/wrap_ansi.rs::closes_osc_8_before_each_line_break",
+    "wrapTextWithAnsi with OSC 8 hyperlinks > preserves BEL terminators when wrapping OAuth-style hyperlinks": "tests/it/wrap_ansi.rs::preserves_bel_terminators_when_wrapping_oauth_style_hyperlinks",
+    "wrapTextWithAnsi with OSC 8 hyperlinks > does not emit OSC 8 sequences on lines that are outside the hyperlink": "tests/it/wrap_ansi.rs::does_not_emit_osc_8_sequences_on_lines_that_are_outside_the_hyperlink"
+  },
+  "$platforms": {
+    "test/native-clipboard-linux.test.ts": [
+      "linux"
+    ]
+  },
+  "test/native-clipboard-linux.test.ts": {
+    "native Linux clipboard > validates X11 incremental property metadata before accumulating bytes": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > bounds private clipboard work and preserves cleanup: concurrent": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > bounds private clipboard work and preserves cleanup: process-exit": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > bounds private clipboard work and preserves cleanup: worker-exit": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > keeps JS responsive during stalled X11 connection setup: getText": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > keeps JS responsive during stalled X11 connection setup: getImage": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > decodes X11 STRING as Latin-1": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > reads UTF8_STRING when X11 TARGETS is refused": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > returns null for empty X11 clipboards and text-only selections": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > preserves X11 Unicode and incremental text/image transfers": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > reports X11 transfer disconnect as an exception, not an unavailable display": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > reports X11 transfer timeout as an exception, not an unavailable display": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > frees partially received X11 text after invalid metadata": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > frees partially received X11 image after invalid metadata": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > times out stalled X11 text after a partial transfer without blocking JS": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    },
+    "native Linux clipboard > times out stalled X11 image after a partial transfer without blocking JS": {
+      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+    }
   }
 }

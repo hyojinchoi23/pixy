@@ -134,3 +134,7 @@ impl CredentialStore for RuntimeCredentials {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/internal/runtime_credentials.rs"]
+mod tests;

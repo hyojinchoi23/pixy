@@ -20,7 +20,7 @@ pub async fn question_terminal<R, W>(
     input: &mut R,
     output: &mut W,
     signal: &CancellationToken,
-    on_interrupt: Option<&mut dyn FnMut()>,
+    on_interrupt: Option<&mut (dyn FnMut() + Send)>,
 ) -> Result<String, TerminalQuestionError>
 where
     R: AsyncRead + Unpin,

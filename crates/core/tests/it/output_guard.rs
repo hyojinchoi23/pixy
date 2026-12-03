@@ -187,3 +187,58 @@ async fn queued_output_resumes_without_another_write() {
 
     assert_eq!(sink.written.lock().concat(), "request\n");
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn a_stalled_stderr_reader_does_not_block_the_runtime() {
+    use std::{
+        io::Read,
+        os::unix::net::UnixStream,
+        time::{Duration, Instant},
+    };
+
+    use pixy_core::core::output_guard::StdioOutputSink;
+
+    let (writer, mut reader) = UnixStream::pair().unwrap();
+    let guard = OutputGuard::new(Arc::new(StdioOutputSink::with_streams(
+        false,
+        std::io::sink(),
+        writer,
+    )));
+    let chunk = "e".repeat(1 << 16);
+    let total = 8usize;
+
+    let started = Instant::now();
+    for _ in 0..total {
+        guard.write_stderr(&chunk).unwrap();
+    }
+    assert!(started.elapsed() < Duration::from_millis(200));
+
+    let reading = tokio::task::spawn_blocking(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        let mut received = 0usize;
+        let mut buffer = vec![0u8; 1 << 16];
+        while received < total * (1 << 16) {
+            let read = reader.read(&mut buffer).unwrap();
+            assert!(read > 0);
+            received += read;
+        }
+        received
+    });
+    let (received, ()) = tokio::join!(async { reading.await.unwrap() }, guard.flush_stderr());
+    assert_eq!(received, total * (1 << 16));
+}
+
+#[test]
+fn a_single_stderr_write_larger_than_the_queue_limit_is_refused() {
+    use pixy_core::core::output_guard::StdioOutputSink;
+
+    let guard = OutputGuard::new(Arc::new(StdioOutputSink::with_streams(
+        false,
+        std::io::sink(),
+        std::io::sink(),
+    )));
+
+    assert!(guard.write_stderr(&"e".repeat(2 << 20)).is_err());
+    assert!(guard.write_stderr("small\n").is_ok());
+}

@@ -368,6 +368,6 @@ async fn surfaces_the_upstream_error_code_and_description_on_refresh_failure() {
         .expect("refresh should fail");
     assert_eq!(
         error.message,
-        "xAI OAuth token refresh failed (HTTP 400): invalid_grant: refresh token revoked"
+        "xAI OAuth token refresh failed (HTTP 400): invalid_grant"
     );
 }

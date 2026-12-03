@@ -1,0 +1,8 @@
+bin.name = "pixy"
+args = ["--list-models", "zzzz"]
+env.add.HOME = "home"
+env.add.PIXY_CODING_AGENT_DIR = "home/.pixy/agent"
+env.add.USERPROFILE = "home"
+status.code = 0
+fs.sandbox = true
+fs.base = "edge-list-models-none.in"

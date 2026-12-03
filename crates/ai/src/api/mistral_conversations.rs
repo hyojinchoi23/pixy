@@ -22,7 +22,7 @@ use crate::{
     utils::{
         error_body::truncate_error_text,
         event_stream::EventSender,
-        http::{Fetch, ReqwestFetch},
+        http::{Fetch, fetch_for_options},
         provider_retry::abortable,
         transcript::resolve_transcript,
     },
@@ -164,7 +164,7 @@ async fn run(
     let request = build_request(model, &payload, api_key, options)?;
     let fetch: &dyn Fetch = match base.fetch.as_deref() {
         Some(fetch) => fetch,
-        None => &ReqwestFetch::new()?,
+        None => &fetch_for_options(base)?,
     };
     let signal = base.signal.as_ref();
     let timeout_ms = base.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS);

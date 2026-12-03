@@ -4,7 +4,9 @@ pub mod json_parse;
 pub mod overflow;
 pub mod retry;
 pub mod transcript;
+pub mod validation;
 
+pub(crate) mod credential_http;
 pub(crate) mod error_body;
 pub use error_body::ProviderFailure;
 pub(crate) mod estimate;

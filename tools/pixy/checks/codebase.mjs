@@ -78,7 +78,7 @@ for (const file of scanRoots.flatMap((base) => walk(base)).filter(isHandWritten)
 			if (text.includes("*/")) inBlock = false;
 			return;
 		}
-		const code = text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+		const code = text.replace(/\br(#+)"[\s\S]*?"\1/g, '""').replace(/"(?:[^"\\]|\\.)*"/g, '""');
 		if (/\/\*(?![*!])/.test(code)) {
 			report(file, line, "P8 주석", text);
 			if (!code.includes("*/")) inBlock = true;

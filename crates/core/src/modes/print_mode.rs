@@ -21,7 +21,6 @@ use crate::{
             NavigateTreeOptions, NewSessionOptions, SessionChange, SwitchSessionOptions,
         },
         output_guard::OutputGuard,
-        session_manager::SessionStorage,
     },
     modes::{diagnostics_stderr::write_diagnostics_to_stderr, json_event::stringify_json_event},
     utils::json::stringify_compact,

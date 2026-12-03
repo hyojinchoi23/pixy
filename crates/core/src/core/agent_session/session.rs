@@ -31,7 +31,7 @@ use crate::core::{
     model_runtime::ModelRuntime,
     resource_loader::ResourceLoader,
     session_environment::SessionEnvironment,
-    session_manager::{SessionEntry, SessionManager, SessionStorage, get_latest_compaction_entry},
+    session_manager::{SessionEntry, SharedSession, get_latest_compaction_entry},
     settings_manager::SettingsManager,
     source_info::SourceInfo,
     system_prompt::{NormalizedBuildSystemPromptOptions, PromptDocsPaths},
@@ -104,6 +104,7 @@ pub(super) struct State {
     pub overflow_recovery_attempted: bool,
     pub retry_cancel: Option<CancellationToken>,
     pub retry_attempt: u32,
+    pub failed_response: Option<Arc<AssistantMessage>>,
     pub pending_bash_messages: Vec<Value>,
     pub bash_cancels: Vec<(u64, CancellationToken)>,
     pub next_bash_id: u64,
@@ -141,7 +142,7 @@ impl Drop for ReservationGuard {
 
 pub(super) struct Inner {
     pub agent: Agent,
-    pub session_manager: Arc<Mutex<SessionManager>>,
+    pub session_manager: SharedSession,
     pub settings: Arc<Mutex<SettingsManager>>,
     pub model_runtime: Arc<Mutex<ModelRuntime>>,
     pub resource_loader: Mutex<Box<dyn ResourceLoader + Send>>,
@@ -161,6 +162,7 @@ pub(super) struct Inner {
     pub idle: Notify,
     pub initial_stream_fn: pixy_agent::types::StreamFn,
     pub custom_stream: bool,
+    pub cache_warmer: Option<crate::core::cache_warmer::CacheWarmer>,
     pub unsubscribe_agent: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
@@ -253,6 +255,7 @@ impl AgentSession {
             overflow_recovery_attempted: false,
             retry_cancel: None,
             retry_attempt: 0,
+            failed_response: None,
             pending_bash_messages: Vec::new(),
             bash_cancels: Vec::new(),
             next_bash_id: 0,
@@ -289,8 +292,17 @@ impl AgentSession {
             idle: Notify::new(),
             initial_stream_fn,
             custom_stream: config.custom_stream,
+            cache_warmer: config.cache_warmer,
             unsubscribe_agent: Mutex::new(None),
         });
+        if let Some(warmer) = &inner.cache_warmer {
+            let weak = Arc::downgrade(&inner);
+            warmer.set_on_warmed(Some(Arc::new(move |entry| {
+                if let Some(inner) = weak.upgrade() {
+                    inner.emit(AgentSessionEvent::EntryAppended { entry });
+                }
+            })));
+        }
         let session = Self { inner };
         session.inner.subscribe_agent();
         session.inner.install_agent_hooks();
@@ -319,7 +331,7 @@ impl AgentSession {
         &self.inner.agent
     }
 
-    pub fn session_manager(&self) -> &Arc<Mutex<SessionManager>> {
+    pub fn session_manager(&self) -> &SharedSession {
         &self.inner.session_manager
     }
 
@@ -354,6 +366,10 @@ impl AgentSession {
 
     pub fn model(&self) -> Option<Arc<Model>> {
         self.inner.current_model()
+    }
+
+    pub fn routed_model(&self) -> Option<(Arc<Model>, Option<ThinkingLevel>)> {
+        self.inner.routed_model()
     }
 
     pub fn thinking_level(&self) -> ThinkingLevel {
@@ -436,6 +452,41 @@ impl AgentSession {
         self.inner.system_prompt()
     }
 
+    pub fn export_to_html(
+        &self,
+        output_path: Option<&Path>,
+        theme: Option<&crate::core::export_html::ExportTheme>,
+    ) -> Result<std::path::PathBuf, crate::core::export_html::ExportError> {
+        use crate::core::export_html::{
+            ExportAgentState, ExportOptions, ExportTheme, ExportToolInfo, export_session_to_html,
+        };
+        use futures::FutureExt;
+
+        let default_theme = ExportTheme::default();
+        let mut options = ExportOptions::new(theme.unwrap_or(&default_theme));
+        options.output_path = output_path.map(Path::to_path_buf);
+        let active = self.get_active_tool_names();
+        let tools = self
+            .get_all_tools()
+            .into_iter()
+            .filter(|tool| active.contains(&tool.name))
+            .map(|tool| ExportToolInfo {
+                name: tool.name,
+                description: tool.description,
+                parameters: tool.parameters,
+            })
+            .collect();
+        let state = ExportAgentState {
+            system_prompt: Some(self.system_prompt()),
+            tools: Some(tools),
+        };
+        let manager = self.inner.session_manager.lock();
+        // INFALLIBLE: the export future has no await point that can pend.
+        export_session_to_html(&self.inner.environment, &**manager, Some(&state), options)
+            .now_or_never()
+            .expect("export has no pending await")
+    }
+
     pub fn subscribe(
         &self,
         listener: impl Fn(&AgentSessionEvent) + Send + Sync + 'static,
@@ -457,7 +508,25 @@ impl AgentSession {
         })
     }
 
+    pub fn cache_warming_status(&self) -> Option<crate::core::cache_warmer::CacheWarmingStatus> {
+        self.inner
+            .cache_warmer
+            .as_ref()
+            .map(|warmer| warmer.status())
+    }
+
+    pub fn set_cache_warming_mode(&self, mode: &str) {
+        self.inner.settings.lock().set_cache_warming_mode(mode);
+        if let Some(warmer) = &self.inner.cache_warmer {
+            warmer.on_mode_changed();
+        }
+    }
+
     pub fn dispose(&self) {
+        if let Some(warmer) = &self.inner.cache_warmer {
+            warmer.set_on_warmed(None);
+            warmer.cancel();
+        }
         self.abort_retry();
         self.abort_compaction();
         self.abort_branch_summary();
@@ -485,6 +554,11 @@ impl AgentSession {
     }
 
     pub async fn abort(&self) {
+        self.begin_abort();
+        self.wait_for_idle().await;
+    }
+
+    pub(super) fn begin_abort(&self) {
         {
             let mut state = self.inner.state.lock();
             if state.is_agent_run_active {
@@ -501,7 +575,6 @@ impl AgentSession {
             }
         }
         self.inner.agent.abort();
-        self.wait_for_idle().await;
     }
 
     pub fn register_agent_loop(&self, driver: Arc<dyn AgentLoopDriver>) {
@@ -573,7 +646,7 @@ impl AgentSession {
     }
 
     pub fn get_context_usage(&self) -> Option<ContextUsage> {
-        let model = self.inner.current_model()?;
+        let model = self.inner.limits_model()?;
         let context_window = model.context_window;
         if context_window <= 0 {
             return None;
@@ -622,10 +695,12 @@ impl AgentSession {
     }
 
     pub fn get_session_stats(&self) -> SessionStats {
+        let context_usage = self.get_context_usage();
         let manager = self.inner.session_manager.lock();
         let mut stats = SessionStats {
             session_file: manager.get_session_file().map(Path::to_owned),
             session_id: manager.get_session_id().to_owned(),
+            context_usage,
             ..SessionStats::default()
         };
         let mut tokens = SessionTokens::default();
@@ -695,6 +770,19 @@ impl Inner {
             || state.branch_summary_cancel.is_some()
     }
 
+    pub(super) fn limits_resize_options(
+        &self,
+    ) -> Option<crate::utils::image_resize::ImageResizeOptions> {
+        self.limits_model().and_then(|model| {
+            model
+                .input_limits
+                .as_ref()
+                .and_then(|limits| limits.images.as_ref())
+                .and_then(|images| images.resize.as_ref())
+                .map(crate::core::tools::read::resize_options_from_model)
+        })
+    }
+
     pub(super) fn current_model(&self) -> Option<Arc<Model>> {
         let model = self.agent.state().model;
         (!(model.provider == "unknown" && model.id == "unknown")).then_some(model)
@@ -720,11 +808,7 @@ impl Inner {
 
     pub(super) fn refresh_finalized_context(&self) {
         let projection = self.session_manager.lock().build_session_projection();
-        let messages = projection
-            .messages
-            .iter()
-            .filter_map(super::convert::from_core)
-            .collect();
+        let messages = self.adopt_projection(&projection);
         self.agent.set_messages(messages);
     }
 

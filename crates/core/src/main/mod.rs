@@ -1,4 +1,7 @@
+pub mod commands;
+pub mod console;
 pub mod entry;
+pub mod session_select;
 
 use std::io;
 

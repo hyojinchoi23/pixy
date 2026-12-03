@@ -101,7 +101,80 @@
     "test/openrouter-images.test.ts",
     "test/typesafe-system-one.test.ts",
     "test/overflow.test.ts",
-    "test/retry.test.ts"
+    "test/retry.test.ts",
+    "test/clamp-max-tokens.test.ts",
+    "test/context-estimate.test.ts",
+    "test/lax-message-content.test.ts",
+    "test/sse.test.ts",
+    "test/strict-tool-limits.test.ts",
+    "test/json-parse.test.ts",
+    "test/event-stream.test.ts",
+    "test/identity.test.ts",
+    "test/text.test.ts",
+    "test/error-body.test.ts",
+    "test/uuid.test.ts",
+    "test/compat-env.test.ts",
+    "test/context-overflow.test.ts",
+    "test/lazy-module-load.test.ts",
+    "test/message-types.test.ts",
+    "test/supports-xhigh.test.ts",
+    "test/max-thinking.test.ts",
+    "test/fireworks-models.test.ts",
+    "test/openrouter-cost.test.ts",
+    "test/openrouter-reasoning-options.test.ts",
+    "test/model-cost-tiers.test.ts",
+    "test/image-model-data.test.ts",
+    "test/claude-model-generation.test.ts",
+    "test/fireworks-model-generation.test.ts",
+    "test/opencode-model-generation.test.ts",
+    "test/reasoning-options.test.ts",
+    "test/xai-responses.test.ts",
+    "test/github-copilot-request-size-overflow.test.ts",
+    "test/qwen-token-plan-models.test.ts",
+    "test/streaming-json.test.ts",
+    "test/provider-retry.test.ts",
+    "test/provider-error-body-passthrough.test.ts",
+    "test/provider-error-body-regression.test.ts",
+    "test/system-message-replay.test.ts",
+    "test/transform-messages-cross-model-thinking.test.ts",
+    "test/transform-messages-copilot-openai-to-anthropic.test.ts",
+    "test/stream.test.ts",
+    "test/node-http-proxy.test.ts",
+    "test/validation.test.ts",
+    "test/validation-probes.test.ts",
+    "test/openai-completions-cache-control-format.test.ts",
+    "test/openai-completions-provider-stream-event.test.ts",
+    "test/openai-completions-response-model.test.ts",
+    "test/openai-completions-retry.test.ts",
+    "test/openai-completions-thinking-as-text.test.ts",
+    "test/openai-completions-vllm-priority.test.ts",
+    "test/openai-completions-non-null-assistant-content.test.ts",
+    "test/openai-completions-tool-result-images.test.ts",
+    "test/openai-completions-reasoning.test.ts",
+    "test/openai-completions-reasoning-opaque.test.ts",
+    "test/openai-completions-thinking-token-budget.test.ts",
+    "test/openai-completions-reasoning-details.test.ts",
+    "test/openai-completions-raw-stop-reason.test.ts",
+    "test/openai-completions-empty-tools.test.ts",
+    "test/openai-completions-prompt-cache.test.ts",
+    "test/openai-completions-tool-choice.test.ts",
+    "test/openai-responses-compat.test.ts",
+    "test/openai-responses-terminal-event.test.ts",
+    "test/openai-responses-chatgpt-sign-in.test.ts",
+    "test/openai-responses-empty-tool-result.test.ts",
+    "test/openai-responses-foreign-toolcall-id.test.ts",
+    "test/openai-responses-message-id.test.ts",
+    "test/openai-responses-input-transformations.test.ts",
+    "test/openai-responses-mid-convo-effort.test.ts",
+    "test/openai-responses-namespace.test.ts",
+    "test/openai-responses-partial-json-cleanup.test.ts",
+    "test/openai-responses-prompt-cache.test.ts",
+    "test/openai-responses-tool-call-replay.test.ts",
+    "test/openai-responses-usage-limit.test.ts",
+    "test/classifier-models.test.ts",
+    "test/images-models.test.ts",
+    "test/constrained-sampling.test.ts",
+    "test/openai-codex-stream.test.ts"
   ],
   "test/oauth-auth.test.ts": {
     "OAuthAuth adapters > keeps the extension OAuth barrel free of built-in flow implementations": {
@@ -109,9 +182,7 @@
     },
     "OAuthAuth adapters > identifies only subscription-backed OAuth flows as subscriptions": "tests/it/oauth_auth.rs::identifies_only_subscription_backed_oauth_flows_as_subscriptions",
     "OAuthAuth adapters > anthropic toAuth derives the api key from the access token": "tests/it/oauth_auth.rs::anthropic_to_auth_derives_api_key_from_access_token",
-    "OAuthAuth adapters > OpenAI exposes ChatGPT OAuth alongside API-key auth": {
-      "deferred": "ChatGPT OAuth 어댑터 이식 때 옮김"
-    },
+    "OAuthAuth adapters > OpenAI exposes ChatGPT OAuth alongside API-key auth": "tests/it/oauth_auth.rs::openai_exposes_chatgpt_oauth_alongside_api_key_auth",
     "OAuthAuth adapters > openai-codex toAuth derives the api key from the access token": "tests/it/oauth_auth.rs::codex_to_auth_derives_api_key_from_access_token",
     "OAuthAuth adapters > openrouter derives the api key and keeps the permanent credential on refresh": "tests/it/openrouter_oauth.rs::keeps_the_permanent_credential_on_refresh_and_derives_the_api_key",
     "OAuthAuth adapters > xAI toAuth derives the api key from the access token": "tests/it/oauth_auth.rs::xai_to_auth_derives_api_key_from_access_token",
@@ -1481,7 +1552,7 @@
   },
   "test/bedrock-proxy-credentials.test.ts": {
     "bedrock proxy credentials > resolves profile credentials through the configured proxy": {
-      "deferred": "프록시 경유 SSO 프로필 자격 증명 해석은 Rust에 없음(ReqwestFetch는 프록시를 쓰지 않고 SSO·assume-role 프로필은 아직 지원하지 않음). 프록시와 SSO 자격 증명 이식 때 옮김"
+      "deferred": "SSO·assume-role 프로필 해석은 이식됨(tests/it/bedrock/credentials.rs). 이 시험이 확인하는 프록시 경유 자격 증명 요청은 ReqwestFetch가 프록시를 쓰지 않아 대상별 프록시 이식(w-net) 때 옮김"
     }
   },
   "test/bedrock-raw-stop-reason.test.ts": {
@@ -1720,5 +1791,1394 @@
     "retryAssistantCall > emits onRetryAttemptStart after backoff before each retried call": "tests/it/retry.rs::emits_on_retry_attempt_start_after_backoff_before_each_retried_call",
     "retryAssistantCall > aborts backoff sleep via signal, returns an aborted message, and emits onRetryFinished(false)": "tests/it/retry.rs::aborts_backoff_sleep_via_signal_returns_an_aborted_message_and_emits_on_retry_finished_false",
     "provider retry classification > does not match status codes inside ids or longer numbers: 400 image exceeds 5 MB maximum: 5316784 bytes > 5242880 bytes": "tests/it/retry.rs::does_not_match_status_codes_inside_ids_or_longer_numbers"
+  },
+  "test/clamp-max-tokens.test.ts": {
+    "clampMaxTokensToContext > leaves at least 4096 tokens unused for small inputs": "src/api/ported_tests/clamp_max_tokens.rs::leaves_at_least_4096_tokens_unused_for_small_inputs",
+    "clampMaxTokensToContext > keeps the model output limit when it already fits": "src/api/ported_tests/clamp_max_tokens.rs::keeps_the_model_output_limit_when_it_already_fits",
+    "clampMaxTokensToContext > sends up to 32768 tokens when the proportional margin leaves no room": "src/api/ported_tests/clamp_max_tokens.rs::sends_up_to_32768_tokens_when_the_proportional_margin_leaves_no_room",
+    "clampMaxTokensToContext > uses the real room minus 4096 when less than 32768 tokens fit": "src/api/ported_tests/clamp_max_tokens.rs::uses_the_real_room_minus_4096_when_less_than_32768_tokens_fit",
+    "clampMaxTokensToContext > keeps only the fixed 4096 margin for small windows": "src/api/ported_tests/clamp_max_tokens.rs::keeps_only_the_fixed_4096_margin_for_small_windows",
+    "clampMaxTokensToContext > sends 1 token when the input already exceeds the window": "src/api/ported_tests/clamp_max_tokens.rs::sends_1_token_when_the_input_already_exceeds_the_window",
+    "clampMaxTokensToContext > leaves 15% of the input unused so an OpenRouter overcount still fits (#10497)": "src/api/ported_tests/clamp_max_tokens.rs::leaves_15_of_the_input_unused_so_an_open_router_overcount_still_fits_10497"
+  },
+  "test/context-estimate.test.ts": {
+    "context token estimation > reserves 3.5 characters per token for new text when limiting output": "src/api/ported_tests/context_estimate.rs::reserves_3_5_characters_per_token_for_new_text_when_limiting_output",
+    "context token estimation > ignores stale assistant usage after a newer message is inserted before it": "src/api/ported_tests/context_estimate.rs::ignores_stale_assistant_usage_after_a_newer_message_is_inserted_before_it",
+    "context token estimation > uses assistant usage again after a response to the inserted context": "src/api/ported_tests/context_estimate.rs::uses_assistant_usage_again_after_a_response_to_the_inserted_context"
+  },
+  "test/lax-message-content.test.ts": {
+    "lax message content handling > normalizes null/missing content to an empty array instead of crashing": "src/api/ported_tests/lax_message_content.rs::normalizes_null_missing_content_to_an_empty_array_instead_of_crashing"
+  },
+  "test/sse.test.ts": {
+    "SseDecoder > gives the same events for every chunking and line ending": "src/api/ported_tests/sse_decoder.rs::gives_the_same_events_for_every_chunking_and_line_ending",
+    "SseDecoder > does not end an event at a CRLF split across chunks": "src/api/ported_tests/sse_decoder.rs::does_not_end_an_event_at_a_crlf_split_across_chunks",
+    "SseDecoder > does not carry an empty event name into the next event": "src/api/ported_tests/sse_decoder.rs::does_not_carry_an_empty_event_name_into_the_next_event",
+    "SseDecoder > drops comment lines of events without data": "src/api/ported_tests/sse_decoder.rs::drops_comment_lines_of_events_without_data"
+  },
+  "test/strict-tool-limits.test.ts": {
+    "strict tool limit sessions > remembers marked sessions until their cleanup": "src/api/ported_tests/session_limits.rs::remembers_marked_sessions_until_their_cleanup",
+    "strict tool limit sessions > drops the oldest session beyond 10,000": "src/api/ported_tests/session_limits.rs::drops_the_oldest_session_beyond_10_000"
+  },
+  "test/json-parse.test.ts": {
+    "parseStreamingJson > keeps invalid \\u escapes as literal text without dropping fields": "tests/it/json_parse.rs::keeps_invalid_u_escapes_as_literal_text_without_dropping_fields",
+    "parseStreamingJson > decodes valid \\u escapes": "tests/it/json_parse.rs::decodes_valid_u_escapes",
+    "parseStreamingJson > omits a \\u escape that is cut off mid-stream": "tests/it/json_parse.rs::omits_a_u_escape_that_is_cut_off_mid_stream",
+    "parseToolCallArguments > parses complete JSON and repairs invalid escapes": "tests/it/json_parse.rs::parses_complete_json_and_repairs_invalid_escapes",
+    "parseToolCallArguments > uses empty arguments for empty text": "tests/it/json_parse.rs::uses_empty_arguments_for_empty_text",
+    "parseToolCallArguments > does not keep the valid prefix of malformed JSON": "tests/it/json_parse.rs::does_not_keep_the_valid_prefix_of_malformed_json",
+    "parseToolCallArguments > does not complete cut-off JSON": "tests/it/json_parse.rs::does_not_complete_cut_off_json",
+    "parseToolCallArguments > rejects JSON that is not an object": "tests/it/json_parse.rs::rejects_json_that_is_not_an_object"
+  },
+  "test/event-stream.test.ts": {
+    "EventStream > drains buffered events in order and ignores events pushed after completion": {
+      "excluded": "Rust는 mpsc 채널 기반 AssistantMessageEventStream만 있고 제네릭 EventStream 클래스가 없음. 순서·종료 동작은 채널 의미와 event_stream_settle 시험이 확인함"
+    },
+    "EventStream > preserves order when events arrive after buffered draining starts": {
+      "excluded": "Rust는 mpsc 채널 기반 AssistantMessageEventStream만 있고 제네릭 EventStream 클래스가 없음. 순서·종료 동작은 채널 의미와 event_stream_settle 시험이 확인함"
+    },
+    "EventStream > delivers events to waiting consumers in registration order": {
+      "excluded": "Rust는 mpsc 채널 기반 AssistantMessageEventStream만 있고 제네릭 EventStream 클래스가 없음. 순서·종료 동작은 채널 의미와 event_stream_settle 시험이 확인함"
+    },
+    "EventStream > drains buffered events after end and resolves the explicit result": {
+      "excluded": "Rust는 mpsc 채널 기반 AssistantMessageEventStream만 있고 제네릭 EventStream 클래스가 없음. 순서·종료 동작은 채널 의미와 event_stream_settle 시험이 확인함"
+    },
+    "EventStream > wakes all waiting consumers when ended without a result": {
+      "excluded": "Rust는 mpsc 채널 기반 AssistantMessageEventStream만 있고 제네릭 EventStream 클래스가 없음. 순서·종료 동작은 채널 의미와 event_stream_settle 시험이 확인함"
+    },
+    "AssistantMessageEventStream timing > sets durationMs on the final done or error message of a response it saw start": "tests/it/event_stream_timing.rs::sets_duration_ms_on_the_final_done_or_error_message_of_a_response_it_saw_start",
+    "AssistantMessageEventStream timing > keeps an existing duration, so a forwarding stream keeps the inner measurement": "tests/it/event_stream_timing.rs::keeps_an_existing_duration_so_a_forwarding_stream_keeps_the_inner_measurement",
+    "AssistantMessageEventStream timing > leaves a message untimed when it started before the stream, such as a fetched deferred result": "tests/it/event_stream_timing.rs::leaves_a_message_untimed_when_it_started_before_the_stream_such_as_a_fetched_deferred_result",
+    "AssistantMessageEventStream timing > does not time a message pushed after the stream completed": {
+      "excluded": "Rust EventSender는 finish·end가 소유권을 소비해 완료 뒤 push가 타입으로 불가능함"
+    }
+  },
+  "test/identity.test.ts": {
+    "client identity > keeps the version constant in sync with package.json": "src/api/ported_tests/identity.rs::keeps_the_version_constant_in_sync_with_package_json",
+    "client identity > formats user agents": "src/api/ported_tests/identity.rs::formats_user_agents",
+    "client identity > merges identities field by field": "src/api/ported_tests/identity.rs::merges_identities_field_by_field",
+    "client identity > sends no attribution unless enabled": "src/api/ported_tests/identity.rs::sends_no_attribution_unless_enabled",
+    "client identity > attributes OpenRouter requests": "src/api/ported_tests/identity.rs::attributes_open_router_requests",
+    "client identity > attributes NVIDIA NIM requests with a capitalized name and OpenCode requests with the name": "src/api/ported_tests/identity.rs::attributes_nvidia_nim_requests_with_a_capitalized_name_and_open_code_requests_with_the_name",
+    "client identity > does not attribute NVIDIA models routed through gateways to NVIDIA": "src/api/ported_tests/identity.rs::does_not_attribute_nvidia_models_routed_through_gateways_to_nvidia",
+    "client identity in requests > applies the identity below model and request headers": "tests/it/identity.rs::applies_the_identity_below_model_and_request_headers",
+    "client identity in requests > keeps impersonating model headers over the identity User-Agent": "tests/it/identity.rs::keeps_impersonating_model_headers_over_the_identity_user_agent",
+    "client identity in requests > merges request identity over the Models and wrapper identities": {
+      "deferred": "Rust Models에는 withClientIdentity 래퍼가 없고 요청 identity 병합만 있음. 래퍼를 이식할 때 옮김"
+    },
+    "client identity in requests > sends the OpenCode session header to custom providers pointing at OpenCode": "src/api/ported_tests/identity.rs::sends_the_open_code_session_header_to_custom_providers_pointing_at_open_code"
+  },
+  "test/text.test.ts": {
+    "contentText > extracts assistant text blocks": {
+      "deferred": "Rust ai에는 AssistantContent용 contentText 공개 함수가 없음(core가 따로 가진 assistant_text만 있음). 공개 API 정리 때 옮김"
+    },
+    "contentText > supports custom separators": {
+      "deferred": "Rust ai에는 구분자를 받는 contentText가 없음(content_text는 줄바꿈 고정). 공개 API 정리 때 옮김"
+    },
+    "contentText > passes string content through": "src/api/ported_tests/text.rs::passes_string_content_through",
+    "contentText > extracts text from tool-result content": "src/api/ported_tests/text.rs::extracts_text_from_tool_result_content"
+  },
+  "test/error-body.test.ts": {
+    "normalizeProviderError > extracts status and body from a Mistral-shaped error": {
+      "excluded": "JS SDK 예외 객체(Mistral·openai·genai·Bedrock)의 모양을 정규화하는 시험이라 Rust에는 해당 없음. Rust 어댑터는 HTTP 상태와 본문을 ProviderFailure로 직접 받음"
+    },
+    "normalizeProviderError > reads the parsed body off an openai APIError when the message is opaque": {
+      "excluded": "JS SDK 예외 객체의 모양을 정규화하는 시험이라 Rust에는 해당 없음"
+    },
+    "normalizeProviderError > preserves the message when @google/genai already folds the body into it": {
+      "excluded": "JS SDK 예외 객체의 모양을 정규화하는 시험이라 Rust에는 해당 없음"
+    },
+    "normalizeProviderError > extracts status and body from a Bedrock-shaped ServiceException": {
+      "excluded": "JS SDK 예외 객체(Mistral·openai·genai·Bedrock)의 모양을 정규화하는 시험이라 Rust에는 해당 없음. Rust 어댑터는 HTTP 상태와 본문을 ProviderFailure로 직접 받음"
+    },
+    "normalizeProviderError > ignores a Bedrock response stream instead of serializing its internals": {
+      "excluded": "JS SDK 예외 객체(스트림·클래스 인스턴스)를 정규화하는 시험이라 Rust에는 해당 없음"
+    },
+    "normalizeProviderError > ignores a class-instance response body without a pipe method instead of serializing it": {
+      "excluded": "JS SDK 예외 객체(스트림·클래스 인스턴스)를 정규화하는 시험이라 Rust에는 해당 없음"
+    },
+    "normalizeProviderError > ignores a class-instance `error` field instead of serializing it": {
+      "excluded": "JS SDK 예외 객체(스트림·클래스 인스턴스)를 정규화하는 시험이라 Rust에는 해당 없음"
+    },
+    "normalizeProviderError > still surfaces a plain parsed JSON body object": {
+      "excluded": "JS SDK 예외 객체의 모양을 정규화하는 시험이라 Rust에는 해당 없음"
+    },
+    "normalizeProviderError > JSON-stringifies a non-Error thrown value": {
+      "excluded": "JS 비-Error 던짐 값의 정규화 시험이라 Rust에는 해당 없음"
+    },
+    "normalizeProviderError > treats an empty parsed body object as no body": {
+      "excluded": "JS SDK 예외 객체의 모양을 정규화하는 시험이라 Rust에는 해당 없음"
+    },
+    "normalizeProviderError > truncates the body at the cap": "src/api/ported_tests/error_body.rs::truncates_the_body_at_the_cap",
+    "normalizeProviderError > sets messageCarriesBody when the message already contains the extracted body": "src/api/ported_tests/error_body.rs::sets_message_carries_body_when_the_message_already_contains_the_extracted_body",
+    "formatProviderError > surfaces status and body without a prefix": "src/api/ported_tests/error_body.rs::surfaces_status_and_body_without_a_prefix",
+    "formatProviderError > applies a provider prefix with status and body": "src/api/ported_tests/error_body.rs::applies_a_provider_prefix_with_status_and_body",
+    "formatProviderError > preserves the message (with prefix + status) when it already carries the body": "src/api/ported_tests/error_body.rs::preserves_the_message_with_prefix_status_when_it_already_carries_the_body",
+    "formatProviderError > returns the bare message for a non-Error value": "src/api/ported_tests/error_body.rs::returns_the_bare_message_for_a_non_error_value",
+    "truncateErrorText > keeps an excerpt that does not hold the whole body alive": "src/api/ported_tests/error_body.rs::keeps_an_excerpt_that_does_not_hold_the_whole_body_alive",
+    "connection error cause detail > appends the deepest cause of a connection error with no status or body": {
+      "excluded": "JS Error.cause 연쇄를 따라가는 withCauseDetail 전용 시험이라 Rust에는 해당 없음(reqwest 오류 사슬은 connection_error가 처리)"
+    },
+    "connection error cause detail > adds the error code when the cause message lacks it": {
+      "excluded": "JS Error.cause 연쇄와 errno code를 다루는 withCauseDetail 전용 시험이라 Rust에는 해당 없음"
+    },
+    "connection error cause detail > leaves errors without a cause unchanged": {
+      "excluded": "JS Error.cause 연쇄를 다루는 withCauseDetail 전용 시험이라 Rust에는 해당 없음"
+    },
+    "connection error cause detail > surfaces the reason from a real openai SDK connection failure": "tests/it/connection_error.rs::surfaces_the_reason_from_a_real_connection_failure"
+  },
+  "test/uuid.test.ts": {
+    "uuidv7 > generates ordered UUIDv7s while preserving follower timestamps": {
+      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+    },
+    "uuidv7 > uses fresh randomness for every UUID tail": {
+      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+    },
+    "uuidv7 > accepts timestamp boundary 0": {
+      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+    },
+    "uuidv7 > accepts timestamp boundary 281474976710655": {
+      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+    },
+    "uuidv7 > rejects invalid timestamp -1": {
+      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+    },
+    "uuidv7 > rejects invalid timestamp 281474976710656": {
+      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+    },
+    "uuidv7 > rejects invalid timestamp 1.5": {
+      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+    },
+    "uuidv7 > rejects invalid timestamp NaN": {
+      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+    },
+    "uuidv7 > rejects invalid timestamp Infinity": {
+      "excluded": "Rust는 uuid 크레이트의 v7 생성기를 쓰고 직접 구현한 uuidv7이 없어 시계·난수 주입 시험이 해당 없음"
+    }
+  },
+  "test/compat-env.test.ts": {
+    "compat legacy API fallback > dispatches unknown providers through the legacy API registry": {
+      "excluded": "compat.ts의 프로세스 전역 API 등록소(registerApiProvider)는 P1(세션 상태는 세션 소유)에 따라 이식하지 않음"
+    }
+  },
+  "test/context-overflow.test.ts": {
+    "Context overflow error handling > Ollama (local) > gpt-oss:20b - should detect overflow via isContextOverflow (ollama silently truncates)": {
+      "excluded": "로컬 Ollama 서버와 실제 모델을 부르는 실서비스 시험이라 키·서버 없이는 돌지 않음. 오류 문구 판정은 overflow 시험이 확인함"
+    }
+  },
+  "test/lazy-module-load.test.ts": {
+    "lazy provider module loading > does not load provider SDKs when importing the root barrel": {
+      "excluded": "Node 모듈 로딩 훅으로 무거운 의존성이 로드되지 않는지 보는 시험이라 Rust에는 해당 없음"
+    },
+    "lazy provider module loading > does not load provider SDKs when building all builtin providers": {
+      "excluded": "Node 모듈 로딩 훅으로 무거운 의존성이 로드되지 않는지 보는 시험이라 Rust에는 해당 없음"
+    },
+    "lazy provider module loading > does not load provider SDKs when importing the compat entrypoint": {
+      "excluded": "Node 모듈 로딩 훅으로 무거운 의존성이 로드되지 않는지 보는 시험이라 Rust에는 해당 없음"
+    },
+    "lazy provider module loading > loads only the Anthropic SDK when streaming through the lazy API wrapper": {
+      "excluded": "Node 모듈 로딩 훅으로 무거운 의존성이 로드되지 않는지 보는 시험이라 Rust에는 해당 없음"
+    },
+    "lazy provider module loading > loads only the Anthropic SDK when dispatching through streamSimple": {
+      "excluded": "Node 모듈 로딩 훅으로 무거운 의존성이 로드되지 않는지 보는 시험이라 Rust에는 해당 없음"
+    }
+  },
+  "test/message-types.test.ts": {
+    "message JSON types > preserves JSON-compatible detail types without requiring index signatures": {
+      "excluded": "TypeScript 타입(JsonValue 제네릭)만 확인하는 시험이라 Rust에는 해당 없음"
+    },
+    "message JSON types > rejects non-JSON detail types": {
+      "excluded": "TypeScript 타입(JsonValue 제네릭)만 확인하는 시험이라 Rust에는 해당 없음"
+    }
+  },
+  "test/supports-xhigh.test.ts": {
+    "getSupportedThinkingLevels > includes max but not xhigh for Anthropic Opus 4.6 on anthropic-messages API": "tests/it/supports_xhigh.rs::includes_max_but_not_xhigh_for_anthropic_opus_4_6_on_anthropic_messages_api",
+    "getSupportedThinkingLevels > includes xhigh and max for Anthropic Opus 4.8 on anthropic-messages API": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_anthropic_opus_4_8_on_anthropic_messages_api",
+    "getSupportedThinkingLevels > includes xhigh and max for Anthropic Opus 5 on anthropic-messages API": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_anthropic_opus_5_on_anthropic_messages_api",
+    "getSupportedThinkingLevels > includes Claude Opus 5.5 with its always-on effort levels and official pricing": "tests/it/supports_xhigh.rs::includes_claude_opus_5_5_with_its_always_on_effort_levels_and_official_pricing",
+    "getSupportedThinkingLevels > includes Claude Sonnet 5.5 with managed effort levels and official pricing": "tests/it/supports_xhigh.rs::includes_claude_sonnet_5_5_with_managed_effort_levels_and_official_pricing",
+    "getSupportedThinkingLevels > includes max but not xhigh for Anthropic Sonnet 4.6 on anthropic-messages API": "tests/it/supports_xhigh.rs::includes_max_but_not_xhigh_for_anthropic_sonnet_4_6_on_anthropic_messages_api",
+    "getSupportedThinkingLevels > includes xhigh and max for Anthropic Sonnet 5 on anthropic-messages API": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_anthropic_sonnet_5_on_anthropic_messages_api",
+    "getSupportedThinkingLevels > includes xhigh and max but not off for Anthropic Claude Fable 5 on anthropic-messages API": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_but_not_off_for_anthropic_claude_fable_5_on_anthropic_messages_api",
+    "getSupportedThinkingLevels > does not include xhigh or max for Claude Haiku 4.5": "tests/it/supports_xhigh.rs::does_not_include_xhigh_or_max_for_claude_haiku_4_5",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-5.6-sol models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-5.6-terra models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-5.6-luna models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-6-astra models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-6-sol models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-6-luna models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-6.1-sol models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-6.1-terra models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-6.2-astra models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh for openai-codex gpt-6.2-sol models": "tests/it/supports_xhigh.rs::includes_xhigh_for_openai_codex_models",
+    "getSupportedThinkingLevels > includes xhigh and max for OpenAI gpt-5.6-sol models": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_openai_models",
+    "getSupportedThinkingLevels > includes xhigh and max for OpenAI gpt-5.6-terra models": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_openai_models",
+    "getSupportedThinkingLevels > includes xhigh and max for OpenAI gpt-5.6-luna models": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_openai_models",
+    "getSupportedThinkingLevels > includes xhigh and max for OpenAI gpt-6-sol models": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_openai_models",
+    "getSupportedThinkingLevels > includes xhigh and max for OpenAI gpt-6-luna models": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_openai_models",
+    "getSupportedThinkingLevels > includes xhigh and max for OpenAI gpt-6.1-terra models": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_openai_models",
+    "getSupportedThinkingLevels > does not support off for gpt-6.1-sol": "tests/it/supports_xhigh.rs::does_not_support_off_for_gpt_6_1_sol_and_gpt_6_2",
+    "getSupportedThinkingLevels > does not support off for gpt-6.2-astra": "tests/it/supports_xhigh.rs::does_not_support_off_for_gpt_6_1_sol_and_gpt_6_2",
+    "getSupportedThinkingLevels > does not support off for gpt-6.2-sol": "tests/it/supports_xhigh.rs::does_not_support_off_for_gpt_6_1_sol_and_gpt_6_2",
+    "getSupportedThinkingLevels > supports off but not minimal for GPT-6.1 Terra": "tests/it/supports_xhigh.rs::supports_off_but_not_minimal_for_gpt_6_1_terra",
+    "getSupportedThinkingLevels > includes official metadata for OpenAI and Codex gpt-6-sol": "tests/it/supports_xhigh.rs::includes_official_metadata_for_openai_and_codex_models",
+    "getSupportedThinkingLevels > includes official metadata for OpenAI and Codex gpt-6-luna": "tests/it/supports_xhigh.rs::includes_official_metadata_for_openai_and_codex_models",
+    "getSupportedThinkingLevels > includes official metadata for OpenAI and Codex gpt-6.1-sol": "tests/it/supports_xhigh.rs::includes_official_metadata_for_openai_and_codex_models",
+    "getSupportedThinkingLevels > includes official metadata for OpenAI and Codex gpt-6.1-terra": "tests/it/supports_xhigh.rs::includes_official_metadata_for_openai_and_codex_models",
+    "getSupportedThinkingLevels > includes official metadata for OpenAI and Codex gpt-6.2-astra": "tests/it/supports_xhigh.rs::includes_official_metadata_for_openai_and_codex_models",
+    "getSupportedThinkingLevels > includes official metadata for OpenAI and Codex gpt-6.2-sol": "tests/it/supports_xhigh.rs::includes_official_metadata_for_openai_and_codex_models",
+    "getSupportedThinkingLevels > uses the Azure Foundry 1.05M context window for gpt-6-astra": "tests/it/supports_xhigh.rs::uses_the_azure_foundry_1_05m_context_window",
+    "getSupportedThinkingLevels > uses the Azure Foundry 1.05M context window for gpt-6-luna": "tests/it/supports_xhigh.rs::uses_the_azure_foundry_1_05m_context_window",
+    "getSupportedThinkingLevels > uses the Azure Foundry 1.05M context window for gpt-6-sol": "tests/it/supports_xhigh.rs::uses_the_azure_foundry_1_05m_context_window",
+    "getSupportedThinkingLevels > uses the Azure Foundry 1.05M context window for gpt-6.1-sol": "tests/it/supports_xhigh.rs::uses_the_azure_foundry_1_05m_context_window",
+    "getSupportedThinkingLevels > uses the Azure Foundry 1.05M context window for gpt-6.1-terra": "tests/it/supports_xhigh.rs::uses_the_azure_foundry_1_05m_context_window",
+    "getSupportedThinkingLevels > uses the Azure Foundry 1.05M context window for gpt-6.2-astra": "tests/it/supports_xhigh.rs::uses_the_azure_foundry_1_05m_context_window",
+    "getSupportedThinkingLevels > uses the Azure Foundry 1.05M context window for gpt-6.2-sol": "tests/it/supports_xhigh.rs::uses_the_azure_foundry_1_05m_context_window",
+    "getSupportedThinkingLevels > includes only medium/high/xhigh for OpenAI GPT-5.5 Pro": "tests/it/supports_xhigh.rs::includes_only_medium_high_xhigh_for_open_ai_gpt_5_5_pro",
+    "getSupportedThinkingLevels > includes only medium/high/xhigh for OpenRouter GPT-5.5 Pro": "tests/it/supports_xhigh.rs::includes_only_medium_high_xhigh_for_open_router_gpt_5_5_pro",
+    "getSupportedThinkingLevels > includes low/high/max plus off for DeepSeek V4.1 Flash on the DeepSeek provider": "tests/it/supports_xhigh.rs::includes_low_high_max_plus_off_for_deep_seek_v4_1_flash_on_the_deep_seek_provider",
+    "getSupportedThinkingLevels > preserves low/high/max metadata for DeepSeek V4.1 Flash on OpenRouter": "tests/it/supports_xhigh.rs::preserves_low_high_max_metadata_for_deep_seek_v4_1_flash_on_open_router",
+    "getSupportedThinkingLevels > preserves low/high/max metadata for DeepSeek V4.1 Flash on opencode-go": "tests/it/supports_xhigh.rs::preserves_low_high_max_metadata_for_deep_seek_v4_1_flash_on_opencode_go",
+    "getSupportedThinkingLevels > excludes thinking off for Moonshot Kimi K2.7 Code models": "tests/it/supports_xhigh.rs::excludes_thinking_off_for_moonshot_kimi_k2_7_code_models",
+    "getSupportedThinkingLevels > uses the verified effort options for moonshotai Kimi K3": "tests/it/supports_xhigh.rs::uses_the_verified_effort_options_for_kimi_k3",
+    "getSupportedThinkingLevels > uses the verified effort options for moonshotai-cn Kimi K3": "tests/it/supports_xhigh.rs::uses_the_verified_effort_options_for_kimi_k3",
+    "getSupportedThinkingLevels > includes only low, high, max for Kimi Coding K3": "tests/it/supports_xhigh.rs::includes_only_low_high_max_for_kimi_coding_k3",
+    "getSupportedThinkingLevels > excludes off for always-thinking Kimi Coding Highspeed": "tests/it/supports_xhigh.rs::excludes_off_for_always_thinking_kimi_coding_highspeed",
+    "getSupportedThinkingLevels > includes only high for OpenCode Grok Build": "tests/it/supports_xhigh.rs::includes_only_high_for_open_code_grok_build",
+    "getSupportedThinkingLevels > includes only high/xhigh plus off for DeepSeek V4 Flash on OpenRouter": "tests/it/supports_xhigh.rs::includes_only_high_xhigh_plus_off_for_deep_seek_v4_flash_on_open_router",
+    "getSupportedThinkingLevels > includes xhigh and max for Bedrock Claude Opus 5": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_for_bedrock_claude_opus_5",
+    "getSupportedThinkingLevels > includes xhigh but not off or max for xAI Grok 4.6": "tests/it/supports_xhigh.rs::includes_xhigh_but_not_off_or_max_for_xai_grok_4_6",
+    "getSupportedThinkingLevels > includes xhigh and max but not off for Bedrock Claude Fable 5": "tests/it/supports_xhigh.rs::includes_xhigh_and_max_but_not_off_for_bedrock_claude_fable_5",
+    "getSupportedThinkingLevels > includes max but not xhigh for OpenRouter Opus 4.6 (openai-completions API)": "tests/it/supports_xhigh.rs::includes_max_but_not_xhigh_for_open_router_opus_4_6_openai_completions_api"
+  },
+  "test/max-thinking.test.ts": {
+    "max thinking level > is opt-in for ordinary reasoning models": "tests/it/max_thinking.rs::is_opt_in_for_ordinary_reasoning_models",
+    "max thinking level > exposes xhigh and max for openai-codex/gpt-5.6-luna": "tests/it/max_thinking.rs::exposes_xhigh_and_max_for_openai_codex_models",
+    "max thinking level > exposes xhigh and max for openai-codex/gpt-5.6-sol": "tests/it/max_thinking.rs::exposes_xhigh_and_max_for_openai_codex_models",
+    "max thinking level > exposes xhigh and max for openai-codex/gpt-5.6-terra": "tests/it/max_thinking.rs::exposes_xhigh_and_max_for_openai_codex_models",
+    "max thinking level > exposes xhigh and max for openai-codex/gpt-6-luna": "tests/it/max_thinking.rs::exposes_xhigh_and_max_for_openai_codex_models",
+    "max thinking level > exposes xhigh and max for openai-codex/gpt-6-sol": "tests/it/max_thinking.rs::exposes_xhigh_and_max_for_openai_codex_models",
+    "max thinking level > supports a hole between high and max": "tests/it/max_thinking.rs::supports_a_hole_between_high_and_max",
+    "max thinking level > sends max as the initial reasoning.effort for openai-codex/gpt-5.6-sol": "tests/it/max_thinking.rs::sends_max_as_the_initial_reasoning_effort",
+    "max thinking level > sends max as the initial reasoning.effort for openai-codex/gpt-6-astra": "tests/it/max_thinking.rs::sends_max_as_the_initial_reasoning_effort",
+    "max thinking level > sends max as the initial reasoning.effort for openai-codex/gpt-6-sol": "tests/it/max_thinking.rs::sends_max_as_the_initial_reasoning_effort",
+    "max thinking level > sends max as the initial reasoning.effort for openai-codex/gpt-6-luna": "tests/it/max_thinking.rs::sends_max_as_the_initial_reasoning_effort",
+    "max thinking level > sends max as the initial reasoning.effort for openai-codex/gpt-6.1-sol": "tests/it/max_thinking.rs::sends_max_as_the_initial_reasoning_effort",
+    "max thinking level > sends max as the initial reasoning.effort for openai-codex/gpt-6.1-terra": "tests/it/max_thinking.rs::sends_max_as_the_initial_reasoning_effort",
+    "max thinking level > sends max as the initial reasoning.effort for openai-codex/gpt-6.2-astra": "tests/it/max_thinking.rs::sends_max_as_the_initial_reasoning_effort",
+    "max thinking level > sends max as the initial reasoning.effort for openai-codex/gpt-6.2-sol": "tests/it/max_thinking.rs::sends_max_as_the_initial_reasoning_effort"
+  },
+  "test/fireworks-models.test.ts": {
+    "Fireworks models > registers non-GLM, non-Kimi-K3 models via Anthropic-compatible Messages API": "tests/it/fireworks_models.rs::registers_non_glm_non_kimi_k3_models_via_anthropic_compatible_messages_api",
+    "Fireworks models > aligns GLM 5.3 Fast with GLM 5.3's OpenAI-compatible config": "tests/it/fireworks_models.rs::aligns_glm_5_3_fast_with_glm_5_3_s_open_ai_compatible_config",
+    "Fireworks models > omits unsupported long cache retention for accounts/fireworks/models/glm-5p3": "tests/it/fireworks_models.rs::omits_unsupported_long_cache_retention",
+    "Fireworks models > omits unsupported long cache retention for accounts/fireworks/routers/glm-5p3-fast": "tests/it/fireworks_models.rs::omits_unsupported_long_cache_retention",
+    "Fireworks models > routes Kimi K3 through the OpenAI-compatible API with native effort controls": "tests/it/fireworks_models.rs::routes_kimi_k3_through_the_open_ai_compatible_api_with_native_effort_controls",
+    "Fireworks models > sends native Messages effort levels for accounts/fireworks/models/deepseek-v4p1-flash": "tests/it/fireworks_models.rs::sends_native_messages_effort_levels",
+    "Fireworks models > sends native Messages effort levels for accounts/fireworks/models/qwen3p8-max": "tests/it/fireworks_models.rs::sends_native_messages_effort_levels",
+    "Fireworks models > sends native Messages effort levels for accounts/fireworks/models/qwen3p8-2p4t-a95b": "tests/it/fireworks_models.rs::sends_native_messages_effort_levels",
+    "Fireworks models > exposes distinct native effort levels for accounts/fireworks/models/glm-5p3": "tests/it/fireworks_models.rs::exposes_distinct_native_effort_levels",
+    "Fireworks models > exposes distinct native effort levels for accounts/fireworks/routers/glm-5p3-fast": "tests/it/fireworks_models.rs::exposes_distinct_native_effort_levels",
+    "Fireworks models > exposes distinct native effort levels for accounts/fireworks/models/kimi-k3": "tests/it/fireworks_models.rs::exposes_distinct_native_effort_levels",
+    "Fireworks models > exposes distinct native effort levels for accounts/fireworks/routers/kimi-k3-fast": "tests/it/fireworks_models.rs::exposes_distinct_native_effort_levels",
+    "Fireworks models > keeps non-adaptive Messages models on budget-based thinking": "tests/it/fireworks_models.rs::keeps_non_adaptive_messages_models_on_budget_based_thinking",
+    "Fireworks models > resolves FIREWORKS_API_KEY from the environment": "tests/it/fireworks_models.rs::resolves_fireworks_api_key_from_the_environment",
+    "Fireworks models > sets Fireworks-specific compat for session affinity and unsupported tool fields": "tests/it/fireworks_models.rs::sets_fireworks_specific_compat_for_session_affinity_and_unsupported_tool_fields",
+    "Anthropic-compatible session affinity and tool compat > sends x-session-affinity header for Fireworks models": "tests/it/fireworks_models.rs::sends_x_session_affinity_header_for_fireworks_models",
+    "Anthropic-compatible session affinity and tool compat > omits x-session-affinity header for native Anthropic models": "tests/it/fireworks_models.rs::omits_x_session_affinity_header_for_native_anthropic_models",
+    "Anthropic-compatible session affinity and tool compat > omits x-session-affinity header when cacheRetention is none": "tests/it/fireworks_models.rs::omits_x_session_affinity_header_when_cache_retention_is_none",
+    "Anthropic-compatible session affinity and tool compat > sends only x-session-id for OpenRouter models": "tests/it/fireworks_models.rs::sends_only_x_session_id_for_open_router_models",
+    "Anthropic-compatible session affinity and tool compat > omits OpenRouter session headers when cacheRetention is none": "tests/it/fireworks_models.rs::omits_open_router_session_headers_when_cache_retention_is_none",
+    "Anthropic-compatible session affinity and tool compat > allows OpenRouter session headers to be disabled": "tests/it/fireworks_models.rs::allows_open_router_session_headers_to_be_disabled",
+    "Anthropic-compatible session affinity and tool compat > omits cache_control on tools for Fireworks models": "tests/it/fireworks_models.rs::omits_cache_control_on_tools_for_fireworks_models",
+    "Anthropic-compatible session affinity and tool compat > omits eager_input_streaming on tools for Fireworks models": "tests/it/fireworks_models.rs::omits_eager_input_streaming_on_tools_for_fireworks_models",
+    "Anthropic-compatible session affinity and tool compat > sends cache_control on tools for native Anthropic models": "tests/it/fireworks_models.rs::sends_cache_control_on_tools_for_native_anthropic_models",
+    "Anthropic-compatible session affinity and tool compat > sends eager_input_streaming on tools for native Anthropic models": "tests/it/fireworks_models.rs::sends_eager_input_streaming_on_tools_for_native_anthropic_models"
+  },
+  "test/openrouter-cost.test.ts": {
+    "isOpenRouterModel > recognizes both the built-in provider and custom providers using OpenRouter's endpoint": "src/api/ported_tests/openrouter_cost.rs::recognizes_both_the_built_in_provider_and_custom_providers_using_open_router_s_endpoint",
+    "applyOpenRouterReportedCost > uses OpenRouter's reported cost for non-BYOK requests": "src/api/ported_tests/openrouter_cost.rs::uses_open_router_s_reported_cost_for_non_byok_requests",
+    "applyOpenRouterReportedCost > adds the upstream inference cost for BYOK requests": "src/api/ported_tests/openrouter_cost.rs::adds_the_upstream_inference_cost_for_byok_requests",
+    "applyOpenRouterReportedCost > uses upstream cost components when OpenRouter omits their total": "src/api/ported_tests/openrouter_cost.rs::uses_upstream_cost_components_when_open_router_omits_their_total",
+    "applyOpenRouterReportedCost > keeps the catalog total when OpenRouter's accounting is incomplete": "src/api/ported_tests/openrouter_cost.rs::keeps_the_catalog_total_when_open_router_s_accounting_is_incomplete"
+  },
+  "test/openrouter-reasoning-options.test.ts": {
+    "getOpenRouterThinkingLevelMap > marks mandatory reasoning and unsupported efforts unavailable": {
+      "excluded": "OpenRouter 카탈로그 생성기(catalog/sources/openrouter.ts)는 scripts와 같은 빌드 도구라 ADR-003에 따라 이식하지 않음"
+    },
+    "getOpenRouterThinkingLevelMap > still marks off unavailable when OpenRouter omits effort metadata": {
+      "excluded": "OpenRouter 카탈로그 생성기(catalog/sources/openrouter.ts)는 scripts와 같은 빌드 도구라 ADR-003에 따라 이식하지 않음"
+    },
+    "getOpenRouterThinkingLevelMap > keeps off available while restricting optional models to supported efforts": {
+      "excluded": "OpenRouter 카탈로그 생성기(catalog/sources/openrouter.ts)는 scripts와 같은 빌드 도구라 ADR-003에 따라 이식하지 않음"
+    },
+    "getOpenRouterThinkingLevelMap > does not add metadata for optional models without effort controls": {
+      "excluded": "OpenRouter 카탈로그 생성기(catalog/sources/openrouter.ts)는 scripts와 같은 빌드 도구라 ADR-003에 따라 이식하지 않음"
+    },
+    "OpenRouter mandatory reasoning payloads > omits reasoning when a background call does not request it": "tests/it/openrouter_reasoning_options.rs::omits_reasoning_when_a_background_call_does_not_request_it",
+    "OpenRouter mandatory reasoning payloads > still sends an explicitly selected supported effort": "tests/it/openrouter_reasoning_options.rs::still_sends_an_explicitly_selected_supported_effort",
+    "OpenRouter mandatory reasoning payloads > continues to explicitly disable reasoning for optional models": "tests/it/openrouter_reasoning_options.rs::continues_to_explicitly_disable_reasoning_for_optional_models"
+  },
+  "test/model-cost-tiers.test.ts": {
+    "OpenRouter pricing overrides > turns prompt-length overrides into tiers": {
+      "excluded": "카탈로그 생성기(catalog/sources의 openrouter·vercel-ai-gateway 가격 변환)는 ADR-003에 따라 이식하지 않음"
+    },
+    "OpenRouter pricing overrides > keeps base rates missing from an override": {
+      "excluded": "카탈로그 생성기(catalog/sources의 openrouter·vercel-ai-gateway 가격 변환)는 ADR-003에 따라 이식하지 않음"
+    },
+    "OpenRouter pricing overrides > skips time-of-day overrides": {
+      "excluded": "카탈로그 생성기(catalog/sources의 openrouter·vercel-ai-gateway 가격 변환)는 ADR-003에 따라 이식하지 않음"
+    },
+    "Vercel AI Gateway pricing tiers > turns bracket starts into tiers with the rates in effect there": {
+      "excluded": "카탈로그 생성기(catalog/sources의 openrouter·vercel-ai-gateway 가격 변환)는 ADR-003에 따라 이식하지 않음"
+    },
+    "Vercel AI Gateway pricing tiers > returns base rates without tiers": {
+      "excluded": "카탈로그 생성기(catalog/sources의 openrouter·vercel-ai-gateway 가격 변환)는 ADR-003에 따라 이식하지 않음"
+    }
+  },
+  "test/image-model-data.test.ts": {
+    "OpenRouter catalog parsing > keeps the image output rate apart from the text output rate": {
+      "excluded": "OpenRouter 카탈로그 생성기(buildOpenRouterCatalog)는 ADR-003에 따라 이식하지 않음. Rust는 번들 JSON을 읽기만 함"
+    },
+    "OpenRouter catalog parsing > emits image-only models without endpoints as openrouter-chat-images models": {
+      "excluded": "OpenRouter 카탈로그 생성기(buildOpenRouterCatalog)는 ADR-003에 따라 이식하지 않음. Rust는 번들 JSON을 읽기만 함"
+    },
+    "OpenRouter catalog parsing > selects openrouter-images only when endpoints lists /api/v1/images without /api/v1/chat/completions": {
+      "excluded": "OpenRouter 카탈로그 생성기(buildOpenRouterCatalog)는 ADR-003에 따라 이식하지 않음. Rust는 번들 JSON을 읽기만 함"
+    },
+    "OpenRouter catalog parsing > emits separate chat and image entries for an id that supports both operations": {
+      "excluded": "OpenRouter 카탈로그 생성기(buildOpenRouterCatalog)는 ADR-003에 따라 이식하지 않음. Rust는 번들 JSON을 읽기만 함"
+    },
+    "OpenRouter catalog parsing > ignores listed models that neither support tools nor emit images": {
+      "excluded": "OpenRouter 카탈로그 생성기(buildOpenRouterCatalog)는 ADR-003에 따라 이식하지 않음. Rust는 번들 JSON을 읽기만 함"
+    },
+    "OpenRouter catalog parsing > emits decision models as System One classifier models": {
+      "excluded": "OpenRouter 카탈로그 생성기(buildOpenRouterCatalog)는 ADR-003에 따라 이식하지 않음. Rust는 번들 JSON을 읽기만 함"
+    }
+  },
+  "test/claude-model-generation.test.ts": {
+    "Claude thinking off > follows the thinking toggle of Anthropic's own models.dev entry on other hosts": {
+      "excluded": "카탈로그 생성 스크립트를 자식 프로세스로 돌려 보는 시험이라 ADR-003에 따라 이식하지 않음"
+    },
+    "Claude thinking off > finds Anthropic's entry through canonical_id when the host id does not resemble Anthropic's": {
+      "excluded": "카탈로그 생성 스크립트를 자식 프로세스로 돌려 보는 시험이라 ADR-003에 따라 이식하지 않음"
+    },
+    "Claude thinking off > keeps thinking off unsupported on the authored Fable 5.2 when models.dev does not list it": {
+      "excluded": "카탈로그 생성 스크립트를 자식 프로세스로 돌려 보는 시험이라 ADR-003에 따라 이식하지 않음"
+    }
+  },
+  "test/fireworks-model-generation.test.ts": {
+    "Fireworks model generation > combines upstream effort and toggle metadata with narrow corrections": {
+      "excluded": "카탈로그 생성 스크립트를 자식 프로세스로 돌려 보는 시험이라 ADR-003에 따라 이식하지 않음"
+    },
+    "Fireworks model generation > automatically sends native effort for newly cataloged Messages models": {
+      "excluded": "카탈로그 생성 스크립트를 자식 프로세스로 돌려 보는 시험이라 ADR-003에 따라 이식하지 않음"
+    },
+    "Fireworks model generation > does not infer adaptive thinking from toggle, budget, or missing metadata": {
+      "excluded": "카탈로그 생성 스크립트를 자식 프로세스로 돌려 보는 시험이라 ADR-003에 따라 이식하지 않음"
+    },
+    "Fireworks model generation > prefers updated upstream efforts over fixed maps and the Qwen fallback": {
+      "excluded": "카탈로그 생성 스크립트를 자식 프로세스로 돌려 보는 시험이라 ADR-003에 따라 이식하지 않음"
+    }
+  },
+  "test/opencode-model-generation.test.ts": {
+    "OpenCode model generation > uses the protocol and base URL models.dev lists for each model": {
+      "excluded": "카탈로그 생성 스크립트를 자식 프로세스로 돌려 보는 시험이라 ADR-003에 따라 이식하지 않음"
+    },
+    "OpenCode model generation > fails strict generation for a model without a supported protocol": {
+      "excluded": "카탈로그 생성 스크립트를 자식 프로세스로 돌려 보는 시험이라 ADR-003에 따라 이식하지 않음"
+    }
+  },
+  "test/reasoning-options.test.ts": {
+    "getEffortThinkingLevelMap > exposes only verified effort values and none": {
+      "excluded": "카탈로그 생성기(catalog/reasoning.ts getEffortThinkingLevelMap)는 ADR-003에 따라 이식하지 않음"
+    },
+    "getEffortThinkingLevelMap > does not infer thinking-off from an effort list": {
+      "excluded": "카탈로그 생성기(catalog/reasoning.ts getEffortThinkingLevelMap)는 ADR-003에 따라 이식하지 않음"
+    },
+    "getEffortThinkingLevelMap > leaves toggle and budget controls for their adapter-specific implementations": {
+      "excluded": "카탈로그 생성기(catalog/reasoning.ts getEffortThinkingLevelMap)는 ADR-003에 따라 이식하지 않음"
+    }
+  },
+  "test/xai-responses.test.ts": {
+    "xAI Responses provider > excludes retired and redundant models from the built-in catalog": "tests/it/xai_responses.rs::excludes_retired_and_redundant_models_from_the_built_in_catalog",
+    "xAI Responses provider > routes every built-in xAI model through Responses": "tests/it/xai_responses.rs::routes_every_built_in_xai_model_through_responses",
+    "xAI Responses provider > includes Grok 4.7 capabilities and long-context pricing": "tests/it/xai_responses.rs::includes_grok_4_7_capabilities_and_long_context_pricing",
+    "xAI Responses provider > uses /responses with bearer auth and xAI-compatible request fields": "tests/it/xai_responses.rs::uses_responses_with_bearer_auth_and_xai_compatible_request_fields",
+    "xAI Responses provider > requests encrypted reasoning without an effort override": "tests/it/xai_responses.rs::requests_encrypted_reasoning_without_an_effort_override",
+    "xAI Responses provider > uses /responses for Grok 4.7 with xhigh effort and encrypted reasoning": "tests/it/xai_responses.rs::uses_responses_for_grok_4_7_with_xhigh_effort_and_encrypted_reasoning",
+    "xAI Responses provider > uses /responses for Grok 4.3": "tests/it/xai_responses.rs::uses_responses_for_grok_4_3",
+    "xAI Responses provider > uses pi's User-Agent by default for Responses requests": "tests/it/xai_responses.rs::uses_pi_s_user_agent_by_default_for_responses_requests",
+    "xAI Responses provider > lets explicit headers override the default Responses User-Agent": "tests/it/xai_responses.rs::lets_explicit_headers_override_the_default_responses_user_agent",
+    "xAI Responses provider > uses pi's User-Agent by default for Completions requests": "tests/it/xai_responses.rs::uses_pi_s_user_agent_by_default_for_completions_requests",
+    "xAI Responses provider > lets explicit headers override the default Completions User-Agent": "tests/it/xai_responses.rs::lets_explicit_headers_override_the_default_completions_user_agent"
+  },
+  "test/github-copilot-request-size-overflow.test.ts": {
+    "Copilot HTTP request-size errors > classifies HTTP 413 with nested=true through the real SDK": "tests/it/github_copilot_request_size_overflow.rs::classifies_http_status_through_the_real_sdk",
+    "Copilot HTTP request-size errors > classifies HTTP 413 with nested=false through the real SDK": "tests/it/github_copilot_request_size_overflow.rs::classifies_http_status_through_the_real_sdk",
+    "Copilot HTTP request-size errors > classifies HTTP 400 with nested=true through the real SDK": "tests/it/github_copilot_request_size_overflow.rs::classifies_http_status_through_the_real_sdk"
+  },
+  "test/qwen-token-plan-models.test.ts": {
+    "Qwen Token Plan models > exposes exactly the documented Individual text models": "tests/it/qwen_token_plan_models.rs::exposes_exactly_the_documented_individual_text_models",
+    "Qwen Token Plan models > exposes exactly the documented Individual text models on the China endpoint": "tests/it/qwen_token_plan_models.rs::exposes_exactly_the_documented_individual_text_models_on_the_china_endpoint",
+    "Qwen Token Plan models > prefers the per-plan key on qwen-token-plan and falls back to the shared one": "tests/it/qwen_token_plan_models.rs::prefers_the_per_plan_key_and_falls_back_to_the_shared_one",
+    "Qwen Token Plan models > prefers the per-plan key on qwen-token-plan-cn and falls back to the shared one": "tests/it/qwen_token_plan_models.rs::prefers_the_per_plan_key_and_falls_back_to_the_shared_one",
+    "Qwen Token Plan models > prefers the per-plan key on qwen-token-plan-individual and falls back to the shared one": "tests/it/qwen_token_plan_models.rs::prefers_the_per_plan_key_and_falls_back_to_the_shared_one",
+    "Qwen Token Plan models > prefers the per-plan key on qwen-token-plan-individual-cn and falls back to the shared one": "tests/it/qwen_token_plan_models.rs::prefers_the_per_plan_key_and_falls_back_to_the_shared_one",
+    "Qwen Token Plan models > keeps a per-plan key away from the other plan": "tests/it/qwen_token_plan_models.rs::keeps_a_per_plan_key_away_from_the_other_plan",
+    "Qwen Token Plan models > exposes all text models on qwen-token-plan": "tests/it/qwen_token_plan_models.rs::exposes_all_text_models",
+    "Qwen Token Plan models > exposes all text models on qwen-token-plan-cn": "tests/it/qwen_token_plan_models.rs::exposes_all_text_models",
+    "Qwen Token Plan models > omits image models from qwen-token-plan": "tests/it/qwen_token_plan_models.rs::omits_image_models",
+    "Qwen Token Plan models > omits image models from qwen-token-plan-cn": "tests/it/qwen_token_plan_models.rs::omits_image_models",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'glm-5'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'glm-5.1'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'kimi-k2.5'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'kimi-k2.6'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'kimi-k2.7-code'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'qwen3.6-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'qwen3.6-plus'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'qwen3.7-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'qwen3.7-plus'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'glm-5'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'glm-5.1'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'kimi-k2.5'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'kimi-k2.6'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'kimi-k2.7-code'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'qwen3.6-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'qwen3.6-plus'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'qwen3.7-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'qwen3.7-plus'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-cn'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'deepseek-v4-flash-0731'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'deepseek-v4-pro-0813'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'deepseek-v4.1-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'deepseek-v4.1-flash-1017'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'glm-5.3'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'qwen3.6-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'qwen3.7-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'qwen3.7-plus'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual'/'qwen4-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'deepseek-v4-flash-0731'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'deepseek-v4-pro-0813'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'deepseek-v4.1-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'deepseek-v4.1-flash-1017'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'glm-5.3'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'qwen3.6-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'qwen3.7-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'qwen3.7-plus'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > sends Qwen thinking fields for 'qwen-token-plan-individual-cn'/'qwen4-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen_thinking_fields",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan'/'glm-5'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan'/'glm-5.1'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-cn'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-cn'/'glm-5'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-cn'/'glm-5.1'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-cn'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual'/'deepseek-v4-flash-0731'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual'/'deepseek-v4-pro-0813'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual'/'glm-5.3'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual-cn'/'deepseek-v4-flash-0731'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual-cn'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual-cn'/'deepseek-v4-pro-0813'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual-cn'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes Qwen reasoning_effort levels for 'qwen-token-plan-individual-cn'/'glm-5.3'": "tests/it/qwen_token_plan_models.rs::exposes_qwen_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes glm-5.3 reasoning_effort levels for qwen-token-plan-individual": "tests/it/qwen_token_plan_models.rs::exposes_glm_5_3_reasoning_effort_levels_for_qwen_token_plan_individual",
+    "Qwen Token Plan models > exposes qwen3.8 reasoning_effort levels for 'qwen-token-plan'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::exposes_qwen3_8_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes qwen3.8 reasoning_effort levels for 'qwen-token-plan'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::exposes_qwen3_8_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes qwen3.8 reasoning_effort levels for 'qwen-token-plan-cn'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::exposes_qwen3_8_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes qwen3.8 reasoning_effort levels for 'qwen-token-plan-cn'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::exposes_qwen3_8_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes qwen3.8 reasoning_effort levels for 'qwen-token-plan-individual'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::exposes_qwen3_8_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes qwen3.8 reasoning_effort levels for 'qwen-token-plan-individual'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::exposes_qwen3_8_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes qwen3.8 reasoning_effort levels for 'qwen-token-plan-individual-cn'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::exposes_qwen3_8_reasoning_effort_levels",
+    "Qwen Token Plan models > exposes qwen3.8 reasoning_effort levels for 'qwen-token-plan-individual-cn'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::exposes_qwen3_8_reasoning_effort_levels",
+    "Qwen Token Plan models > omits retired models on qwen-token-plan": "tests/it/qwen_token_plan_models.rs::omits_retired_models",
+    "Qwen Token Plan models > omits retired models on qwen-token-plan-cn": "tests/it/qwen_token_plan_models.rs::omits_retired_models",
+    "Qwen Token Plan models > omits retired models on qwen-token-plan-individual": "tests/it/qwen_token_plan_models.rs::omits_retired_models",
+    "Qwen Token Plan models > omits retired models on qwen-token-plan-individual-cn": "tests/it/qwen_token_plan_models.rs::omits_retired_models",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan'/'glm-5'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan'/'glm-5.1'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-cn'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-cn'/'glm-5'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-cn'/'glm-5.1'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-cn'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual'/'deepseek-v4-flash-0731'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual'/'deepseek-v4-pro-0813'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual'/'glm-5.3'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual-cn'/'deepseek-v4-flash-0731'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual-cn'/'deepseek-v4-pro'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual-cn'/'deepseek-v4-pro-0813'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual-cn'/'glm-5.2'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends Qwen reasoning_effort for 'qwen-token-plan-individual-cn'/'glm-5.3'": "tests/it/qwen_token_plan_models.rs::sends_qwen_reasoning_effort",
+    "Qwen Token Plan models > sends qwen3.8 xhigh reasoning_effort for 'qwen-token-plan'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen3_8_xhigh_reasoning_effort",
+    "Qwen Token Plan models > sends qwen3.8 xhigh reasoning_effort for 'qwen-token-plan'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen3_8_xhigh_reasoning_effort",
+    "Qwen Token Plan models > sends qwen3.8 xhigh reasoning_effort for 'qwen-token-plan-cn'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen3_8_xhigh_reasoning_effort",
+    "Qwen Token Plan models > sends qwen3.8 xhigh reasoning_effort for 'qwen-token-plan-cn'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen3_8_xhigh_reasoning_effort",
+    "Qwen Token Plan models > sends qwen3.8 xhigh reasoning_effort for 'qwen-token-plan-individual'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen3_8_xhigh_reasoning_effort",
+    "Qwen Token Plan models > sends qwen3.8 xhigh reasoning_effort for 'qwen-token-plan-individual'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen3_8_xhigh_reasoning_effort",
+    "Qwen Token Plan models > sends qwen3.8 xhigh reasoning_effort for 'qwen-token-plan-individual-cn'/'qwen3.8-flash'": "tests/it/qwen_token_plan_models.rs::sends_qwen3_8_xhigh_reasoning_effort",
+    "Qwen Token Plan models > sends qwen3.8 xhigh reasoning_effort for 'qwen-token-plan-individual-cn'/'qwen3.8-max'": "tests/it/qwen_token_plan_models.rs::sends_qwen3_8_xhigh_reasoning_effort"
+  },
+  "test/streaming-json.test.ts": {
+    "StreamingJsonParser differential fuzzing > matches the reference after every piece, at every chunk size, with insignificant whitespace": {
+      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
+    },
+    "StreamingJsonParser differential fuzzing > matches today's parseStreamingJson at every prefix of compact documents": {
+      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
+    },
+    "StreamingJsonParser differential fuzzing > reads complete documents exactly like JSON.parse": {
+      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
+    },
+    "StreamingJsonParser differential fuzzing > never changes a snapshot once it is returned": {
+      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
+    },
+    "StreamingJsonParser differential fuzzing > repairs raw control characters and invalid escapes like parseStreamingJson, and shows them while streaming": {
+      "deferred": "시드 난수 문서 생성기와 독립 기준 구현(referenceSnapshot, 약 250줄)을 아직 옮기지 않음. 고정 벡터·JSONTestSuite·분할 위치 시험이 같은 동작의 대부분을 확인함"
+    },
+    "StreamingJsonParser strings > holds an escape back until it is complete, at every split position": "src/api/ported_tests/streaming_json.rs::holds_an_escape_back_until_it_is_complete_at_every_split_position",
+    "StreamingJsonParser strings > joins surrogate pairs split across pieces, escaped or raw": "src/api/ported_tests/streaming_json.rs::joins_surrogate_pairs_split_across_pieces_escaped_or_raw",
+    "StreamingJsonParser strings > keeps trailing whitespace of an unterminated string": "src/api/ported_tests/streaming_json.rs::keeps_trailing_whitespace_of_an_unterminated_string",
+    "StreamingJsonParser strings > keeps raw control characters and invalid escapes visible while streaming": "src/api/ported_tests/streaming_json.rs::keeps_raw_control_characters_and_invalid_escapes_visible_while_streaming",
+    "StreamingJsonParser strings > keeps invalid \\u escapes literal without dropping fields (#10868)": "src/api/ported_tests/streaming_json.rs::keeps_invalid_u_escapes_literal_without_dropping_fields_10868",
+    "StreamingJsonParser strings > makes `__proto__` an own member, as JSON.parse does": "src/api/ported_tests/streaming_json.rs::makes_proto_an_own_member_as_json_parse_does",
+    "StreamingJsonParser strings > keeps the last value of a duplicate key in the first key's position, as JSON.parse does": "src/api/ported_tests/streaming_json.rs::keeps_the_last_value_of_a_duplicate_key_in_the_first_key_s_position_as_json_parse_does",
+    "StreamingJsonParser ported test vectors > reads \"\\\"\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[\\\"\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"\\\": \\\"\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"n\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"t\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"f\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"0\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"-1.25e+4\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"-1.25e+\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"-1.25e\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"\\\" \\\\x12\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"I\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"-I\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"N\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"nul\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"fals\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"12.2\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"-12\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"-\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"2.5e\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"2.5e-\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"2.5e3\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"-2.5e3\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"2.5E\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"2.5E-\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"2.5E3\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"-2.5E3\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"12.34e\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"5e\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"\\\"abc\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"\\\"value with \\\\\\\"quoted\\\\\\\" text and \\\\\\\\ escape\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"\\\"value with \\\\\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"\\\"\\\\u\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"\\\"\\\\u12\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"\\\"text \\\\u00\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\":\\\"\\\\u12\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"\\\"value with unicode <\\\"\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[[1], [2\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[[\\\"1\\\"], [\\\"2\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[[false], [nu\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[[[]], [[]\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[[{}], [{\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[1, \"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[[], 123\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"key\\\":\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": {\\\"b\\\": 1}, \\\"c\\\": {\\\"d\\\": 2\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": {\\\"b\\\": \\\"1\\\"}, \\\"c\\\": {\\\"d\\\": 2\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": {\\\"b\\\": false}, \\\"c\\\": {\\\"d\\\": 2\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": {\\\"b\\\": []}, \\\"c\\\": {\\\"d\\\": 2\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": {\\\"b\\\": {}}, \\\"c\\\": {\\\"d\\\": 2\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"ke\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"k1\\\": 1, \\\"k2\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"k1\\\": 1, \\\"k2\\\":\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"key\\\": \\\"value\\\"  \"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": {\\\"b\\\": {}\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[1, [2, 3, [\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[false, [true, [\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"key\\\": {\\\"subKey\\\":\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"key\\\": 123, \\\"key2\\\": {\\\"subKey\\\":\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"key\\\": null, \\\"key2\\\": {\\\"subKey\\\":\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"key\\\": [1, 2, {\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"[1, 2, {\\\"key\\\": \\\"value\\\",\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": {\\\"b\\\": [\\\"c\\\", {\\\"d\\\": \\\"e\\\",\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": {\\\"b\\\": {\\\"c\\\": {\\\"d\\\":\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": 1, \\\"b\\\": [\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": 1, \\\"b\\\": {\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"a\\\": 1, \\\"b\\\": \\\"\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\n  \\\"a\\\": [\\n    {\\n      \\\"a1\\\": \\\"v1\\\",\\n      \\\"a2\\\": \\\"v2\\\",\\n      \\\"a3\\\": \\\"v3\\\"\\n    }\\n  ],\\n  \\\"b\\\": [\\n    {\\n      \\\"b1\\\": \\\"n\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"{\\\"type\\\":\\\"div\\\",\\\"children\\\":[{\\\"type\\\":\\\"Card\\\",\\\"props\\\":{}\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"12.\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads \"12.e\"": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser ported test vectors > reads every JSONTestSuite document JSON.parse accepts exactly like it, and never throws on the rest": "src/api/ported_tests/streaming_json.rs::reads_the_ported_partial_json_and_fix_json_vectors",
+    "StreamingJsonParser malformed text > never throws, keeps snapshots plain JSON and unchanged, at every chunk size": "src/api/ported_tests/streaming_json.rs::never_throws_keeps_snapshots_plain_json_and_unchanged_at_every_chunk_size",
+    "StreamingJsonParser malformed text > tolerates missing commas and colons and drops values in invalid positions": "src/api/ported_tests/streaming_json.rs::tolerates_missing_commas_and_colons_and_drops_values_in_invalid_positions",
+    "StreamingJsonParser malformed text > survives random corruption of valid documents": {
+      "deferred": "시드 난수 문서 생성기와 변경 미러(Mirror)가 필요한 무작위 훼손 시험. 생성기 이식 때 옮김"
+    },
+    "StreamingJsonParser changes > keep a copy equal to the value read so far, at every chunk size, and to JSON.parse at the end": {
+      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
+    },
+    "StreamingJsonParser changes > report a number that ends and a string that starts in one piece, in order": {
+      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
+    },
+    "StreamingJsonParser changes > report nested objects and arrays as empty containers, then their members and items": {
+      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
+    },
+    "StreamingJsonParser changes > hold split escapes back and report their decoded text once complete": {
+      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
+    },
+    "StreamingJsonParser changes > report a container nested deeper than 32 levels once, whole, when it closes": {
+      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
+    },
+    "StreamingJsonParser changes > report nothing for values in invalid positions and text after the root": {
+      "deferred": "Rust StreamingJsonParser에는 JsonChange 변경 목록 API가 없고 append가 bool만 돌려줌(미리보기는 ToolCallArgumentsPreview가 맡음). 변경 목록 API를 이식할 때 옮김"
+    },
+    "StreamingJsonParser cost > allocates linearly in the streamed text, never per accumulated text": {
+      "excluded": "V8 힙 할당 바이트를 재는 시험(allocatedBytes)이라 Rust에는 해당 없음. 선형 비용은 큰 입력 시험이 시간 상한으로 확인함"
+    },
+    "StreamingJsonParser cost > keeps very large open arrays linear by letting their preview lag": "src/api/ported_tests/streaming_json.rs::keeps_very_large_open_arrays_linear_by_letting_their_preview_lag",
+    "StreamingJsonParser cost > reads deep nesting without recursion and in linear time": "src/api/ported_tests/streaming_json.rs::reads_deep_nesting_without_recursion_and_in_linear_time",
+    "StreamingJsonParser cost > reads one huge piece, such as a provider's complete arguments, in linear time": "src/api/ported_tests/streaming_json.rs::reads_one_huge_piece_such_as_a_provider_s_complete_arguments_in_linear_time",
+    "ToolCallArgumentsStream > shows partial arguments as an object and finishes with one full parse": "src/api/ported_tests/streaming_json.rs::shows_partial_arguments_as_an_object_and_finishes_with_one_full_parse",
+    "ToolCallArgumentsStream > shows non-object roots as no arguments yet": "src/api/ported_tests/streaming_json.rs::shows_non_object_roots_as_no_arguments_yet",
+    "ToolCallArgumentsStream > replaces the text with the provider's complete text, returning the missing piece": "src/api/ported_tests/streaming_json.rs::replaces_the_text_with_the_provider_s_complete_text_returning_the_missing_piece",
+    "ToolCallArgumentsStream > is collected with its snapshots once the stream is dropped": {
+      "excluded": "JS 가비지 컬렉션(WeakRef) 수명을 보는 시험이라 Rust에는 해당 없음(소유권이 수명을 정함)"
+    }
+  },
+  "test/provider-retry.test.ts": {
+    "provider request retries > retries retryable provider errors": "src/api/ported_tests/provider_retry.rs::retries_retryable_provider_errors",
+    "provider request retries > does not retry errors the provider marks as non-retryable": "src/api/ported_tests/provider_retry.rs::does_not_retry_errors_the_provider_marks_as_non_retryable",
+    "provider request retries > does not retry statuses listed in noRetryStatuses": {
+      "deferred": "Rust fetch_with_retries의 RetryOptions에 noRetryStatuses가 없음. 이 옵션을 쓰는 제공자 이식 때 옮김"
+    },
+    "provider request retries > rejects a provider-requested retry delay above the limit": "src/api/ported_tests/provider_retry.rs::rejects_a_provider_requested_retry_delay_above_the_limit",
+    "provider request retries > allows disabling the provider-requested retry delay cap": "src/api/ported_tests/provider_retry.rs::allows_disabling_the_provider_requested_retry_delay_cap",
+    "provider request retries > aborts a provider-requested retry delay": "src/api/ported_tests/provider_retry.rs::aborts_a_provider_requested_retry_delay",
+    "provider request error responses > reports each failed attempt's status and headers before retrying": "src/api/ported_tests/provider_retry.rs::reports_each_failed_attempt_s_status_and_headers_before_retrying",
+    "provider request error responses > reports the final non-retryable failure": "src/api/ported_tests/provider_retry.rs::reports_the_final_non_retryable_failure",
+    "provider request error responses > does not report failures without an HTTP status": "src/api/ported_tests/provider_retry.rs::does_not_report_failures_without_an_http_status",
+    "provider request error responses > fails the request with the callback's error when the callback throws": "src/api/ported_tests/provider_retry.rs::fails_the_request_with_the_callback_s_error_when_the_callback_throws",
+    "provider request error responses > does not report a failure after the request was aborted": "src/api/ported_tests/provider_retry.rs::does_not_report_a_failure_after_the_request_was_aborted"
+  },
+  "test/provider-error-body-passthrough.test.ts": {
+    "provider error body passthrough > surfaces the HTTP body reason instead of an opaque status message (openrouter chat images)": "tests/it/provider_error_body.rs::surfaces_the_http_body_reason_instead_of_an_opaque_status_message_openrouter_chat_images"
+  },
+  "test/provider-error-body-regression.test.ts": {
+    "provider error body passthrough (per-tier regression) > openai-completions (body-blind text) surfaces status + body": "tests/it/provider_error_body.rs::openai_completions_surfaces_status_and_body",
+    "provider error body passthrough (per-tier regression) > openai-completions does not double-print the OpenRouter metadata.raw extra": "tests/it/provider_error_body.rs::openai_completions_does_not_double_print_the_open_router_metadata_raw_extra",
+    "provider error body passthrough (per-tier regression) > openai-responses (status-only) keeps the prefix and surfaces the body": "tests/it/provider_error_body.rs::openai_responses_keeps_the_prefix_and_surfaces_the_body",
+    "provider error body passthrough (per-tier regression) > bedrock (body-blind) surfaces the gateway body instead of Unknown: UnknownError": {
+      "excluded": "테스트가 AWS SDK 예외 객체($metadata·$response)를 던져 보는 시험이라 Rust에는 해당 없음. Rust Bedrock은 HTTP 오류 프레임을 직접 이름 있는 오류로 만듦(bedrock/errors 시험이 확인)"
+    },
+    "provider error body passthrough (per-tier regression) > bedrock preserves the SDK validation message when the response body is a stream": {
+      "excluded": "테스트가 AWS SDK 예외 객체($metadata·$response)를 던져 보는 시험이라 Rust에는 해당 없음. Rust Bedrock은 HTTP 오류 프레임을 직접 이름 있는 오류로 만듦(bedrock/errors 시험이 확인)"
+    }
+  },
+  "test/system-message-replay.test.ts": {
+    "system message replay > replays content, sections, and tools into one leading message": "src/api/ported_tests/system_message_replay.rs::replays_content_sections_and_tools_into_one_leading_message",
+    "system message replay > collapse keeps only non-system messages after the replayed head": "src/api/ported_tests/system_message_replay.rs::collapse_keeps_only_non_system_messages_after_the_replayed_head",
+    "system message replay > replay of a transcript without system messages is empty": "src/api/ported_tests/system_message_replay.rs::replay_of_a_transcript_without_system_messages_is_empty",
+    "system message replay > a late full patch on a transcript without a leading message replays as the prompt": "src/api/ported_tests/system_message_replay.rs::a_late_full_patch_on_a_transcript_without_a_leading_message_replays_as_the_prompt",
+    "system message replay > renders complete prompts and framed updates": "src/api/ported_tests/system_message_replay.rs::renders_complete_prompts_and_framed_updates",
+    "system message replay > normalizes the legacy prompt and tool fields into a leading system message": "src/api/ported_tests/system_message_replay.rs::normalizes_the_legacy_prompt_and_tool_fields_into_a_leading_system_message",
+    "system message replay > compares tool declarations without executable or undefined fields": {
+      "deferred": "Rust ai에는 declarationsEqual이 없음. 도구 선언 비교와 상태 변경 계산은 core 세션(agent_session/hooks)이 맡으므로 그 쪽 시험과 함께 옮김"
+    },
+    "system message replay > tool state changes treat changed definitions as removal plus addition": {
+      "deferred": "Rust ai에는 getToolStateChanges가 없음. core 세션(agent_session/hooks)의 도구 변경 계산과 함께 옮김"
+    },
+    "system message replay > detects non-additive tool history and redefinitions": "src/api/ported_tests/system_message_replay.rs::detects_non_additive_tool_history_and_redefinitions"
+  },
+  "test/transform-messages-cross-model-thinking.test.ts": {
+    "thinking from other models > does not send another model's readable thinking as text": "src/api/ported_tests/transform_messages.rs::does_not_send_another_model_s_readable_thinking_as_text",
+    "thinking from other models > keeps thinking only from the target model when models alternate": "src/api/ported_tests/transform_messages.rs::keeps_thinking_only_from_the_target_model_when_models_alternate"
+  },
+  "test/transform-messages-copilot-openai-to-anthropic.test.ts": {
+    "OpenAI to Anthropic session migration for Copilot Claude > removes thoughtSignature from tool calls when migrating between models": "src/api/ported_tests/transform_messages.rs::removes_thought_signature_from_tool_calls_when_migrating_between_models",
+    "OpenAI to Anthropic session migration for Copilot Claude > adds synthetic tool results for trailing orphaned tool calls": "src/api/ported_tests/transform_messages.rs::adds_synthetic_tool_results_for_trailing_orphaned_tool_calls",
+    "OpenAI to Anthropic session migration for Copilot Claude > adds synthetic results only for trailing tool calls that are still missing results": "src/api/ported_tests/transform_messages.rs::adds_synthetic_results_only_for_trailing_tool_calls_that_are_still_missing_results"
+  },
+  "test/stream.test.ts": {
+    "Generate E2E Tests > Ollama Provider (gpt-oss-20b via OpenAI Completions) > should complete basic text generation": {
+      "excluded": "로컬 Ollama 서버의 실제 모델을 부르는 실서비스 시험이라 서버 없이는 돌지 않음"
+    },
+    "Generate E2E Tests > Ollama Provider (gpt-oss-20b via OpenAI Completions) > should handle tool calling": {
+      "excluded": "로컬 Ollama 서버의 실제 모델을 부르는 실서비스 시험이라 서버 없이는 돌지 않음"
+    },
+    "Generate E2E Tests > Ollama Provider (gpt-oss-20b via OpenAI Completions) > should handle streaming": {
+      "excluded": "로컬 Ollama 서버의 실제 모델을 부르는 실서비스 시험이라 서버 없이는 돌지 않음"
+    },
+    "Generate E2E Tests > Ollama Provider (gpt-oss-20b via OpenAI Completions) > should handle thinking mode": {
+      "excluded": "로컬 Ollama 서버의 실제 모델을 부르는 실서비스 시험이라 서버 없이는 돌지 않음"
+    },
+    "Generate E2E Tests > Ollama Provider (gpt-oss-20b via OpenAI Completions) > should handle multi-turn with thinking and tools": {
+      "excluded": "로컬 Ollama 서버의 실제 모델을 부르는 실서비스 시험이라 서버 없이는 돌지 않음"
+    }
+  },
+  "test/node-http-proxy.test.ts": {
+    "node HTTP proxy resolution > respects NO_PROXY exclusions": {
+      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
+    },
+    "node HTTP proxy resolution > resolves HTTP and HTTPS proxy URLs": {
+      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
+    },
+    "node HTTP proxy resolution > prefers scoped proxy env aliases before process env aliases": {
+      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
+    },
+    "node HTTP proxy resolution > rejects SOCKS and PAC proxy URLs explicitly": {
+      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
+    },
+    "node HTTP proxy resolution > handles subdomain wildcards, IPv6, and ports in NO_PROXY": {
+      "deferred": "프록시 해석(NO_PROXY·별칭 환경 변수)은 w-net 단위가 HTTP 설정 전달과 함께 이식함"
+    }
+  },
+  "test/validation.test.ts": {
+    "validateToolArguments > still validates when Function constructor is unavailable": {
+      "excluded": "JS 전용이다. 원본은 Function 생성자를 막은 환경에서 검증기가 동작하는지 보는데, Rust에는 Function 생성자가 없다"
+    },
+    "validateToolArguments > coerces serialized plain JSON schemas like TypeBox schemas": "tests/it/validation.rs::coerces_serialized_plain_json_schemas",
+    "validateToolArguments > treats null as omission for optional non-nullable properties": "tests/it/validation.rs::treats_null_as_omission_for_optional_non_nullable_properties",
+    "validateToolArguments > preserves optional nulls whose referenced schema is nullable": "tests/it/validation.rs::preserves_optional_nulls_whose_referenced_schema_is_nullable",
+    "validateToolArguments > preserves a value that already matches a nullable union arm": "tests/it/validation.rs::preserves_a_value_that_already_matches_a_nullable_union_arm",
+    "validateToolArguments > preserves a value that already matches a oneOf nullable union arm": "tests/it/validation.rs::preserves_a_value_that_already_matches_a_one_of_nullable_union_arm",
+    "validateToolArguments > still coerces nullable unions when the original value does not match any arm": "tests/it/validation.rs::still_coerces_nullable_unions_when_the_original_value_does_not_match_any_arm",
+    "validateToolArguments > accepts null for nullable array schemas with items": "tests/it/validation.rs::accepts_null_for_nullable_array_schemas_with_items",
+    "validateToolArguments > rejects invalid coercions for serialized plain JSON schemas": "tests/it/validation.rs::rejects_invalid_coercions_for_serialized_plain_json_schemas",
+    "validateToolArguments > lists pi-schema's errors, then the arguments it received": "tests/it/validation.rs::lists_schema_errors_then_the_arguments_it_received",
+    "validateToolArguments > reports a missing required property at the property": "tests/it/validation.rs::reports_a_missing_required_property_at_the_property",
+    "validateToolArguments > returns a copy of the arguments, also when nothing is coerced": "tests/it/validation.rs::returns_a_copy_of_the_arguments_also_when_nothing_is_coerced",
+    "validateToolArguments > reports malformed arguments JSON instead of validating empty arguments": "tests/it/validation.rs::reports_malformed_arguments_json_instead_of_validating_empty_arguments"
+  },
+  "test/validation-probes.test.ts": {
+    "reviewer probes > cyclic {\"tree\":{\"name\":\"a\",\"children\":[{\"name\":\"b\",\"children\":[]}]}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > cyclic {\"tree\":{\"name\":1,\"children\":[]}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > ref-with-$id {\"a\":{\"x\":\"1\"}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > function {}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > function {\"f\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > codec {\"c\":\"12\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > codec {\"c\":12}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > undefined-optional {}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > undefined-optional {\"u\":null}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > bigint {\"n\":1}": {
+      "excluded": "JS 전용이다. 결과가 JS BigInt 값(JSON.stringify 대체자로 `42n`)이라 JSON 값으로 나타낼 수 없다"
+    },
+    "reviewer probes > bigint {\"n\":\"12\"}": {
+      "excluded": "JS 전용이다. 결과가 JS BigInt 값(JSON.stringify 대체자로 `42n`)이라 JSON 값으로 나타낼 수 없다"
+    },
+    "reviewer probes > refine {\"n\":5}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > refine {\"n\":-5}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > template-literal {\"t\":\"id-12\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > template-literal {\"t\":\"id-x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > template-literal {\"t\":3}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > record-string {\"r\":{\"a\":\"1\"}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > record-string {\"r\":{\"a\":1,\"b\":\"x\"}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > record-literal-keys {\"r\":{\"a\":1,\"b\":2}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > record-literal-keys {\"r\":{\"a\":1}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > record-literal-keys {\"r\":{\"a\":1,\"b\":2,\"c\":3}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > intersect {\"a\":\"1\",\"b\":\"true\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > intersect {\"a\":1,\"b\":true,\"c\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > union-objects {\"v\":{\"k\":\"x\",\"n\":\"2\"}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > union-objects {\"v\":{\"k\":\"y\",\"s\":2}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > minLength-astral {\"s\":\"😀\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > maxLength-astral {\"s\":\"😀\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > pattern-astral {\"s\":\"😀\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > pattern-class-dash {\"s\":\"a-b\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > pattern-unicode-prop {\"s\":\"äb\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > pattern-unicode-prop {\"s\":\"p{L}\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > multipleOf-float {\"n\":0.07}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > multipleOf-float {\"n\":1.1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > uniqueItems-keyorder {\"a\":[{\"x\":1,\"y\":2},{\"y\":2,\"x\":1}]}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > uniqueItems-keyorder {\"a\":[1,1]}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > const-object {\"c\":\"a\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"e\":\"a@b.co\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"e\":\"not-an-email\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"u\":\"relative/path\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"u\":\"https://x.y/z\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"d\":\"2024-01-01T00:00:00Z\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"d\":\"2024-01-01\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"x\":\"anything\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"h\":\"under_score.example\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"r\":\"[\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"i\":\"00000000-0000-0000-0000-000000000000\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"i\":\"not\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > formats {\"ip\":\"999.1.1.1\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > integer-big {\"n\":1e+21}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > integer-big {\"n\":9007199254740994}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > additional-false {\"a\":\"x\",\"b\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > prototype-key {}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > prototype-key {\"constructor\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > proto-key-value {\"__proto__\":\"x\",\"a\":\"y\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-draft7-ref-definitions {\"t\":{\"path\":\"a\"}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-draft7-ref-definitions {\"t\":{\"path\":42}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-ref-unresolved {\"t\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-ref-unresolved {}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-ref-external {\"t\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-nullable-openapi {\"s\":null}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-nullable-openapi {\"s\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-draft7-tuple {\"p\":[1,\"a\"]}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-draft7-tuple {\"p\":[1,\"a\",3]}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-draft7-tuple {\"p\":[\"1\",2]}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-draft7-ref-sibling {\"s\":\"abc\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-draft4-exclusive-bool {\"n\":0}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-draft4-exclusive-bool {\"n\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-id-draft4 {\"a\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-bad-pattern {\"s\":\"y\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-invalid-regex {\"s\":\"y\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-type-integer-float-0 {\"n\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-type-integer-float-0 {\"n\":1.5}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-format-unknown {\"s\":\"xx\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-required-null-string {\"q\":null}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-array-json-string {\"p\":\"[\\\"a\\\",\\\"b\\\"]\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-integer-float {\"n\":3.7}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-integer-float {\"n\":\"3.7\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-empty-schema {\"a\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-type-object-no-props {\"a\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-boolean-true-prop {\"a\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-boolean-true-prop {\"b\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-huge-enum {\"e\":\"v4999\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > mcp-huge-enum {\"e\":\"v5000\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > oneOf-overlap {\"v\":\"abc\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > oneOf-overlap {\"v\":\"abcdefgh\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > oneOf-number-integer {\"v\":2}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > oneOf-number-integer {\"v\":2.5}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > oneOf-objects-open {\"v\":{\"a\":\"x\"}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > oneOf-objects-open {\"v\":{}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > if-then-else {\"kind\":\"a\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > if-then-else {\"kind\":\"b\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > dependentRequired {\"a\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > dependencies-d7 {\"a\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > propertyNames {\"abc\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > propertyNames {\"ABC\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > contains {\"l\":[\"a\"]}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > contains {\"l\":[\"a\",1]}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > not {\"s\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > not {\"s\":null}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > minProperties {\"m\":{}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > unevaluatedProperties {\"a\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > unevaluatedProperties {\"a\":\"x\",\"b\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > allOf-additional-false {\"a\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > allOf-additional-false {\"a\":\"x\",\"b\":\"y\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > const-object {\"c\":{\"y\":2,\"x\":1}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > enum-object {\"e\":{\"y\":2,\"x\":1}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > type-array-multi {\"v\":true}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > type-array-multi {\"v\":null}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > nullable-type-array {\"v\":null}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > nullable-type-array {\"v\":5}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > exclusiveMinimum-number {\"n\":0}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > exclusiveMinimum-number {\"n\":\"0\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > maxItems {\"l\":[1,2]}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > maxItems {\"l\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > discriminator-openapi {\"p\":{\"kind\":\"a\",\"x\":\"1\"}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > discriminator-openapi {\"p\":{\"kind\":\"b\"}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > ref-root-defs {\"a\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > ref-root-defs {\"a\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > ref-root-defs {}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > ref-recursive {\"root\":{\"v\":\"2\",\"c\":[{\"v\":\"3\",\"c\":[]}]}}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > ref-percent {\"a\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > ref-percent {\"a\":1}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > ref-tilde {\"a\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > defs-with-$id {\"a\":\"x\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > defs-with-$id {\"a\":2}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > anyOf-null-default {\"v\":null}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > anyOf-null-default {}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > format-date-time-lower {\"d\":\"2024-01-01t00:00:00z\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > format-date-time-lower {\"d\":\"2024-01-01 00:00:00Z\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > format-url {\"u\":\"not a url\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > integer-as-float-1e0 {\"n\":1000}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > required-missing-props {}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > required-missing-props {\"a\":null}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > string-to-number-trim {\"n\":\" 12 \"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > string-to-number-trim {\"n\":\"0x10\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > string-to-number-trim {\"n\":\"1e3\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > string-to-number-trim {\"n\":\"\"}": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > tree valid": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > tree number": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > tree [5]": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > json valid": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > json null": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > json nested null": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > filter valid": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > filter bad leaf": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes > filter deep bad": "tests/it/validation.rs::reviewer_probes",
+    "reviewer probes (Sol) > BigInt from a JSON string": {
+      "excluded": "JS 전용이다. 결과가 JS BigInt 값(JSON.stringify 대체자로 `42n`)이라 JSON 값으로 나타낼 수 없다"
+    },
+    "reviewer probes (Sol) > Undefined from JSON null": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > additionalProperties on declared properties": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > property names are not patterns": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > Refine is not run": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > scalar-or-array that refers to itself": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > StringEnum with an empty member from null": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > Cyclic with named local definitions": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > unpaired high surrogate, minLength 2": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > unpaired high surrogate, maxLength 1": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > integer from a string": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > recursive union with a value no branch converts": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > accepts the last member of a 10,000-value enum": "tests/it/validation.rs::reviewer_probes_sol",
+    "reviewer probes (Sol) > keeps the validator of a schema object, as before, also when the schema is changed later": {
+      "excluded": "JS 전용이다. 스키마 객체를 나중에 바꿔도 컴파일된 검증기를 유지하는지 보는데, Rust 도구의 스키마는 값 복사라 바깥에서 바꿀 수 없다"
+    },
+    "reviewer probes (round 2) > drops an optional null inside declared property values": "tests/it/validation.rs::reviewer_probes_round_2",
+    "reviewer probes (round 2) > drops an optional null inside additional property values": "tests/it/validation.rs::reviewer_probes_round_2",
+    "reviewer probes (round 2) > drops an optional null inside pattern property values": "tests/it/validation.rs::reviewer_probes_round_2",
+    "reviewer probes (round 2) > converts a anyOf branch together with the node's sibling properties": "tests/it/validation.rs::reviewer_probes_round_2",
+    "reviewer probes (round 2) > converts a oneOf branch together with the node's sibling properties": "tests/it/validation.rs::reviewer_probes_round_2",
+    "reviewer probes (round 2) > rejects a deep value every branch of a recursive object union rejects, without exponential work": "tests/it/validation.rs::reviewer_probes_round_2"
+  },
+  "test/openai-completions-cache-control-format.test.ts": {
+    "openai-completions cacheControlFormat > applies Anthropic-style cache markers when model compat enables them": "tests/it/openai_completions_misc.rs::applies_anthropic_style_cache_markers_when_model_compat_enables_them",
+    "openai-completions cacheControlFormat > preserves Anthropic-style cache markers for OpenRouter Anthropic batch aliases": "tests/it/openai_completions_misc.rs::preserves_anthropic_style_cache_markers_for_open_router_anthropic_batch_aliases",
+    "openai-completions cacheControlFormat > moves the conversation cache marker to a tool result": "tests/it/openai_completions_misc.rs::moves_the_conversation_cache_marker_to_a_tool_result",
+    "openai-completions cacheControlFormat > omits Anthropic-style cache markers when cacheRetention is none": "tests/it/openai_completions_misc.rs::omits_anthropic_style_cache_markers_when_cache_retention_is_none"
+  },
+  "test/openai-completions-provider-stream-event.test.ts": {
+    "openai-completions provider stream events > exposes provider chunks including OpenRouter metadata": "tests/it/openai_completions_misc.rs::exposes_provider_chunks_including_open_router_metadata",
+    "openai-completions provider stream events > uses OpenRouter's reported total without double-counting non-BYOK upstream cost": "tests/it/openai_completions_misc.rs::uses_open_router_s_reported_total_without_double_counting_non_byok_upstream_cost",
+    "openai-completions provider stream events > includes upstream inference cost for OpenRouter BYOK requests": "tests/it/openai_completions_misc.rs::includes_upstream_inference_cost_for_open_router_byok_requests"
+  },
+  "test/openai-completions-response-model.test.ts": {
+    "openai-completions responseModel > surfaces routed chunk.model on responseModel without changing model": "tests/it/openai_completions_misc.rs::surfaces_routed_chunk_model_on_response_model_without_changing_model",
+    "openai-completions responseModel > leaves responseModel undefined when chunks echo the requested id": "tests/it/openai_completions_misc.rs::leaves_response_model_undefined_when_chunks_echo_the_requested_id",
+    "openai-completions responseModel > ignores empty or missing chunk.model": "tests/it/openai_completions_misc.rs::ignores_empty_or_missing_chunk_model"
+  },
+  "test/openai-completions-retry.test.ts": {
+    "openai-completions provider retries > disables SDK retries by default": {
+      "excluded": "OpenAI SDK 클라이언트의 maxRetries 옵션을 보는 시험이라 Rust에는 SDK가 없어 해당 없음(재시도는 provider_retry가 단독으로 맡음)"
+    },
+    "openai-completions provider retries > honors provider retries while keeping SDK retries disabled": "tests/it/openai_completions_misc.rs::honors_provider_retries_while_keeping_sdk_retries_disabled",
+    "openai-completions provider retries > fails immediately when a provider-requested retry delay exceeds the limit": "tests/it/openai_completions_misc.rs::fails_immediately_when_a_provider_requested_retry_delay_exceeds_the_limit"
+  },
+  "test/openai-completions-thinking-as-text.test.ts": {
+    "openai-completions thinking-as-text replay > serializes same-model thinking-plus-text replay as assistant text parts": "tests/it/openai_completions_replay.rs::serializes_same_model_thinking_plus_text_replay_as_assistant_text_parts",
+    "openai-completions thinking-as-text replay > serializes same-model thinking-only replay as assistant text parts": "tests/it/openai_completions_replay.rs::serializes_same_model_thinking_only_replay_as_assistant_text_parts",
+    "openai-completions thinking-as-text replay > reaches the endpoint when replay contains both thinking and text": "tests/it/openai_completions_replay.rs::reaches_the_endpoint_when_replay_contains_both_thinking_and_text"
+  },
+  "test/openai-completions-vllm-priority.test.ts": {
+    "openai-completions vllm priority > sends compat.vllmPriority as the top-level priority request field": "tests/it/openai_completions_replay.rs::sends_compat_vllm_priority_as_the_top_level_priority_request_field",
+    "openai-completions vllm priority > omits priority when vllmPriority is not set": "tests/it/openai_completions_replay.rs::omits_priority_when_vllm_priority_is_not_set"
+  },
+  "test/openai-completions-non-null-assistant-content.test.ts": {
+    "requiresNonNullAssistantContent > sends @cf/ibm-granite/granite-4.0-h-micro tool-call-only assistant content as \"\"": "tests/it/openai_completions_replay.rs::sends_tool_call_only_assistant_content_for_workers_ai_models",
+    "requiresNonNullAssistantContent > sends @cf/meta/llama-3.3-70b-instruct-fp8-fast tool-call-only assistant content as \"\"": "tests/it/openai_completions_replay.rs::sends_tool_call_only_assistant_content_for_workers_ai_models",
+    "requiresNonNullAssistantContent > sends @cf/openai/gpt-oss-120b tool-call-only assistant content as \"\"": "tests/it/openai_completions_replay.rs::sends_tool_call_only_assistant_content_for_workers_ai_models",
+    "requiresNonNullAssistantContent > sends @cf/openai/gpt-oss-20b tool-call-only assistant content as \"\"": "tests/it/openai_completions_replay.rs::sends_tool_call_only_assistant_content_for_workers_ai_models",
+    "requiresNonNullAssistantContent > sends @cf/zai-org/glm-5.3 tool-call-only assistant content as null": "tests/it/openai_completions_replay.rs::sends_tool_call_only_assistant_content_for_workers_ai_models",
+    "requiresNonNullAssistantContent > sends null content for tool-call-only assistant messages by default": "tests/it/openai_completions_replay.rs::sends_null_content_for_tool_call_only_assistant_messages_by_default",
+    "requiresNonNullAssistantContent > sends empty string content without inserting an assistant message after tool results": "tests/it/openai_completions_replay.rs::sends_empty_string_content_without_inserting_an_assistant_message_after_tool_results",
+    "requiresNonNullAssistantContent > still inserts an assistant message when requiresAssistantAfterToolResult is enabled": "tests/it/openai_completions_replay.rs::still_inserts_an_assistant_message_when_requires_assistant_after_tool_result_is_enabled"
+  },
+  "test/openai-completions-tool-result-images.test.ts": {
+    "openai-completions convertMessages > omits empty text parts from user messages with images": "tests/it/openai_completions_replay.rs::omits_empty_text_parts_from_user_messages_with_images",
+    "openai-completions convertMessages > batches tool-result images after consecutive tool results": "tests/it/openai_completions_replay.rs::batches_tool_result_images_after_consecutive_tool_results",
+    "openai-completions convertMessages > uses '(no tool output)' placeholder for tool result text \"\" without images": "tests/it/openai_completions_replay.rs::uses_no_tool_output_placeholder_for_tool_result_text_without_images",
+    "openai-completions convertMessages > uses '(no tool output)' placeholder for tool result text \"\\r\\n\" without images": "tests/it/openai_completions_replay.rs::uses_no_tool_output_placeholder_for_tool_result_text_without_images",
+    "openai-completions convertMessages > uses '(no tool output)' placeholder for tool result text \" \\n\\t\" without images": "tests/it/openai_completions_replay.rs::uses_no_tool_output_placeholder_for_tool_result_text_without_images"
+  },
+  "test/openai-completions-reasoning.test.ts": {
+    "openai-completions thinking signature > round-trips field": "src/api/ported_tests/completions_reasoning.rs::round_trips_field",
+    "openai-completions thinking signature > round-trips details": "src/api/ported_tests/completions_reasoning.rs::round_trips_details",
+    "openai-completions thinking signature > round-trips opaque with field": "src/api/ported_tests/completions_reasoning.rs::round_trips_opaque_with_field",
+    "openai-completions thinking signature > round-trips opaque without field": "src/api/ported_tests/completions_reasoning.rs::round_trips_opaque_without_field",
+    "openai-completions thinking signature > reads the stored formats": "src/api/ported_tests/completions_reasoning.rs::reads_the_stored_formats",
+    "openai-completions thinking signature > decodes undefined as no replay data": "src/api/ported_tests/completions_reasoning.rs::decodes_as_no_replay_data",
+    "openai-completions thinking signature > decodes \"\" as no replay data": "src/api/ported_tests/completions_reasoning.rs::decodes_as_no_replay_data",
+    "openai-completions thinking signature > decodes \"anthropic-signature\" as no replay data": "src/api/ported_tests/completions_reasoning.rs::decodes_as_no_replay_data",
+    "openai-completions thinking signature > decodes \"[]\" as no replay data": "src/api/ported_tests/completions_reasoning.rs::decodes_as_no_replay_data",
+    "openai-completions thinking signature > decodes \"[not json\" as no replay data": "src/api/ported_tests/completions_reasoning.rs::decodes_as_no_replay_data",
+    "openai-completions thinking signature > decodes \"[{\\\"type\\\":\\\"unknown\\\"}]\" as no replay data": "src/api/ported_tests/completions_reasoning.rs::decodes_as_no_replay_data",
+    "openai-completions thinking signature > decodes \"{\\\"reasoning_opaque\\\":\\\"\\\"}\" as no replay data": "src/api/ported_tests/completions_reasoning.rs::decodes_as_no_replay_data",
+    "openai-completions thinking signature > decodes \"{\\\"field\\\":\\\"content\\\",\\\"reasoning_opaque\\\":\\\"o\\\"}\" as no replay data": "src/api/ported_tests/completions_reasoning.rs::decodes_as_no_replay_data",
+    "openai-completions thinking signature > decodes \"{not json\" as no replay data": "src/api/ported_tests/completions_reasoning.rs::decodes_as_no_replay_data",
+    "openai-completions thinking signature > does not parse signatures that cannot be JSON": {
+      "excluded": "JSON.parse 호출 여부를 spy로 세는 시험이라 Rust에는 해당 없음(decode는 첫 글자로 분기해 JSON 파싱을 건너뜀)"
+    },
+    "openai-completions thinking signature > reads encrypted details stored on tool calls by older sessions": "src/api/ported_tests/completions_reasoning.rs::reads_encrypted_details_stored_on_tool_calls_by_older_sessions"
+  },
+  "test/openai-completions-reasoning-opaque.test.ts": {
+    "openai-completions reasoning_opaque replay > replays reasoning_opaque with the reasoning_text it streamed after": "tests/it/openai_completions_reasoning_replay.rs::replays_reasoning_opaque_with_the_reasoning_text_it_streamed_after",
+    "openai-completions reasoning_opaque replay > replays the latest reasoning_opaque with the concatenated reasoning text": "tests/it/openai_completions_reasoning_replay.rs::replays_the_latest_reasoning_opaque_with_the_concatenated_reasoning_text",
+    "openai-completions reasoning_opaque replay > replays a reasoning_opaque that arrived without reasoning text": "tests/it/openai_completions_reasoning_replay.rs::replays_a_reasoning_opaque_that_arrived_without_reasoning_text",
+    "openai-completions reasoning_opaque replay > reads reasoning_text and reasoning_opaque from the same chunk": "tests/it/openai_completions_reasoning_replay.rs::reads_reasoning_text_and_reasoning_opaque_from_the_same_chunk",
+    "openai-completions reasoning_opaque replay > replays reasoning_details instead of reasoning_opaque when a stream has both": "tests/it/openai_completions_reasoning_replay.rs::replays_reasoning_details_instead_of_reasoning_opaque_when_a_stream_has_both",
+    "openai-completions reasoning_opaque replay > keeps reasoning_opaque on the thinking block when the stream fails": "tests/it/openai_completions_reasoning_replay.rs::keeps_reasoning_opaque_on_the_thinking_block_when_the_stream_fails",
+    "openai-completions reasoning_opaque replay > does not replay reasoning_opaque to another model": "tests/it/openai_completions_reasoning_replay.rs::does_not_replay_reasoning_opaque_to_another_model"
+  },
+  "test/openai-completions-thinking-token-budget.test.ts": {
+    "openai-completions thinking token budget > sends the configured budget for the requested level": "tests/it/openai_completions_reasoning_replay.rs::sends_the_configured_budget_for_the_requested_level",
+    "openai-completions thinking token budget > omits the budget when neither the field nor the alias is set": "tests/it/openai_completions_reasoning_replay.rs::omits_the_budget_when_neither_the_field_nor_the_alias_is_set",
+    "openai-completions thinking token budget > omits the budget when thinking is off": "tests/it/openai_completions_reasoning_replay.rs::omits_the_budget_when_thinking_is_off",
+    "openai-completions thinking token budget > clamps xhigh and max to the high budget": "tests/it/openai_completions_reasoning_replay.rs::clamps_xhigh_and_max_to_the_high_budget",
+    "openai-completions thinking token budget > leaves room for the answer when the budget meets the response ceiling": "tests/it/openai_completions_reasoning_replay.rs::leaves_room_for_the_answer_when_the_budget_meets_the_response_ceiling",
+    "openai-completions thinking token budget > uses the caller max_tokens as the ceiling when it is lower than the model cap": "tests/it/openai_completions_reasoning_replay.rs::uses_the_caller_max_tokens_as_the_ceiling_when_it_is_lower_than_the_model_cap",
+    "openai-completions thinking token budget > sends thinking_budget when thinkingTokenBudgetField is set": "tests/it/openai_completions_reasoning_replay.rs::sends_the_field_named_by_thinking_token_budget_field",
+    "openai-completions thinking token budget > sends thinking_budget_tokens when thinkingTokenBudgetField is set": "tests/it/openai_completions_reasoning_replay.rs::sends_the_field_named_by_thinking_token_budget_field",
+    "openai-completions thinking token budget > lets thinkingTokenBudgetField win over the boolean alias": "tests/it/openai_completions_reasoning_replay.rs::lets_thinking_token_budget_field_win_over_the_boolean_alias",
+    "openai-completions thinking token budget > puts the clamped budget in chat_template_kwargs when $var is thinking.budget": "tests/it/openai_completions_reasoning_replay.rs::puts_the_clamped_budget_in_chat_template_kwargs_when_var_is_thinking_budget",
+    "openai-completions thinking token budget > omits thinking.budget from chat_template_kwargs when thinking is off": "tests/it/openai_completions_reasoning_replay.rs::omits_thinking_budget_from_chat_template_kwargs_when_thinking_is_off"
+  },
+  "test/openai-completions-reasoning-details.test.ts": {
+    "openai-completions reasoning_details streaming > preserves reasoning_details in the thinking signature": "tests/it/openai_completions_details.rs::preserves_reasoning_details_in_the_thinking_signature",
+    "openai-completions reasoning_details streaming > falls back to encrypted tool-call signatures for older stored assistant messages": "tests/it/openai_completions_details.rs::falls_back_to_encrypted_tool_call_signatures_for_older_stored_assistant_messages",
+    "openai-completions reasoning_details streaming > preserves signed text and summary reasoning_details in their original sequence": "tests/it/openai_completions_details.rs::preserves_signed_text_and_summary_reasoning_details_in_their_original_sequence",
+    "openai-completions reasoning_details streaming > merges consecutive text and summary reasoning_details deltas before replay": "tests/it/openai_completions_details.rs::merges_consecutive_text_and_summary_reasoning_details_deltas_before_replay",
+    "openai-completions reasoning_details streaming > preserves a signature delivered in a text-less reasoning.text delta": "tests/it/openai_completions_details.rs::preserves_a_signature_delivered_in_a_text_less_reasoning_text_delta",
+    "openai-completions reasoning_details streaming > normalizes standalone signature-only reasoning.text deltas with null or missing text": "tests/it/openai_completions_details.rs::normalizes_standalone_signature_only_reasoning_text_deltas_with_null_or_missing_text",
+    "openai-completions reasoning_details streaming > keeps reasoning.text entries with different indexes separate so both signatures survive": "tests/it/openai_completions_details.rs::keeps_reasoning_text_entries_with_different_indexes_separate_so_both_signatures_survive",
+    "openai-completions reasoning and content in one delta > places thinking before text when one delta carries reasoning_content and content": "tests/it/openai_completions_details.rs::places_thinking_before_text_when_one_delta_carries_reasoning_content_and_content",
+    "openai-completions reasoning and content in one delta > places thinking before text when one delta carries reasoning_details and content": "tests/it/openai_completions_details.rs::places_thinking_before_text_when_one_delta_carries_reasoning_details_and_content"
+  },
+  "test/openai-completions-raw-stop-reason.test.ts": {
+    "OpenAI completions raw stop reasons > preserves raw finish reasons for successful stops": "tests/it/openai_completions_details.rs::preserves_raw_finish_reasons_for_successful_stops",
+    "OpenAI completions raw stop reasons > preserves raw finish reasons for provider error stops": "tests/it/openai_completions_details.rs::preserves_raw_finish_reasons_for_provider_error_stops",
+    "OpenAI completions raw stop reasons > retries a stream that ends with finish_reason error": "tests/it/openai_completions_details.rs::retries_a_stream_that_ends_with_finish_reason_error",
+    "OpenRouter native_finish_reason > records a native reason hidden behind a successful finish_reason without changing a turn with text": "tests/it/openai_completions_details.rs::records_a_native_reason_hidden_behind_a_successful_finish_reason_without_changing_a_turn_with_text",
+    "OpenRouter native_finish_reason > retries a stop after reasoning only when the native reason is MALFORMED_RESPONSE": "tests/it/openai_completions_details.rs::retries_a_stop_after_reasoning_only_when_the_native_reason_is_malformed_response",
+    "OpenRouter native_finish_reason > matches MALFORMED_RESPONSE case-insensitively on whitespace-only stops": "tests/it/openai_completions_details.rs::matches_malformed_response_case_insensitively_on_whitespace_only_stops",
+    "OpenRouter native_finish_reason > keeps an empty stop with native_finish_reason end_turn as stop": "tests/it/openai_completions_details.rs::keeps_an_empty_stop_with_a_benign_native_finish_reason_as_stop",
+    "OpenRouter native_finish_reason > keeps an empty stop with native_finish_reason OTHER as stop": "tests/it/openai_completions_details.rs::keeps_an_empty_stop_with_a_benign_native_finish_reason_as_stop",
+    "OpenRouter native_finish_reason > keeps an empty stop with native_finish_reason SAFETY as stop": "tests/it/openai_completions_details.rs::keeps_an_empty_stop_with_a_benign_native_finish_reason_as_stop",
+    "OpenRouter native_finish_reason > records the native reason of a tool call": "tests/it/openai_completions_details.rs::records_the_native_reason_of_a_tool_call",
+    "OpenRouter native_finish_reason > adds the native reason to an error message and keeps it retryable": "tests/it/openai_completions_details.rs::adds_the_native_reason_to_an_error_message_and_keeps_it_retryable",
+    "OpenRouter native_finish_reason > keeps the native reason when a trailing chunk repeats finish_reason without it": "tests/it/openai_completions_details.rs::keeps_the_native_reason_when_a_trailing_chunk_repeats_finish_reason_without_it",
+    "OpenRouter native_finish_reason > does not repeat a native reason equal to finish_reason": "tests/it/openai_completions_details.rs::does_not_repeat_a_native_reason_equal_to_finish_reason",
+    "OpenRouter native_finish_reason > ignores native_finish_reason from providers other than OpenRouter": "tests/it/openai_completions_details.rs::ignores_native_finish_reason_from_providers_other_than_open_router"
+  },
+  "test/openai-completions-empty-tools.test.ts": {
+    "openai-completions empty tools handling > omits tools field when context.tools is an empty array": "tests/it/openai_completions_empty_tools.rs::omits_tools_field_when_context_tools_is_an_empty_array",
+    "openai-completions empty tools handling > omits tools field when context.tools is undefined": "tests/it/openai_completions_empty_tools.rs::omits_tools_field_when_context_tools_is_undefined",
+    "openai-completions empty tools handling > sends default maxTokens": "tests/it/openai_completions_empty_tools.rs::sends_default_max_tokens",
+    "openai-completions empty tools handling > sends explicit maxTokens": "tests/it/openai_completions_empty_tools.rs::sends_explicit_max_tokens",
+    "openai-completions empty tools handling > clamps default maxTokens to remaining context": "tests/it/openai_completions_empty_tools.rs::clamps_default_max_tokens_to_remaining_context",
+    "openai-completions empty tools handling > clamps explicit maxTokens to remaining context": "tests/it/openai_completions_empty_tools.rs::clamps_explicit_max_tokens_to_remaining_context",
+    "openai-completions empty tools handling > uses conservative OpenAI-compatible fields for Cloudflare AI Gateway /compat models": "tests/it/openai_completions_empty_tools.rs::uses_conservative_open_ai_compatible_fields_for_cloudflare_ai_gateway_compat_models",
+    "openai-completions empty tools handling > resolves Cloudflare AI Gateway base URL through provider auth": "tests/it/openai_completions_empty_tools.rs::resolves_cloudflare_ai_gateway_base_url_through_provider_auth",
+    "openai-completions empty tools handling > preserves inline upstream Authorization for Cloudflare AI Gateway BYOK requests": "tests/it/openai_completions_empty_tools.rs::preserves_inline_upstream_authorization_for_cloudflare_ai_gateway_byok_requests",
+    "openai-completions empty tools handling > sends session affinity headers for Workers AI through Cloudflare AI Gateway": "tests/it/openai_completions_empty_tools.rs::sends_session_affinity_headers_for_workers_ai_through_cloudflare_ai_gateway",
+    "openai-completions empty tools handling > tool history without tools > omits tools by default": "tests/it/openai_completions_empty_tools.rs::omits_tools_by_default",
+    "openai-completions empty tools handling > tool history without tools > sends tools: [] when compat.requiresToolsWithToolHistory is set": "tests/it/openai_completions_empty_tools.rs::sends_empty_tools_when_compat_requires_tools_with_tool_history_is_set"
+  },
+  "test/openai-completions-prompt-cache.test.ts": {
+    "openai-completions prompt caching > sets prompt_cache_key for direct OpenAI requests when caching is enabled": "tests/it/openai_completions_prompt_cache.rs::sets_prompt_cache_key_for_direct_open_ai_requests_when_caching_is_enabled",
+    "openai-completions prompt caching > sets prompt_cache_retention to 24h for direct OpenAI requests when cacheRetention is long": "tests/it/openai_completions_prompt_cache.rs::sets_prompt_cache_retention_to_24h_for_direct_open_ai_requests_when_cache_retention_is_long",
+    "openai-completions prompt caching > clamps prompt_cache_key to OpenAI's 64-character limit": "tests/it/openai_completions_prompt_cache.rs::clamps_prompt_cache_key_to_open_ai_s_64_character_limit",
+    "openai-completions prompt caching > omits prompt cache fields when cacheRetention is none": "tests/it/openai_completions_prompt_cache.rs::omits_prompt_cache_fields_when_cache_retention_is_none",
+    "openai-completions prompt caching > omits prompt cache fields for non-OpenAI base URLs without compatible long retention": "tests/it/openai_completions_prompt_cache.rs::omits_prompt_cache_fields_for_non_open_ai_base_urls_without_compatible_long_retention",
+    "openai-completions prompt caching > sends a stable cache key through an opted-in proxy with retention undefined": "tests/it/openai_completions_prompt_cache.rs::sends_a_stable_cache_key_through_an_opted_in_proxy_with_retention",
+    "openai-completions prompt caching > sends a stable cache key through an opted-in proxy with retention short": "tests/it/openai_completions_prompt_cache.rs::sends_a_stable_cache_key_through_an_opted_in_proxy_with_retention",
+    "openai-completions prompt caching > sends a stable cache key through an opted-in proxy with retention long": "tests/it/openai_completions_prompt_cache.rs::sends_a_stable_cache_key_through_an_opted_in_proxy_with_retention",
+    "openai-completions prompt caching > preserves default proxy behavior with mode undefined": "tests/it/openai_completions_prompt_cache.rs::preserves_default_proxy_behavior_with_mode",
+    "openai-completions prompt caching > preserves default proxy behavior with mode auto": "tests/it/openai_completions_prompt_cache.rs::preserves_default_proxy_behavior_with_mode",
+    "openai-completions prompt caching > respects disabled caching on an opted-in proxy": "tests/it/openai_completions_prompt_cache.rs::respects_disabled_caching_on_an_opted_in_proxy",
+    "openai-completions prompt caching > allows disabling cache keys with short retention": "tests/it/openai_completions_prompt_cache.rs::allows_disabling_cache_keys_with_retention",
+    "openai-completions prompt caching > allows disabling cache keys with long retention": "tests/it/openai_completions_prompt_cache.rs::allows_disabling_cache_keys_with_retention",
+    "openai-completions prompt caching > lets a proxy disable cache keys independently of long retention": "tests/it/openai_completions_prompt_cache.rs::lets_a_proxy_disable_cache_keys_independently_of_long_retention",
+    "openai-completions prompt caching > does not invent an identity for an opted-in proxy": "tests/it/openai_completions_prompt_cache.rs::does_not_invent_an_identity_for_an_opted_in_proxy",
+    "openai-completions prompt caching > clamps proxy cache keys to 64 Unicode characters": "tests/it/openai_completions_prompt_cache.rs::clamps_proxy_cache_keys_to_64_unicode_characters",
+    "openai-completions prompt caching > uses PI_CACHE_RETENTION for direct OpenAI requests": "tests/it/openai_completions_prompt_cache.rs::uses_pi_cache_retention_for_direct_open_ai_requests",
+    "openai-completions prompt caching > sends known session-affinity headers when compat.sendSessionAffinityHeaders is enabled": "tests/it/openai_completions_prompt_cache.rs::sends_known_session_affinity_headers_when_compat_send_session_affinity_headers_is_enabled",
+    "openai-completions prompt caching > sends Fireworks session affinity for accounts/fireworks/models/glm-5p3": "tests/it/openai_completions_prompt_cache.rs::sends_fireworks_session_affinity",
+    "openai-completions prompt caching > sends Fireworks session affinity for accounts/fireworks/routers/glm-5p3-fast": "tests/it/openai_completions_prompt_cache.rs::sends_fireworks_session_affinity",
+    "openai-completions prompt caching > sends Baseten session affinity for built-in catalog models": "tests/it/openai_completions_prompt_cache.rs::sends_baseten_session_affinity_for_built_in_catalog_models",
+    "openai-completions prompt caching > uses OpenAI no-session format when configured": "tests/it/openai_completions_prompt_cache.rs::uses_open_ai_no_session_format_when_configured",
+    "openai-completions prompt caching > uses OpenRouter session-affinity header when configured": "tests/it/openai_completions_prompt_cache.rs::uses_open_router_session_affinity_header_when_configured",
+    "openai-completions prompt caching > sends OpenRouter session-affinity header by default for built-in OpenRouter models": "tests/it/openai_completions_prompt_cache.rs::sends_open_router_session_affinity_header_by_default_for_built_in_open_router_models",
+    "openai-completions prompt caching > omits OpenRouter session-affinity data when disabled": "tests/it/openai_completions_prompt_cache.rs::omits_open_router_session_affinity_data_when_disabled",
+    "openai-completions prompt caching > omits session-affinity headers when cacheRetention is none": "tests/it/openai_completions_prompt_cache.rs::omits_session_affinity_headers_when_cache_retention_is_none",
+    "openai-completions prompt caching > lets explicit headers override generated session-affinity headers": "tests/it/openai_completions_prompt_cache.rs::lets_explicit_headers_override_generated_session_affinity_headers"
+  },
+  "test/openai-completions-tool-choice.test.ts": {
+    "openai-completions tool_choice > forwards toolChoice from simple options to payload": "tests/it/openai_completions_tool_choice.rs::forwards_tool_choice_from_simple_options_to_payload",
+    "openai-completions tool_choice > includes toolChoice when no tools are provided": "tests/it/openai_completions_tool_choice.rs::includes_tool_choice_when_no_tools_are_provided",
+    "openai-completions tool_choice > omits strict when compat disables strict mode": "tests/it/openai_completions_tool_choice.rs::omits_strict_when_compat_disables_strict_mode",
+    "openai-completions tool_choice > defaults unknown OpenAI-compatible endpoints to non-strict tools": "tests/it/openai_completions_tool_choice.rs::defaults_unknown_open_ai_compatible_endpoints_to_non_strict_tools",
+    "openai-completions tool_choice > preserves strict tools for capable built-in Chat Completions models": "tests/it/openai_completions_tool_choice.rs::preserves_strict_tools_for_capable_built_in_chat_completions_models",
+    "openai-completions tool_choice > keeps normal reasoning_effort for groq models without compat mapping": "tests/it/openai_completions_tool_choice.rs::keeps_normal_reasoning_effort_for_groq_models_without_compat_mapping",
+    "openai-completions tool_choice > enables tool_stream for supported z.ai models with tools": "tests/it/openai_completions_tool_choice.rs::enables_tool_stream_for_supported_z_ai_models_with_tools",
+    "openai-completions tool_choice > stores z.ai tool_stream support in model compat metadata": "tests/it/openai_completions_tool_choice.rs::stores_z_ai_tool_stream_support_in_model_compat_metadata",
+    "openai-completions tool_choice > stores z.ai effort metadata": "tests/it/openai_completions_tool_choice.rs::stores_z_ai_effort_metadata",
+    "openai-completions tool_choice > maps z.ai GLM-5.2 thinking levels to reasoning_effort": "tests/it/openai_completions_tool_choice.rs::maps_z_ai_glm_5_2_thinking_levels_to_reasoning_effort",
+    "openai-completions tool_choice > preserves z.ai thinking when replaying reasoning_content": "tests/it/openai_completions_tool_choice.rs::preserves_z_ai_thinking_when_replaying_reasoning_content",
+    "openai-completions tool_choice > omits z.ai GLM-5.2 reasoning_effort when thinking is off": "tests/it/openai_completions_tool_choice.rs::omits_z_ai_glm_5_2_reasoning_effort_when_thinking_is_off",
+    "openai-completions tool_choice > respects explicit z.ai tool_stream compat override": "tests/it/openai_completions_tool_choice.rs::respects_explicit_z_ai_tool_stream_compat_override",
+    "openai-completions tool_choice > omits tool_stream when no tools are provided": "tests/it/openai_completions_tool_choice.rs::omits_tool_stream_when_no_tools_are_provided",
+    "openai-completions tool_choice > maps non-standard provider finish_reason values to stopReason error": "tests/it/openai_completions_tool_choice.rs::maps_non_standard_provider_finish_reason_values_to_stop_reason_error",
+    "openai-completions tool_choice > ignores null stream chunks from openai-compatible providers": "tests/it/openai_completions_tool_choice.rs::ignores_null_stream_chunks_from_open_ai_compatible_providers",
+    "openai-completions tool_choice > errors when a stream ends after only null finish_reason chunks": "tests/it/openai_completions_tool_choice.rs::errors_when_a_stream_ends_after_only_null_finish_reason_chunks",
+    "openai-completions tool_choice > accepts streams without finish_reason when compat disables it": "tests/it/openai_completions_tool_choice.rs::accepts_streams_without_finish_reason_when_compat_disables_it",
+    "openai-completions tool_choice > ignores empty custom objects on function tool call deltas": "tests/it/openai_completions_tool_choice.rs::ignores_empty_custom_objects_on_function_tool_call_deltas",
+    "openai-completions tool_choice > coalesces tool call deltas by stable index when provider mutates ids mid-stream": "tests/it/openai_completions_tool_choice.rs::coalesces_tool_call_deltas_by_stable_index_when_provider_mutates_ids_mid_stream",
+    "openai-completions tool_choice > accumulates mixed content, reasoning, and parallel tool call deltas independently": "tests/it/openai_completions_tool_choice.rs::accumulates_mixed_content_reasoning_and_parallel_tool_call_deltas_independently",
+    "openai-completions tool_choice > keeps developer messages for OpenAI reasoning model instructions": "tests/it/openai_completions_tool_choice.rs::keeps_developer_messages_for_open_ai_reasoning_model_instructions",
+    "openai-completions tool_choice > uses system messages for reasoning model instructions on other OpenAI-compatible hosts": "tests/it/openai_completions_tool_choice.rs::uses_system_messages_for_reasoning_model_instructions_on_other_open_ai_compatible_hosts",
+    "openai-completions tool_choice > stores OpenRouter Kimi K2.6 reasoning replay compat in built-in metadata": "tests/it/openai_completions_tool_choice.rs::stores_open_router_kimi_k2_6_reasoning_replay_compat_in_built_in_metadata",
+    "openai-completions tool_choice > stores Xiaomi MiMo reasoning replay compat in built-in metadata": "tests/it/openai_completions_tool_choice.rs::stores_xiaomi_mimo_reasoning_replay_compat_in_built_in_metadata",
+    "openai-completions tool_choice > stores Qwen Token Plan reasoning replay compat in built-in metadata": "tests/it/openai_completions_tool_choice.rs::stores_qwen_token_plan_reasoning_replay_compat_in_built_in_metadata",
+    "openai-completions tool_choice > replays Xiaomi MiMo assistant tool calls with empty reasoning_content when thinking is missing": "tests/it/openai_completions_tool_choice.rs::replays_xiaomi_mimo_assistant_tool_calls_with_empty_reasoning_content_when_thinking_is_missing",
+    "openai-completions tool_choice > normalizes OpenCode Go reasoning deltas to reasoning_content for replay": "tests/it/openai_completions_tool_choice.rs::normalizes_open_code_go_reasoning_deltas_to_reasoning_content_for_replay",
+    "openai-completions tool_choice > keeps non-OpenCode Go reasoning deltas on the original reasoning field": "tests/it/openai_completions_tool_choice.rs::keeps_non_open_code_go_reasoning_deltas_on_the_original_reasoning_field",
+    "openai-completions tool_choice > replays OpenCode Go reasoning thinking blocks as reasoning_content": "tests/it/openai_completions_tool_choice.rs::replays_open_code_go_reasoning_thinking_blocks_as_reasoning_content",
+    "openai-completions tool_choice > omits disabled thinking for Moonshot Kimi K2.7 Code models": "tests/it/openai_completions_tool_choice.rs::omits_disabled_thinking_for_moonshot_kimi_k2_7_code_models",
+    "openai-completions tool_choice > keeps disabled thinking for Moonshot Kimi K2.6 when thinking is off": "tests/it/openai_completions_tool_choice.rs::keeps_disabled_thinking_for_moonshot_kimi_k2_6_when_thinking_is_off",
+    "openai-completions tool_choice > sends max_tokens for OpenCode completions models": "tests/it/openai_completions_tool_choice.rs::sends_max_tokens_for_open_code_completions_models",
+    "openai-completions tool_choice > sends max_tokens for built-in and custom DeepSeek API models": "tests/it/openai_completions_tool_choice.rs::sends_max_tokens_for_built_in_and_custom_deep_seek_api_models",
+    "openai-completions tool_choice > sends max_tokens for Z.AI completions models": "tests/it/openai_completions_tool_choice.rs::sends_max_tokens_for_z_ai_completions_models",
+    "openai-completions tool_choice > omits reasoning effort for OpenCode Grok Build": "tests/it/openai_completions_tool_choice.rs::omits_reasoning_effort_for_open_code_grok_build",
+    "openai-completions tool_choice > does not double-count reasoning tokens in completion usage": "tests/it/openai_completions_tool_choice.rs::does_not_double_count_reasoning_tokens_in_completion_usage",
+    "openai-completions tool_choice > preserves prompt_tokens_details cache read/write fields from chunk usage": "tests/it/openai_completions_tool_choice.rs::preserves_prompt_tokens_details_cache_read_write_fields_from_chunk_usage",
+    "openai-completions tool_choice > preserves prompt_tokens_details cache read/write fields from choice usage fallback": "tests/it/openai_completions_tool_choice.rs::preserves_prompt_tokens_details_cache_read_write_fields_from_choice_usage_fallback",
+    "openai-completions tool_choice > reads top-level reasoning_tokens when completion_tokens_details has none": "tests/it/openai_completions_tool_choice.rs::reads_top_level_reasoning_tokens_when_completion_tokens_details_has_none",
+    "openai-completions tool_choice > sends reasoning_effort for GitHub Copilot completions models with effort levels": "tests/it/openai_completions_tool_choice.rs::sends_reasoning_effort_for_git_hub_copilot_completions_models_with_effort_levels",
+    "openai-completions tool_choice > uses OpenRouter reasoning object instead of reasoning_effort": "tests/it/openai_completions_tool_choice.rs::uses_open_router_reasoning_object_instead_of_reasoning_effort",
+    "openai-completions tool_choice > uses configurable chat template boolean thinking kwargs": "tests/it/openai_completions_tool_choice.rs::uses_configurable_chat_template_boolean_thinking_kwargs",
+    "openai-completions tool_choice > uses qwen chat template thinking kwargs": "tests/it/openai_completions_tool_choice.rs::uses_qwen_chat_template_thinking_kwargs",
+    "openai-completions tool_choice > uses configurable chat template effort kwargs with static kwargs": "tests/it/openai_completions_tool_choice.rs::uses_configurable_chat_template_effort_kwargs_with_static_kwargs",
+    "openai-completions tool_choice > uses Ant Ling compatibility metadata": "tests/it/openai_completions_tool_choice.rs::uses_ant_ling_compatibility_metadata",
+    "openai-completions tool_choice > sends identical requests for the deprecated ant-ling format and deepseek": "tests/it/openai_completions_tool_choice.rs::sends_identical_requests_for_the_deprecated_ant_ling_format_and_deepseek",
+    "openai-completions tool_choice > toggles Ant Ling thinking on or off for every thinking level": "tests/it/openai_completions_tool_choice.rs::toggles_ant_ling_thinking_on_or_off_for_every_thinking_level"
+  },
+  "test/openai-responses-compat.test.ts": {
+    "openai-responses provider defaults > omits reasoning when no reasoning is requested": "tests/it/openai_responses_compat.rs::omits_reasoning_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > forwards required tool choice": "tests/it/openai_responses_compat.rs::forwards_required_tool_choice",
+    "openai-responses provider defaults > sets strict mode explicitly for 'cloudflare-ai-gateway'/'gpt-5.6-sol' Responses tools": "tests/it/openai_responses_compat.rs::sets_strict_mode_explicitly_for_responses_tools",
+    "openai-responses provider defaults > sets strict mode explicitly for 'github-copilot'/'gpt-5.3-codex' Responses tools": "tests/it/openai_responses_compat.rs::sets_strict_mode_explicitly_for_responses_tools",
+    "openai-responses provider defaults > sets strict mode explicitly for 'github-copilot'/'mai-code-2' Responses tools": "tests/it/openai_responses_compat.rs::sets_strict_mode_explicitly_for_responses_tools",
+    "openai-responses provider defaults > sets strict mode explicitly for 'github-copilot'/'grok-4.7' Responses tools": "tests/it/openai_responses_compat.rs::sets_strict_mode_explicitly_for_responses_tools",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.1 when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.2 when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.3-codex when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.4 when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.4-mini when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.4-nano when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.5 when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.6-sol when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.6-terra when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-5.6-luna when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-6-sol when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > sends none reasoning effort for OpenAI gpt-6-luna when no reasoning is requested": "tests/it/openai_responses_compat.rs::sends_none_reasoning_effort_for_open_ai_models_when_no_reasoning_is_requested",
+    "openai-responses provider defaults > omits reasoning effort for OpenAI gpt-5 when off is unsupported": "tests/it/openai_responses_compat.rs::omits_reasoning_effort_for_open_ai_models_when_off_is_unsupported",
+    "openai-responses provider defaults > omits reasoning effort for OpenAI gpt-5-mini when off is unsupported": "tests/it/openai_responses_compat.rs::omits_reasoning_effort_for_open_ai_models_when_off_is_unsupported",
+    "openai-responses provider defaults > omits reasoning effort for OpenAI gpt-5-nano when off is unsupported": "tests/it/openai_responses_compat.rs::omits_reasoning_effort_for_open_ai_models_when_off_is_unsupported",
+    "openai-responses provider defaults > omits reasoning effort for OpenAI gpt-5-pro when off is unsupported": "tests/it/openai_responses_compat.rs::omits_reasoning_effort_for_open_ai_models_when_off_is_unsupported",
+    "openai-responses provider defaults > omits reasoning effort for OpenAI gpt-5.2-pro when off is unsupported": "tests/it/openai_responses_compat.rs::omits_reasoning_effort_for_open_ai_models_when_off_is_unsupported",
+    "openai-responses provider defaults > omits reasoning effort for OpenAI gpt-5.4-pro when off is unsupported": "tests/it/openai_responses_compat.rs::omits_reasoning_effort_for_open_ai_models_when_off_is_unsupported",
+    "openai-responses provider defaults > omits reasoning effort for OpenAI gpt-5.5-pro when off is unsupported": "tests/it/openai_responses_compat.rs::omits_reasoning_effort_for_open_ai_models_when_off_is_unsupported",
+    "openai-responses provider defaults > sets cache-affinity headers for official OpenAI Responses requests with a sessionId": "tests/it/openai_responses_compat.rs::sets_cache_affinity_headers_for_official_open_ai_responses_requests_with_a_session_id",
+    "openai-responses provider defaults > clamps prompt_cache_key to OpenAI's 64-character limit": "tests/it/openai_responses_compat.rs::clamps_prompt_cache_key_to_open_ai_s_64_character_limit",
+    "openai-responses provider defaults > sets cache-affinity headers for proxy OpenAI Responses requests with a sessionId": "tests/it/openai_responses_compat.rs::sets_cache_affinity_headers_for_proxy_open_ai_responses_requests_with_a_session_id",
+    "openai-responses provider defaults > uses OpenRouter session-affinity header when configured": "tests/it/openai_responses_compat.rs::uses_open_router_session_affinity_header_when_configured",
+    "openai-responses provider defaults > auto-detects OpenRouter session-affinity header for OpenRouter Responses endpoints": "tests/it/openai_responses_compat.rs::auto_detects_open_router_session_affinity_header_for_open_router_responses_endpoints",
+    "openai-responses provider defaults > uses OpenAI no-session format when configured": "tests/it/openai_responses_compat.rs::uses_open_ai_no_session_format_when_configured",
+    "openai-responses provider defaults > uses OpenAI no-session format for OpenCode Responses models": "tests/it/openai_responses_compat.rs::uses_open_ai_no_session_format_for_open_code_responses_models",
+    "openai-responses provider defaults > can omit OpenAI session-id header while preserving other affinity data": "tests/it/openai_responses_compat.rs::can_omit_open_ai_session_id_header_while_preserving_other_affinity_data",
+    "openai-responses provider defaults > lets explicit headers override the default OpenAI cache-affinity headers": "tests/it/openai_responses_compat.rs::lets_explicit_headers_override_the_default_open_ai_cache_affinity_headers",
+    "openai-responses provider defaults > omits OpenAI cache-affinity headers when cacheRetention is none": "tests/it/openai_responses_compat.rs::omits_open_ai_cache_affinity_headers_when_cache_retention_is_none",
+    "openai-responses provider defaults > applies gpt-5.4 cost multiplier for requested priority and returned priority service tier": "tests/it/openai_responses_compat.rs::applies_cost_multiplier_for_requested_and_returned_service_tier",
+    "openai-responses provider defaults > applies gpt-5.5 cost multiplier for requested priority and returned priority service tier": "tests/it/openai_responses_compat.rs::applies_cost_multiplier_for_requested_and_returned_service_tier",
+    "openai-responses provider defaults > applies gpt-5.5 cost multiplier for requested flex and returned flex service tier": "tests/it/openai_responses_compat.rs::applies_cost_multiplier_for_requested_and_returned_service_tier",
+    "openai-responses provider defaults > applies gpt-6-luna cost multiplier for requested priority and returned fast service tier": "tests/it/openai_responses_compat.rs::applies_cost_multiplier_for_requested_and_returned_service_tier",
+    "openai-responses provider defaults > applies gpt-6-luna cost multiplier for requested fast and returned fast service tier": "tests/it/openai_responses_compat.rs::applies_cost_multiplier_for_requested_and_returned_service_tier",
+    "openai-responses max_output_tokens compat > sends max_output_tokens by default": "tests/it/openai_responses_compat.rs::sends_max_output_tokens_by_default",
+    "openai-responses max_output_tokens compat > omits max_output_tokens when supportsMaxOutputTokens is false": "tests/it/openai_responses_compat.rs::omits_max_output_tokens_when_supports_max_output_tokens_is_false"
+  },
+  "test/openai-responses-terminal-event.test.ts": {
+    "OpenAI Responses terminal event handling > rejects streams that end before a terminal response event": "tests/it/openai_responses_terminal.rs::rejects_streams_that_end_before_a_terminal_response_event",
+    "OpenAI Responses terminal event handling > rejects completed streams whose tool call never received output_item.done": "tests/it/openai_responses_terminal.rs::rejects_completed_streams_whose_tool_call_never_received_output_item_done",
+    "OpenAI Responses terminal event handling > rejects parallel tool calls without output_index instead of running mixed-up calls": "tests/it/openai_responses_terminal.rs::rejects_parallel_tool_calls_without_output_index_instead_of_running_mixed_up_calls",
+    "OpenAI Responses terminal event handling > forwards parsed provider stream events in order": "tests/it/openai_responses_terminal.rs::forwards_parsed_provider_stream_events_in_order",
+    "OpenAI Responses terminal event handling > emits an error final result when the wrapper stream ends before a terminal response event": "tests/it/openai_responses_terminal.rs::emits_an_error_final_result_when_the_wrapper_stream_ends_before_a_terminal_response_event",
+    "OpenAI Responses terminal event handling > tracks message phases [ 'commentary', 'commentary' ]": "tests/it/openai_responses_phases.rs::tracks_message_phases",
+    "OpenAI Responses terminal event handling > tracks message phases [ 'final_answer', 'final_answer' ]": "tests/it/openai_responses_phases.rs::tracks_message_phases",
+    "OpenAI Responses terminal event handling > tracks message phases [ 'commentary', 'final_answer' ]": "tests/it/openai_responses_phases.rs::tracks_message_phases",
+    "OpenAI Responses terminal event handling > replaces a provisional final-answer stop with an incomplete terminal reason": "tests/it/openai_responses_phases.rs::replaces_a_provisional_final_answer_stop_with_an_incomplete_terminal_reason",
+    "OpenAI Responses terminal event handling > finalizes completed terminal events as stop": "tests/it/openai_responses_terminal.rs::finalizes_completed_terminal_events_as_stop",
+    "OpenAI Responses terminal event handling > finalizes incomplete terminal events as length stops": "tests/it/openai_responses_terminal.rs::finalizes_incomplete_terminal_events_as_length_stops",
+    "OpenAI Responses terminal event handling > finalizes content-filtered incomplete responses as non-retryable errors": "tests/it/openai_responses_terminal.rs::finalizes_content_filtered_incomplete_responses_as_non_retryable_errors",
+    "OpenAI Responses terminal event handling > preserves unknown provider incomplete reasons as non-retryable errors": "tests/it/openai_responses_terminal.rs::preserves_unknown_provider_incomplete_reasons_as_non_retryable_errors",
+    "OpenAI Responses terminal event handling > rejects failed terminal events with the provider error": "tests/it/openai_responses_terminal.rs::rejects_failed_terminal_events_with_the_provider_error"
+  },
+  "test/openai-responses-chatgpt-sign-in.test.ts": {
+    "OpenAI Responses with Sign in with ChatGPT > omits request fields that token sharing rejects": "tests/it/openai_responses_misc.rs::omits_request_fields_that_token_sharing_rejects",
+    "OpenAI Responses with Sign in with ChatGPT > omits prompt_cache_options on models with explicit prompt cache mode": "tests/it/openai_responses_misc.rs::omits_prompt_cache_options_on_models_with_explicit_prompt_cache_mode",
+    "OpenAI Responses with Sign in with ChatGPT > keeps those fields for 'OpenAI API keys'": "tests/it/openai_responses_misc.rs::keeps_those_fields_for_other_credentials",
+    "OpenAI Responses with Sign in with ChatGPT > keeps those fields for 'other OpenAI-compatible endpoints'": "tests/it/openai_responses_misc.rs::keeps_those_fields_for_other_credentials"
+  },
+  "test/openai-responses-empty-tool-result.test.ts": {
+    "OpenAI Responses convertResponsesMessages empty tool result > uses '(no tool output)' placeholder for tool result text \"\" without images": "tests/it/openai_responses_misc.rs::uses_no_tool_output_placeholder_for_tool_result_text_without_images",
+    "OpenAI Responses convertResponsesMessages empty tool result > uses '(no tool output)' placeholder for tool result text \"\\r\\n\" without images": "tests/it/openai_responses_misc.rs::uses_no_tool_output_placeholder_for_tool_result_text_without_images",
+    "OpenAI Responses convertResponsesMessages empty tool result > uses '(no tool output)' placeholder for tool result text \" \\n\\t\" without images": "tests/it/openai_responses_misc.rs::uses_no_tool_output_placeholder_for_tool_result_text_without_images"
+  },
+  "test/openai-responses-foreign-toolcall-id.test.ts": {
+    "OpenAI Responses foreign tool call ID normalization > hashes foreign Copilot tool item IDs into a bounded Codex-safe fc_<hash> shape": "tests/it/openai_responses_misc.rs::hashes_foreign_copilot_tool_item_ids_into_a_bounded_codex_safe_fc_hash_shape"
+  },
+  "test/openai-responses-message-id.test.ts": {
+    "OpenAI Responses message ID conversion > generates unique fallback message IDs for multiple text blocks in one assistant turn": "tests/it/openai_responses_misc.rs::generates_unique_fallback_message_ids_for_multiple_text_blocks_in_one_assistant_turn"
+  },
+  "test/openai-responses-input-transformations.test.ts": {
+    "OpenAI Responses reasoning removals > records removed reasoning items with their reasons": "tests/it/openai_responses_misc.rs::records_removed_reasoning_items_with_their_reasons",
+    "OpenAI Responses reasoning removals > records removals on incomplete responses": "tests/it/openai_responses_misc.rs::records_removals_on_incomplete_responses",
+    "OpenAI Responses reasoning removals > keeps reasons the SDK does not know yet": "tests/it/openai_responses_misc.rs::keeps_reasons_the_sdk_does_not_know_yet",
+    "OpenAI Responses reasoning removals > ignores turn boundaries, other transformations and malformed reports": "tests/it/openai_responses_misc.rs::ignores_turn_boundaries_other_transformations_and_malformed_reports",
+    "OpenAI Responses reasoning removals > records removals that Codex reports in response.done": "tests/it/openai_responses_misc.rs::records_removals_that_codex_reports_in_response_done"
+  },
+  "test/openai-responses-mid-convo-effort.test.ts": {
+    "OpenAI Responses configuration_update > keeps reasoning.effort constant and only appends input when the level changes": "tests/it/openai_responses_session.rs::keeps_reasoning_effort_constant_and_only_appends_input_when_the_level_changes",
+    "OpenAI Responses configuration_update > applies a level change made during a tool loop to the next reply": "tests/it/openai_responses_session.rs::applies_a_level_change_made_during_a_tool_loop_to_the_next_reply",
+    "OpenAI Responses configuration_update > adds items only before replies recorded by this model": "tests/it/openai_responses_session.rs::adds_items_only_before_replies_recorded_by_this_model",
+    "OpenAI Responses configuration_update > sends the level as reasoning.effort with 'Sign in with ChatGPT'": "tests/it/openai_responses_session.rs::sends_the_level_as_reasoning_effort_in_other_cases",
+    "OpenAI Responses configuration_update > sends the level as reasoning.effort with 'the compat flag turned off'": "tests/it/openai_responses_session.rs::sends_the_level_as_reasoning_effort_in_other_cases",
+    "OpenAI Responses configuration_update > sends the level as reasoning.effort with 'thinking off'": "tests/it/openai_responses_session.rs::sends_the_level_as_reasoning_effort_in_other_cases"
+  },
+  "test/openai-responses-namespace.test.ts": {
+    "OpenAI Responses terminal messages > omits an absent error message": "tests/it/openai_responses_session.rs::omits_an_absent_error_message",
+    "OpenAI Responses tool-call namespaces > round-trips a function namespace received only on output_item.done": "tests/it/openai_responses_session.rs::round_trips_a_function_namespace_received_only_on_output_item_done",
+    "OpenAI Responses tool-call namespaces > round-trips a custom-tool namespace received only on output_item.done": "tests/it/openai_responses_session.rs::round_trips_a_custom_tool_namespace_received_only_on_output_item_done",
+    "OpenAI Responses tool-call namespaces > drops namespaces when the target cannot replay their load items": "tests/it/openai_responses_session.rs::drops_namespaces_when_the_target_cannot_replay_their_load_items",
+    "OpenAI Responses tool-call namespaces > does not add a namespace to ordinary function calls": "tests/it/openai_responses_session.rs::does_not_add_a_namespace_to_ordinary_function_calls"
+  },
+  "test/openai-responses-partial-json-cleanup.test.ts": {
+    "openai responses partialJson cleanup > removes partialJson from persisted tool-call blocks at output_item.done": "tests/it/openai_responses_session.rs::removes_partial_json_from_persisted_tool_call_blocks_at_output_item_done",
+    "openai responses partialJson cleanup > marks malformed final arguments instead of keeping the parsed prefix": "tests/it/openai_responses_session.rs::marks_malformed_final_arguments_instead_of_keeping_the_parsed_prefix"
+  },
+  "test/openai-responses-prompt-cache.test.ts": {
+    "OpenAI Responses prompt cache key policy > preserves the existing default behavior": "tests/it/openai_responses_session.rs::preserves_the_existing_default_behavior",
+    "OpenAI Responses prompt cache key policy > emits the key when enabled": "tests/it/openai_responses_session.rs::emits_the_key_when_enabled",
+    "OpenAI Responses prompt cache key policy > omits the key when disabled": "tests/it/openai_responses_session.rs::omits_the_key_when_disabled",
+    "OpenAI Responses prompt cache key policy > lets cacheRetention none override enabled mode": "tests/it/openai_responses_session.rs::lets_cache_retention_none_override_enabled_mode"
+  },
+  "test/openai-responses-tool-call-replay.test.ts": {
+    "OpenAI Responses tool call replay > replays function and custom tool calls with the status the API returned": "tests/it/openai_responses_session.rs::replays_function_and_custom_tool_calls_with_the_status_the_api_returned"
+  },
+  "test/openai-responses-usage-limit.test.ts": {
+    "OpenAI Responses ChatGPT usage limit > links to ChatGPT usage when the request is rejected": "tests/it/openai_responses_session.rs::links_to_chatgpt_usage_when_the_request_is_rejected",
+    "OpenAI Responses ChatGPT usage limit > links to ChatGPT usage when the stream fails": "tests/it/openai_responses_session.rs::links_to_chatgpt_usage_when_the_stream_fails"
+  },
+  "test/classifier-models.test.ts": {
+    "Models with classifier models > keeps chat and classifier entries with the same provider and id separate": "tests/it/classifier_models.rs::keeps_chat_and_classifier_entries_with_the_same_provider_and_id_separate",
+    "Models with classifier models > rejects chat models at the classifier entry point at runtime": {
+      "excluded": "Rust의 classify는 ClassifierModel 타입만 받으므로 채팅 모델을 넘기는 호출이 컴파일되지 않는다. TS 런타임 가드를 타입이 대신한다."
+    },
+    "Models with classifier models > exposes Jev only through classifier catalog accessors": "tests/it/classifier_models.rs::exposes_jev_only_through_classifier_catalog_accessors",
+    "Models with classifier models > routes vercel-ai-gateway Jev (typesafe-ai/jev) to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_vercel_ai_gateway_jev_to_its_type_safe_compatible_endpoint",
+    "Models with classifier models > routes opencode Jev (jev-1.13) to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_opencode_jev_to_its_type_safe_compatible_endpoint",
+    "Models with classifier models > routes opencode Jev (jev-1.13-free) to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_opencode_free_jev_to_its_type_safe_compatible_endpoint",
+    "Models with classifier models > rejects images for classifier models without image input before calling the provider": "tests/it/classifier_models.rs::rejects_images_for_classifier_models_without_image_input_before_calling_the_provider",
+    "Models with classifier models > routes OpenAI GPT-6 Luna through the Decisions API with images": "tests/it/classifier_models.rs::routes_openai_gpt_6_luna_through_the_decisions_api_with_images",
+    "Models with classifier models > lists OpenAI Decisions models only for API key credentials": "tests/it/classifier_models.rs::lists_openai_decisions_models_only_for_api_key_credentials",
+    "Models with classifier models > routes GitHub Copilot Microsoft-Decision-1 to the account's /v1/systemone endpoint": "tests/it/classifier_models.rs::routes_github_copilot_microsoft_decision_1_to_the_accounts_systemone_endpoint",
+    "Models with classifier models > routes GitHub Copilot GPT-6 Luna Decisions to the account's /v1/decisions endpoint with images": "tests/it/classifier_models.rs::routes_github_copilot_gpt_6_luna_decisions_to_the_accounts_decisions_endpoint_with_images",
+    "Models with classifier models > lists every GitHub Copilot classifier for credentials without a recorded classifier catalog": "tests/it/classifier_models.rs::lists_every_github_copilot_classifier_for_credentials_without_a_recorded_classifier_catalog",
+    "Models with classifier models > adds the System One version prefix to the GitHub Copilot catalog base URL": "tests/it/classifier_models.rs::adds_the_system_one_version_prefix_to_the_github_copilot_catalog_base_url",
+    "Models with classifier models > routes OpenRouter classifier models through the System One API": "tests/it/classifier_models.rs::routes_open_router_classifier_models_through_the_system_one_api"
+  },
+  "test/images-models.test.ts": {
+    "model discriminants > treats models without a type as chat models": "tests/it/images_models.rs::treats_models_without_a_type_as_chat_models",
+    "Models with image models > lists models without a type as chat models at createProvider boundaries": "tests/it/images_models.rs::lists_models_without_a_type_as_chat_models_at_create_provider_boundaries",
+    "Models with image models > lists chat, image, and all models through typed accessors": "tests/it/images_models.rs::lists_chat_image_and_all_models_through_typed_accessors",
+    "Models with image models > splits available models by type": "tests/it/images_models.rs::splits_available_models_by_type",
+    "Models with image models > resolves auth through the provider and merges it into image requests; explicit options win": "tests/it/images_models.rs::resolves_auth_through_the_provider_and_merges_it_into_image_requests_explicit_options_win",
+    "Models with image models > merges provider-resolved env and applies header transforms": "tests/it/images_models.rs::merges_provider_resolved_env_and_applies_header_transforms",
+    "Models with image models > returns error results instead of rejecting": "tests/it/images_models.rs::returns_error_results_instead_of_rejecting",
+    "Models with image models > rejects chat models at the image entry point at runtime": {
+      "excluded": "Rust의 generate_images는 ImageModel 타입만 받으므로 채팅 모델을 넘기는 호출이 컴파일되지 않는다. TS 런타임 가드를 타입이 대신한다."
+    },
+    "Models with image models > rejects image models at the stream entry points at runtime": {
+      "excluded": "Rust의 stream 계열은 Model(채팅) 타입만 받으므로 이미지 모델을 넘기는 호출이 컴파일되지 않는다. TS 런타임 가드를 타입이 대신한다."
+    },
+    "Models with image models > requires at least one concrete operation implementation": "tests/it/images_models.rs::requires_at_least_one_concrete_operation_implementation",
+    "Models with image models > supports dynamic providers listing image models via refresh": "tests/it/images_models.rs::supports_dynamic_providers_listing_image_models_via_refresh",
+    "Models with image models > keeps existing built-in and compat model reads chat-only": "tests/it/images_models.rs::keeps_existing_built_in_model_reads_chat_only",
+    "Models with image models > builtinModels exposes OpenRouter image models under the openrouter provider": "tests/it/images_models.rs::built_in_models_expose_open_router_image_models_under_the_openrouter_provider"
+  },
+  "test/constrained-sampling.test.ts": {
+    "constrained tool sampling > converts supported constraints and falls back when unsupported": "tests/it/constrained_sampling.rs::converts_supported_constraints_and_falls_back_when_unsupported",
+    "constrained tool sampling > derives strict provider schemas without changing tool definitions": "tests/it/constrained_sampling.rs::derives_strict_provider_schemas_without_changing_tool_definitions",
+    "constrained tool sampling > keeps strict mode for enum-only schemas": "tests/it/constrained_sampling.rs::keeps_strict_mode_for_enum_only_schemas",
+    "constrained tool sampling > falls back or rejects schemas that cannot be safely converted": "tests/it/constrained_sampling.rs::falls_back_or_rejects_schemas_that_cannot_be_safely_converted",
+    "constrained tool sampling > replays grammar calls as custom Responses items": "tests/it/constrained_sampling.rs::replays_grammar_calls_as_custom_responses_items",
+    "constrained tool sampling > drops foreign item ids when replaying grammar calls as custom Responses items": "tests/it/constrained_sampling.rs::drops_foreign_item_ids_when_replaying_grammar_calls_as_custom_responses_items",
+    "constrained tool sampling > keeps grammar input JSON deltas append-only": "tests/it/constrained_sampling.rs::keeps_grammar_input_json_deltas_append_only",
+    "constrained tool sampling > rejects a final grammar input that does not continue the streamed input": "tests/it/constrained_sampling.rs::rejects_a_final_grammar_input_that_does_not_continue_the_streamed_input",
+    "constrained tool sampling > streams custom tool input in time and memory linear in its length": "tests/it/constrained_sampling.rs::streams_custom_tool_input_linearly_in_its_length",
+    "constrained tool sampling > starts custom Responses tool calls with their initial input": "tests/it/constrained_sampling.rs::starts_custom_responses_tool_calls_with_their_initial_input"
+  },
+  "test/openai-codex-stream.test.ts": {
+    "openai-codex streaming > streams SSE responses and forwards raw provider events": "tests/it/openai_codex_stream.rs::streams_sse_responses_and_forwards_raw_provider_events",
+    "openai-codex streaming > processes a terminal SSE event without a trailing blank line": "tests/it/openai_codex_stream.rs::processes_a_terminal_sse_event_without_a_trailing_blank_line",
+    "openai-codex streaming > completes after response.completed even when the SSE body stays open": "tests/it/openai_codex_stream.rs::completes_after_response_completed_even_when_the_sse_body_stays_open",
+    "openai-codex streaming > removes SSE retry backoff abort listeners after the retry succeeds": "tests/it/openai_codex_stream.rs::removes_sse_retry_backoff_abort_listeners_after_the_retry_succeeds",
+    "openai-codex streaming > maps response.incomplete to stopReason length even when the SSE body stays open": "tests/it/openai_codex_stream.rs::maps_response_incomplete_to_stop_reason_length_even_when_the_sse_body_stays_open",
+    "openai-codex streaming > aborts SSE fetch after the configured HTTP timeout when response headers do not arrive": "tests/it/openai_codex_stream.rs::aborts_sse_fetch_after_the_configured_http_timeout_when_response_headers_do_not_arrive",
+    "openai-codex streaming > aborts SSE body reads after response headers arrive": "tests/it/openai_codex_stream.rs::aborts_sse_body_reads_after_response_headers_arrive",
+    "openai-codex streaming > sets session-id/x-client-request-id headers and prompt_cache_key when sessionId is provided": "tests/it/openai_codex_stream.rs::sets_session_id_x_client_request_id_headers_and_prompt_cache_key_when_session_id_is_provided",
+    "openai-codex streaming > omits SSE cache affinity when cacheRetention is none": "tests/it/openai_codex_stream.rs::omits_sse_cache_affinity_when_cache_retention_is_none",
+    "openai-codex streaming > clamps prompt_cache_key to OpenAI's 64-character limit": "tests/it/openai_codex_stream.rs::clamps_prompt_cache_key_to_open_ai_s_64_character_limit",
+    "openai-codex streaming > clamps Codex session-id header to 64 characters": "tests/it/openai_codex_stream.rs::clamps_codex_session_id_header_to_64_characters",
+    "openai-codex streaming > lets model and caller headers override originator and User-Agent": "tests/it/openai_codex_stream.rs::lets_model_and_caller_headers_override_originator_and_user_agent",
+    "openai-codex streaming > preserves gpt-5.5 xhigh reasoning effort from simple options": "tests/it/openai_codex_stream.rs::preserves_gpt_5_5_xhigh_reasoning_effort_from_simple_options",
+    "openai-codex streaming > forwards required tool choice": "tests/it/openai_codex_stream.rs::forwards_required_tool_choice",
+    "openai-codex streaming > sends the system prompt as a leading developer item instead of instructions": "tests/it/openai_codex_stream.rs::sends_the_system_prompt_as_a_leading_developer_item_instead_of_instructions",
+    "openai-codex streaming > reconstructs the initial request effort and emits only level changes": "tests/it/openai_codex_stream.rs::reconstructs_the_initial_request_effort_and_emits_only_level_changes",
+    "openai-codex streaming > uses only retained replies from the requested model to establish the baseline": "tests/it/openai_codex_stream.rs::uses_only_retained_replies_from_the_requested_model_to_establish_the_baseline",
+    "openai-codex streaming > sends the off level, an omitted reasoning option, as the request baseline": "tests/it/openai_codex_stream.rs::sends_the_off_level_an_omitted_reasoning_option_as_the_request_baseline",
+    "openai-codex streaming > sends thinking levels as reasoning.effort without supportsMidConvoEffort": "tests/it/openai_codex_stream.rs::sends_thinking_levels_as_reasoning_effort_without_supports_mid_convo_effort",
+    "openai-codex streaming > sends maxTokens as max_output_tokens unless the model opts out": "tests/it/openai_codex_stream.rs::sends_max_tokens_as_max_output_tokens_unless_the_model_opts_out",
+    "openai-codex streaming > sets Codex strict mode explicitly and honors constrained sampling": "tests/it/openai_codex_stream.rs::sets_codex_strict_mode_explicitly_and_honors_constrained_sampling",
+    "openai-codex streaming > clamps gpt-5.3-codex minimal reasoning effort to low": "tests/it/openai_codex_stream.rs::clamps_minimal_reasoning_effort_to_low",
+    "openai-codex streaming > clamps gpt-5.4 minimal reasoning effort to low": "tests/it/openai_codex_stream.rs::clamps_minimal_reasoning_effort_to_low",
+    "openai-codex streaming > clamps gpt-5.5 minimal reasoning effort to low": "tests/it/openai_codex_stream.rs::clamps_minimal_reasoning_effort_to_low",
+    "openai-codex streaming > uses the client-sent gpt-5.1-codex service tier for flex when Codex echoes default": "tests/it/openai_codex_stream.rs::uses_the_client_sent_service_tier_when_codex_echoes_default",
+    "openai-codex streaming > uses the client-sent gpt-5.1-codex service tier for priority when Codex echoes default": "tests/it/openai_codex_stream.rs::uses_the_client_sent_service_tier_when_codex_echoes_default",
+    "openai-codex streaming > uses the client-sent gpt-5.5 service tier for flex when Codex echoes default": "tests/it/openai_codex_stream.rs::uses_the_client_sent_service_tier_when_codex_echoes_default",
+    "openai-codex streaming > uses the client-sent gpt-5.5 service tier for priority when Codex echoes default": "tests/it/openai_codex_stream.rs::uses_the_client_sent_service_tier_when_codex_echoes_default",
+    "openai-codex streaming > does not set session-id/x-client-request-id headers when sessionId is not provided": "tests/it/openai_codex_stream.rs::does_not_set_session_id_x_client_request_id_headers_when_session_id_is_not_provided",
+    "openai-codex streaming > forwards auto transport and raw provider events from streamSimple": "tests/it/openai_codex_websocket.rs::forwards_auto_transport_and_raw_provider_events",
+    "openai-codex streaming > scopes cached websockets to the authenticated account": "tests/it/openai_codex_websocket.rs::scopes_cached_sockets_to_the_authenticated_account",
+    "openai-codex streaming > closes one-shot websockets when cacheRetention is none": "tests/it/openai_codex_websocket.rs::closes_one_shot_sockets_when_cache_retention_is_none",
+    "openai-codex streaming > falls back to SSE when websocket connect does not open before the connect timeout": "tests/it/openai_codex_websocket.rs::falls_back_to_sse_when_the_websocket_does_not_open_before_the_connect_timeout",
+    "openai-codex streaming > reconnects once when the websocket connection limit is reached before output starts": "tests/it/openai_codex_websocket.rs::reconnects_once_when_the_connection_limit_is_reached_before_output_starts",
+    "openai-codex streaming > retries a connection lifetime limit after 'response metadata' on a fresh websocket": "tests/it/openai_codex_websocket.rs::retries_a_connection_lifetime_limit_on_a_fresh_websocket",
+    "openai-codex streaming > retries a connection lifetime limit after 'rate-limit metadata' on a fresh websocket": "tests/it/openai_codex_websocket.rs::retries_a_connection_lifetime_limit_on_a_fresh_websocket",
+    "openai-codex streaming > retries a connection lifetime limit after 'partial thinking' on a fresh websocket": "tests/it/openai_codex_websocket.rs::retries_a_connection_lifetime_limit_on_a_fresh_websocket",
+    "openai-codex streaming > falls back to SSE when a websocket is idle before the first event": "tests/it/openai_codex_websocket.rs::falls_back_to_sse_when_the_websocket_is_idle_before_the_first_event",
+    "openai-codex streaming > errors when a websocket is idle after the stream started": "tests/it/openai_codex_websocket.rs::errors_when_the_websocket_is_idle_after_the_stream_started",
+    "openai-codex streaming > opens a fresh cached websocket before the backend connection age limit": "tests/it/openai_codex_websocket.rs::opens_a_fresh_cached_websocket_before_the_backend_connection_age_limit",
+    "openai-codex streaming > keeps sending input deltas in websocket-cached mode when the thinking level changes": "tests/it/openai_codex_websocket.rs::keeps_sending_input_deltas_when_the_thinking_level_changes",
+    "openai-codex streaming > sends only response input deltas in websocket-cached mode": "tests/it/openai_codex_websocket.rs::sends_only_response_input_deltas_across_a_tool_call",
+    "openai-codex streaming > recovers a missing cached websocket continuation via websocket": "tests/it/openai_codex_websocket.rs::recovers_a_missing_cached_continuation_through_websocket_or_sse",
+    "openai-codex streaming > recovers a missing cached websocket continuation via sse": "tests/it/openai_codex_websocket.rs::recovers_a_missing_cached_continuation_through_websocket_or_sse",
+    "openai-codex streaming > uses retry-after-ms for SSE retries": "tests/it/openai_codex_stream.rs::uses_retry_after_ms_for_sse_retries",
+    "openai-codex streaming > uses retry-after seconds for SSE retries": "tests/it/openai_codex_stream.rs::uses_retry_after_seconds_for_sse_retries",
+    "openai-codex streaming > uses retry-after HTTP date for SSE retries": "tests/it/openai_codex_stream.rs::uses_retry_after_http_date_for_sse_retries",
+    "openai-codex streaming > fails immediately when a 429 retry delay exceeds the limit": "tests/it/openai_codex_stream.rs::fails_immediately_when_a_retry_delay_exceeds_the_limit",
+    "openai-codex streaming > fails immediately when a 503 retry delay exceeds the limit": "tests/it/openai_codex_stream.rs::fails_immediately_when_a_retry_delay_exceeds_the_limit",
+    "openai-codex streaming > zstd-compresses SSE request bodies": "tests/it/openai_codex_stream.rs::zstd_compresses_sse_request_bodies",
+    "openai-codex streaming > uses exponential backoff across repeated SSE retries without retry headers": "tests/it/openai_codex_stream.rs::uses_exponential_backoff_across_repeated_sse_retries_without_retry_headers"
   }
 }

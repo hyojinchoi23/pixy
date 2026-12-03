@@ -13,3 +13,17 @@ pub mod pkce;
 pub mod radius;
 pub mod trusted_url;
 pub mod xai;
+
+pub(crate) fn system_fetch(
+    context: &dyn crate::auth::types::AuthContext,
+) -> crate::auth::types::AuthResultValue<crate::utils::http::ReqwestFetch> {
+    use crate::{
+        auth::types::{AuthError, AuthErrorKind},
+        utils::http::ReqwestFetch,
+    };
+
+    context
+        .http_config()
+        .and_then(|config| ReqwestFetch::with_config_without_redirects(&config))
+        .map_err(|error| AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error))
+}

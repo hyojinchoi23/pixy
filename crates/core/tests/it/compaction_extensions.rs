@@ -7,7 +7,6 @@ use pixy_core::core::{
         CompactionResult as ExtensionCompaction, SessionBeforeCompactEvent,
         SessionBeforeCompactResult, SessionCompactEvent,
     },
-    session_manager::SessionStorage,
 };
 use serde_json::{Value, json};
 
@@ -300,4 +299,100 @@ async fn should_use_extension_compaction_even_with_different_values() {
 
     assert_eq!(result.summary, "Custom summary with modified values");
     assert_eq!(result.tokens_before, 999);
+}
+
+#[derive(Default)]
+struct Notes(Mutex<Vec<String>>);
+
+impl pixy_core::core::extensions::ExtensionUIContext for Notes {
+    fn notify(
+        &self,
+        message: &str,
+        _level: Option<pixy_core::core::extensions::NotificationLevel>,
+    ) {
+        self.0.lock().push(message.to_owned());
+    }
+}
+
+#[tokio::test]
+async fn js_extension_compacts_the_real_session_and_gets_the_completion_callback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("compact.ts");
+    std::fs::write(
+        &path,
+        r#"
+        export default function (pi) {
+            pi.registerCommand("compact-now", { handler: async (args, ctx) => {
+                ctx.compact({
+                    customInstructions: args || undefined,
+                    onComplete: (result) => ctx.ui.notify(`done:${result.summary.length > 0}`),
+                    onError: (error) => ctx.ui.notify(`error:${error.message}`),
+                });
+            } });
+        }"#,
+    )
+    .unwrap();
+    let environment =
+        pixy_core::core::session_environment::SessionEnvironment::new("/work", "/home", |_| None);
+    let harness = session_with(vec![pixy_core::core::extensions::extension_factory(
+        path,
+        environment,
+    )])
+    .await;
+    ask(&harness, "What is 2+2? Reply with just the number.").await;
+    ask(&harness, "What is 3+3? Reply with just the number.").await;
+    let runner = harness.session.extension_runner();
+    let notes = Arc::new(Notes::default());
+    runner.set_ui_context(
+        Some(notes.clone()),
+        pixy_core::core::extensions::ExtensionMode::Tui,
+    );
+    let command = runner.get_command("compact-now").unwrap();
+    (command.command.options.handler)(("keep".to_owned(), runner.create_command_context()))
+        .await
+        .unwrap();
+    for _ in 0..100 {
+        if !notes.0.lock().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(*notes.0.lock(), ["done:true"]);
+}
+
+#[tokio::test]
+async fn js_extension_reads_the_session_model_registry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("registry.ts");
+    std::fs::write(
+        &path,
+        r#"
+        export default function (pi) {
+            pi.registerCommand("models", { handler: async (_args, ctx) => {
+                const all = ctx.modelRegistry.getAll();
+                const first = all[0];
+                const found = ctx.modelRegistry.find(first.provider, first.id);
+                ctx.ui.notify(`${all.length > 0}|${found.id === first.id}|${ctx.modelRegistry.getAvailable().length <= all.length}`);
+            } });
+        }"#,
+    )
+    .unwrap();
+    let environment =
+        pixy_core::core::session_environment::SessionEnvironment::new("/work", "/home", |_| None);
+    let harness = session_with(vec![pixy_core::core::extensions::extension_factory(
+        path,
+        environment,
+    )])
+    .await;
+    let runner = harness.session.extension_runner();
+    let notes = Arc::new(Notes::default());
+    runner.set_ui_context(
+        Some(notes.clone()),
+        pixy_core::core::extensions::ExtensionMode::Tui,
+    );
+    let command = runner.get_command("models").unwrap();
+    (command.command.options.handler)((String::new(), runner.create_command_context()))
+        .await
+        .unwrap();
+    assert_eq!(*notes.0.lock(), ["true|true|true"]);
 }

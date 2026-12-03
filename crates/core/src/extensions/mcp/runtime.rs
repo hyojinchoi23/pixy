@@ -186,6 +186,26 @@ fn normalize_lexically(path: &Path) -> PathBuf {
     result
 }
 
+pub(crate) fn environment_fetch(
+    configured: &Option<pixy_mcp::auth_provider::SharedFetch>,
+    environment: &SessionEnvironment,
+) -> Option<pixy_mcp::auth_provider::SharedFetch> {
+    use pixy_mcp::auth_provider::{FailingMcpFetch, ReqwestMcpFetch};
+
+    if configured.is_some() {
+        return configured.clone();
+    }
+    let fetch: pixy_mcp::auth_provider::SharedFetch = match environment
+        .http_config()
+        .map_err(|error| error.message)
+        .and_then(|config| ReqwestMcpFetch::with_config(&config).map_err(|error| error.message()))
+    {
+        Ok(fetch) => Arc::new(fetch),
+        Err(message) => Arc::new(FailingMcpFetch(message)),
+    };
+    Some(fetch)
+}
+
 pub fn create_default_transport(environment: SessionEnvironment) -> McpTransportFactory {
     Arc::new(move |entry, cwd, auth_provider| {
         let environment = environment.clone();
@@ -209,6 +229,7 @@ pub fn create_default_transport(environment: SessionEnvironment) -> McpTransport
                             StreamableHttpTransport::new(StreamableHttpTransportOptions {
                                 headers,
                                 auth_provider,
+                                fetch: environment_fetch(&None, &environment),
                                 ..StreamableHttpTransportOptions::new(url)
                             })
                             .map_err(|error| error.message())?;
@@ -373,7 +394,7 @@ impl McpServerConnection {
                                 }
                             }),
                             app_name: options.environment.app_config().app_name().to_owned(),
-                            fetch: options.fetch.clone(),
+                            fetch: environment_fetch(&options.fetch, &options.environment),
                         },
                     )))
                 }

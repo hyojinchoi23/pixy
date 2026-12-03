@@ -23,7 +23,7 @@ use crate::{
     },
     utils::{
         event_stream::{EventSender, now_ms},
-        http::{DEFAULT_TIMEOUT_MS, Fetch, HttpResponseInfo, ReqwestFetch},
+        http::{DEFAULT_TIMEOUT_MS, Fetch, HttpResponseInfo, fetch_for_options},
         provider_retry::{RetryOptions, abortable, fetch_with_retries},
         sse::SseStream,
         transcript::{get_declared_tools, resolve_transcript},
@@ -186,7 +186,7 @@ async fn run(
     }
     let fetch: &dyn Fetch = match base.fetch.as_deref() {
         Some(fetch) => fetch,
-        None => &ReqwestFetch::new()?,
+        None => &fetch_for_options(base)?,
     };
     let signal = base.signal.as_ref();
     let on_response = async |response: HttpResponseInfo| {

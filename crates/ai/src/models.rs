@@ -497,6 +497,7 @@ impl Runtime {
         context.allow_network = allow_network;
         context.force = if allow_network { force } else { None };
         context.base_url = provider.base_url().map(str::to_owned);
+        context.http = self.auth_context.http_config();
         provider.refresh_models(context).await
     }
 
@@ -1098,6 +1099,7 @@ impl Models {
         &self,
         model: &AnyModel,
         stream: &mut StreamOptions,
+        transforms: &ModelsRequestTransforms,
     ) -> AuthResultValue<AnyModel> {
         let resolution = self
             .get_model_auth(
@@ -1136,6 +1138,9 @@ impl Models {
         );
         merge_header_set(&mut headers, &auth.headers);
         merge_header_set(&mut headers, &stream.headers);
+        if let Some(transform) = &transforms.transform_headers {
+            headers = transform(headers).await;
+        }
         stream.headers = headers;
         if let Some(mut merged) = env {
             merged.extend(std::mem::take(&mut stream.env));
@@ -1159,7 +1164,18 @@ impl Models {
         &self,
         model: Arc<ImageModel>,
         context: ImagesContext,
+        options: ImagesOptions,
+    ) -> AssistantImages {
+        self.generate_images_with(model, context, options, ModelsRequestTransforms::default())
+            .await
+    }
+
+    pub async fn generate_images_with(
+        &self,
+        model: Arc<ImageModel>,
+        context: ImagesContext,
         mut options: ImagesOptions,
+        transforms: ModelsRequestTransforms,
     ) -> AssistantImages {
         let prepared = async {
             let provider = self
@@ -1182,7 +1198,11 @@ impl Models {
                 )
             })?;
             let request_model = self
-                .apply_request_auth(&AnyModel::Image(model.clone()), &mut options.stream)
+                .apply_request_auth(
+                    &AnyModel::Image(model.clone()),
+                    &mut options.stream,
+                    &transforms,
+                )
                 .await?;
             Ok::<_, AuthError>((images, request_model))
         }
@@ -1202,7 +1222,18 @@ impl Models {
         &self,
         model: Arc<ClassifierModel>,
         context: ClassifierContext,
+        options: ClassifierOptions,
+    ) -> ClassifierResult {
+        self.classify_with(model, context, options, ModelsRequestTransforms::default())
+            .await
+    }
+
+    pub async fn classify_with(
+        &self,
+        model: Arc<ClassifierModel>,
+        context: ClassifierContext,
         mut options: ClassifierOptions,
+        transforms: ModelsRequestTransforms,
     ) -> ClassifierResult {
         let prepared = async {
             if context
@@ -1239,7 +1270,11 @@ impl Models {
                 )
             })?;
             let request_model = self
-                .apply_request_auth(&AnyModel::Classifier(model.clone()), &mut options.stream)
+                .apply_request_auth(
+                    &AnyModel::Classifier(model.clone()),
+                    &mut options.stream,
+                    &transforms,
+                )
                 .await?;
             Ok::<_, AuthError>((classifier, request_model))
         }
@@ -1331,6 +1366,78 @@ impl Models {
         self.stream_simple(model, context, options, transforms)
             .result()
             .await
+    }
+
+    pub fn stream_deferred(
+        self: &Arc<Self>,
+        model: Arc<Model>,
+        handle: crate::types::DeferredHandle,
+        options: crate::types::DeferredFetchOptions,
+        transforms: ModelsRequestTransforms,
+    ) -> AssistantMessageEventStream {
+        let signal = options.stream.signal.clone();
+        let models = self.clone();
+        let setup_model = model.clone();
+        lazy_stream(
+            model,
+            async move {
+                let provider = models.request_provider(&setup_model)?;
+                let mut options = options;
+                let request_model = models
+                    .apply_auth(&setup_model, &mut options.stream, &transforms)
+                    .await?;
+                provider
+                    .fetch_deferred(request_model, handle, options)
+                    .ok_or_else(|| {
+                        AuthError::new(
+                            AuthErrorKind::Provider,
+                            format!(
+                                "Provider {} does not support deferred responses",
+                                setup_model.provider
+                            ),
+                        )
+                    })?
+                    .map_err(|error| AuthError::new(AuthErrorKind::Stream, error.message))
+            },
+            None,
+            signal,
+        )
+    }
+
+    pub async fn fetch_deferred(
+        self: &Arc<Self>,
+        model: Arc<Model>,
+        handle: crate::types::DeferredHandle,
+        options: crate::types::DeferredFetchOptions,
+        transforms: ModelsRequestTransforms,
+    ) -> Result<SharedAssistantMessage, StreamError> {
+        self.stream_deferred(model, handle, options, transforms)
+            .result()
+            .await
+    }
+
+    pub async fn cancel_deferred(
+        self: &Arc<Self>,
+        model: Arc<Model>,
+        handle: crate::types::DeferredHandle,
+        mut options: crate::types::DeferredCancelOptions,
+        transforms: ModelsRequestTransforms,
+    ) -> AuthResultValue<()> {
+        let provider = self.request_provider(&model)?;
+        let request_model = self.apply_auth(&model, &mut options, &transforms).await?;
+        provider
+            .cancel_deferred(request_model, handle, options)
+            .ok_or_else(|| {
+                AuthError::new(
+                    AuthErrorKind::Provider,
+                    format!(
+                        "Provider {} does not support deferred responses",
+                        model.provider
+                    ),
+                )
+            })?
+            .await
+            .map_err(|error| AuthError::new(AuthErrorKind::Stream, error.message))
     }
 }
 

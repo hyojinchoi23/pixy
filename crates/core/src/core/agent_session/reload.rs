@@ -51,7 +51,6 @@ impl FrozenLoader {
                 extensions: extensions.extensions.clone(),
                 errors: extensions.errors.clone(),
                 warnings: extensions.warnings.clone(),
-                unsupported_paths: extensions.unsupported_paths.clone(),
             },
             skills: loader.get_skills(),
             prompts: loader.get_prompts(),

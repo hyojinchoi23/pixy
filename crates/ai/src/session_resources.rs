@@ -9,6 +9,11 @@ pub struct SessionResources {
     threads: Mutex<IndexMap<String, ThreadState>>,
     strict_limits: Mutex<IndexSet<String>>,
     label_tokens: Mutex<IndexMap<String, Option<i64>>>,
+    sso_locks: Mutex<IndexMap<std::path::PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+    idle_ttl_ms: std::sync::atomic::AtomicI64,
+    clock: Mutex<Option<std::sync::Arc<dyn Fn() -> i64 + Send + Sync>>>,
+    pub(crate) codex_websockets:
+        Mutex<crate::api::openai_codex_responses::websocket::WebSocketCache>,
     pub(crate) anthropic_federation:
         tokio::sync::Mutex<Option<crate::api::anthropic_messages::FederationToken>>,
 }
@@ -23,9 +28,50 @@ pub(crate) enum ThreadState {
 }
 
 impl SessionResources {
+    pub(crate) fn sso_lock(
+        &self,
+        path: &std::path::Path,
+    ) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+        self.sso_locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(path.to_owned())
+            .or_default()
+            .clone()
+    }
+
+    pub fn set_clock(&self, clock: std::sync::Arc<dyn Fn() -> i64 + Send + Sync>) {
+        *self
+            .clock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(clock);
+    }
+
+    pub fn set_codex_websocket_idle_ttl_ms(&self, ttl: i64) {
+        self.idle_ttl_ms
+            .store(ttl, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub(crate) fn idle_ttl_ms(&self) -> i64 {
+        match self.idle_ttl_ms.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => 5 * 60 * 1000,
+            ttl => ttl,
+        }
+    }
+
+    pub(crate) fn now_ms(&self) -> i64 {
+        let clock = self
+            .clock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        clock.map_or_else(crate::utils::event_stream::now_ms, |clock| clock())
+    }
+
     pub fn cleanup_session(&self, session_id: &str) {
         self.threads().shift_remove(session_id);
         self.strict_limits().shift_remove(session_id);
+        self.websockets().close_session(session_id);
     }
 
     pub(crate) fn threads(&self) -> MutexGuard<'_, IndexMap<String, ThreadState>> {

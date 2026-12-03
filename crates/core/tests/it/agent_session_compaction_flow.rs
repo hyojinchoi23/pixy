@@ -1,7 +1,4 @@
-use pixy_core::core::{
-    agent_session::{AgentSessionEvent, CompactionEventReason, PromptOptions},
-    session_manager::SessionStorage,
-};
+use pixy_core::core::agent_session::{AgentSessionEvent, CompactionEventReason, PromptOptions};
 use serde_json::json;
 
 use crate::agent_session_compaction::{reply, settings};

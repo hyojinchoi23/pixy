@@ -208,7 +208,7 @@ async fn reports_token_exchange_failures_through_both_the_callback_page_and_logi
     .await;
     assert_eq!(
         run.result.err().expect("login should fail").message,
-        "OpenRouter OAuth key exchange failed (HTTP 403): invalid code"
+        "OpenRouter OAuth key exchange failed (HTTP 403)"
     );
     assert_eq!(run.page.expect("callback page").0, 502);
 }

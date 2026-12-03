@@ -9,7 +9,7 @@ use pixy_core::core::{
     agent_session::{NavigateTreeOptions, PromptOptions},
     extensions::{SessionBeforeTreeEvent, SessionBeforeTreeResult, TreeSummary},
     messages::AgentMessage as CoreMessage,
-    session_manager::{SessionEntry, SessionStorage},
+    session_manager::SessionEntry,
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;

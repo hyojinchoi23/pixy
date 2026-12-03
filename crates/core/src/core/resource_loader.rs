@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 
 use super::{
     diagnostics::{CollisionResourceType, ResourceCollision, ResourceDiagnostic},
-    extensions::{ExtensionAPI, ExtensionResult, ExtensionRunner},
+    extensions::{ExtensionAPI, ExtensionResult, ExtensionRunner, extension_factory},
     package_manager::{
         DefaultPackageManager, PackageInstallFailure, PackageManagerError, PackageManagerOptions,
         PathMetadata, ResolvedResource, SharedSettingsManager,
@@ -101,13 +101,6 @@ pub struct LoadExtensionsResult {
     pub extensions: Vec<LoadedExtension>,
     pub errors: Vec<ExtensionLoadError>,
     pub warnings: Vec<ExtensionWarning>,
-    pub unsupported_paths: Vec<PathBuf>,
-}
-
-impl LoadExtensionsResult {
-    pub fn requires_original(&self) -> bool {
-        !self.unsupported_paths.is_empty()
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -742,6 +735,7 @@ pub struct DefaultResourceLoader {
     extension_prompt_source_infos: IndexMap<PathBuf, SourceInfo>,
     extension_theme_source_infos: IndexMap<PathBuf, SourceInfo>,
     resource_metadata_by_path: PathMetadataMap,
+    pre_trust_factories: parking_lot::Mutex<IndexMap<PathBuf, ExtensionFactoryFn>>,
 }
 
 impl DefaultResourceLoader {
@@ -802,7 +796,6 @@ impl DefaultResourceLoader {
                 extensions: Vec::new(),
                 errors: Vec::new(),
                 warnings: Vec::new(),
-                unsupported_paths: Vec::new(),
             },
             options,
             skills: Vec::new(),
@@ -823,6 +816,7 @@ impl DefaultResourceLoader {
             extension_prompt_source_infos: IndexMap::new(),
             extension_theme_source_infos: IndexMap::new(),
             resource_metadata_by_path: IndexMap::new(),
+            pre_trust_factories: parking_lot::Mutex::default(),
         }
     }
 
@@ -926,13 +920,42 @@ impl DefaultResourceLoader {
 
     fn extension_candidates(
         &self,
-        builtin_paths: &[PathBuf],
+        paths: &[PathBuf],
         errors: &mut Vec<ExtensionLoadError>,
+        remember: bool,
     ) -> Vec<Candidate> {
         let mut candidates = Vec::new();
-        for path in builtin_paths {
+        let options = PathInputOptions {
+            normalize_unicode_spaces: true,
+            ..PathInputOptions::default()
+        };
+        let (builtin_paths, file_paths): (Vec<&PathBuf>, Vec<&PathBuf>) = paths
+            .iter()
+            .partition(|path| path.to_string_lossy().starts_with(BUILTIN_PATH_PREFIX));
+        for path in file_paths.into_iter().chain(builtin_paths) {
             let text = path.to_string_lossy();
-            let name = text.strip_prefix(BUILTIN_PATH_PREFIX).unwrap_or_default();
+            let Some(name) = text.strip_prefix(BUILTIN_PATH_PREFIX) else {
+                let resolved = resolve_path(&self.environment, &text, Some(&self.cwd), &options);
+                candidates.push(Candidate {
+                    path: path.clone(),
+                    factory: {
+                        let mut kept = self.pre_trust_factories.lock();
+                        if remember {
+                            let factory =
+                                extension_factory(resolved.clone(), self.environment.clone());
+                            kept.insert(resolved, factory.clone());
+                            factory
+                        } else {
+                            kept.shift_remove(&resolved).unwrap_or_else(|| {
+                                extension_factory(resolved, self.environment.clone())
+                            })
+                        }
+                    },
+                    hidden: false,
+                    replaceable: false,
+                });
+                continue;
+            };
             match self.builtin_extensions.get(name) {
                 Some(builtin) => candidates.push(Candidate {
                     path: path.clone(),
@@ -963,12 +986,12 @@ impl DefaultResourceLoader {
 
     fn assemble_extension_result(
         &self,
-        file_paths: Vec<PathBuf>,
-        builtin_paths: Vec<PathBuf>,
+        paths: Vec<PathBuf>,
         mut warnings: Vec<ExtensionWarning>,
+        remember: bool,
     ) -> LoadExtensionsResult {
         let mut errors = Vec::new();
-        let candidates = self.extension_candidates(&builtin_paths, &mut errors);
+        let candidates = self.extension_candidates(&paths, &mut errors, remember);
         let build = build_extension_set(&self.environment, candidates);
         errors.extend(build.errors);
         merge_extension_warnings(&mut warnings, build.warnings);
@@ -978,7 +1001,6 @@ impl DefaultResourceLoader {
             extensions: build.extensions,
             errors,
             warnings,
-            unsupported_paths: file_paths,
         }
     }
 
@@ -1039,7 +1061,7 @@ impl DefaultResourceLoader {
             .extend(self.install_warnings(&[&resolved.install_failures, &cli.install_failures]));
         let mut merged_warnings = Vec::new();
         merge_extension_warnings(&mut merged_warnings, warnings);
-        Ok(self.assemble_extension_result(file_paths, Vec::new(), merged_warnings))
+        Ok(self.assemble_extension_result(file_paths, merged_warnings, true))
     }
 
     async fn run_project_trust_pass(
@@ -1061,6 +1083,7 @@ impl DefaultResourceLoader {
         &mut self,
         reload_options: ResourceLoaderReloadOptions,
     ) -> Result<(), ResourceLoaderError> {
+        self.pre_trust_factories.lock().clear();
         if let Some(resolver) = reload_options.resolve_project_trust {
             self.run_project_trust_pass(resolver).await?;
         }
@@ -1161,13 +1184,11 @@ impl DefaultResourceLoader {
 
         let mut warnings = collect_extension_package_warnings(&extension_paths, &metadata_by_path)?;
         warnings.extend(install_warnings);
-        let (builtin_paths, file_paths): (Vec<_>, Vec<_>) = extension_paths
-            .into_iter()
-            .partition(|path| path.to_string_lossy().starts_with(BUILTIN_PATH_PREFIX));
         let mut merged_warnings = Vec::new();
         merge_extension_warnings(&mut merged_warnings, warnings);
         let mut extensions_result =
-            self.assemble_extension_result(file_paths, builtin_paths, merged_warnings);
+            self.assemble_extension_result(extension_paths, merged_warnings, false);
+        self.pre_trust_factories.lock().clear();
         for path in &self.options.additional_extension_paths {
             if is_local_path(path) {
                 let resolved = self.resolve_resource_path(Path::new(path));

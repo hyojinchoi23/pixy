@@ -1,13 +1,12 @@
+use crate::auth::oauth::http::safe_code;
+use crate::auth::types::AuthContext;
 use std::sync::Arc;
 
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::utils::{
-    event_stream::now_ms,
-    http::{Fetch, ReqwestFetch},
-};
+use crate::utils::{event_stream::now_ms, http::Fetch};
 
 use super::{
     callback_server::{OAuthCallbackServerOptions, start_oauth_callback_server},
@@ -20,8 +19,8 @@ use super::{
 use crate::auth::{
     helpers::cancelable,
     types::{
-        AuthError, AuthErrorKind, AuthEvent, AuthFuture, AuthInteraction, AuthPrompt,
-        AuthPromptOption, AuthResultValue, LoginOptions, ModelAuth, OAuthAuth, OAuthCredential,
+        AuthError, AuthEvent, AuthFuture, AuthInteraction, AuthPrompt, AuthPromptOption,
+        AuthResultValue, LoginOptions, ModelAuth, OAuthAuth, OAuthCredential,
     },
 };
 
@@ -103,10 +102,8 @@ impl RadiusOAuth {
         }
     }
 
-    pub fn system(options: RadiusOAuthOptions) -> AuthResultValue<Self> {
-        let fetch = ReqwestFetch::new().map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+    pub fn system(options: RadiusOAuthOptions, context: &dyn AuthContext) -> AuthResultValue<Self> {
+        let fetch = super::system_fetch(context)?;
         Ok(Self::new(options, Arc::new(fetch)))
     }
 
@@ -116,8 +113,8 @@ impl RadiusOAuth {
         let reply = send(&*self.fetch, &request, signal, None).await?;
         if !reply.ok() {
             return Err(AuthError::oauth(format!(
-                "Could not load Radius OAuth config from {}: {} {}",
-                self.gateway, reply.status, reply.body
+                "Could not load Radius OAuth config from {}: {}",
+                self.gateway, reply.status
             )));
         }
         let discovery = reply
@@ -360,28 +357,10 @@ impl RadiusOAuth {
 }
 
 fn read_oauth_response_error(text: &str, status: u16, message: &str) -> TokenFailure {
-    let mut oauth_error = None;
-    let mut description = None;
-    if !text.is_empty() {
-        match serde_json::from_str::<Value>(text) {
-            Ok(data) => {
-                oauth_error = data.get("error").and_then(Value::as_str).map(str::to_owned);
-                description = data
-                    .get("error_description")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
-            }
-            Err(_) => description = Some(text.to_owned()),
-        }
-    }
-    let detail = match (&oauth_error, &description) {
-        (Some(error), Some(description)) if !description.is_empty() => {
-            format!("{error}: {description}")
-        }
-        (Some(error), _) => error.clone(),
-        (None, Some(description)) if !description.is_empty() => description.clone(),
-        (None, _) => status.to_string(),
-    };
+    let oauth_error = serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|data| data.get("error").and_then(Value::as_str).map(str::to_owned));
+    let detail = safe_code(oauth_error.as_deref()).unwrap_or_else(|| status.to_string());
     TokenFailure::Response {
         oauth_error,
         error: AuthError::oauth(format!("{message}: {detail}")),

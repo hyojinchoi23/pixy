@@ -45,6 +45,10 @@
     "tui-os": {
       "dir": "crates/tui-os",
       "crate": "pixy-tui-os"
+    },
+    "ext-host": {
+      "dir": "crates/ext-host",
+      "crate": "pixy-ext-host"
     }
   },
   "names": {}

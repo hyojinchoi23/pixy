@@ -1,0 +1,1 @@
+Usage: pixy auth login <provider> [--api-key] [--no-browser]

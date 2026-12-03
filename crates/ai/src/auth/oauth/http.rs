@@ -76,6 +76,17 @@ pub(crate) fn describe_error_body(body: &str) -> String {
     }
 }
 
+pub(crate) fn safe_code(value: Option<&str>) -> Option<String> {
+    crate::utils::credential_http::error_code(value)
+}
+
+pub(crate) fn body_code_suffix(body: &str) -> String {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|value| safe_code(value["error"].as_str()))
+        .map_or_else(String::new, |code| format!(": {code}"))
+}
+
 pub(crate) fn headers(pairs: &[(&str, &str)]) -> HttpHeaders {
     pairs
         .iter()

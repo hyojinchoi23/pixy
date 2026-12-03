@@ -1,12 +1,11 @@
+use crate::auth::oauth::http::safe_code;
+use crate::auth::types::AuthContext;
 use std::{sync::Arc, time::Duration};
 
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
-use crate::utils::{
-    event_stream::now_ms,
-    http::{Fetch, ReqwestFetch},
-};
+use crate::utils::{event_stream::now_ms, http::Fetch};
 
 use super::{
     device_code::{
@@ -15,8 +14,8 @@ use super::{
     http::{HttpReply, form_request, headers, json_request, send, trusted_url_string},
 };
 use crate::auth::types::{
-    AuthError, AuthErrorKind, AuthEvent, AuthFuture, AuthInteraction, AuthResultValue,
-    LoginOptions, ModelAuth, OAuthAuth, OAuthCredential,
+    AuthError, AuthEvent, AuthFuture, AuthInteraction, AuthResultValue, LoginOptions, ModelAuth,
+    OAuthAuth, OAuthCredential,
 };
 
 const CLIENT_ID: &str = "1031625952748946";
@@ -43,17 +42,8 @@ fn read_json(reply: &HttpReply) -> Option<Map<String, Value>> {
 }
 
 fn error_detail(json: Option<&Map<String, Value>>) -> String {
-    for key in ["error_description", "detail", "message", "error"] {
-        if let Some(value) = json
-            .and_then(|json| json.get(key))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            return format!(": {value}");
-        }
-    }
-    String::new()
+    json.and_then(|json| safe_code(json.get("error").and_then(Value::as_str)))
+        .map_or_else(String::new, |code| format!(": {code}"))
 }
 
 fn positive_number(value: Option<&Value>) -> Option<f64> {
@@ -67,10 +57,8 @@ impl MetaOAuth {
         Self { fetch }
     }
 
-    pub fn system() -> AuthResultValue<Self> {
-        let fetch = ReqwestFetch::new().map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+    pub fn system(context: Arc<dyn AuthContext>) -> AuthResultValue<Self> {
+        let fetch = super::system_fetch(&*context)?;
         Ok(Self::new(Arc::new(fetch)))
     }
 

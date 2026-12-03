@@ -6,7 +6,6 @@ use pixy_core::core::{
     agent_session::{AgentSessionEvent, ExecuteBashOptions, PromptOptions},
     bash_executor::{BashResult, ChunkCallback},
     extensions::{CustomMessage, MessageContent, SendMessageOptions},
-    session_manager::SessionStorage,
     tools::bash::{BashExecError, BashOperations, ExecOptions, ExecOutcome},
 };
 use serde_json::json;

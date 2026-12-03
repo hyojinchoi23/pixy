@@ -1,13 +1,19 @@
-use std::{path::PathBuf, process::ExitCode};
+use std::{path::PathBuf, process::ExitCode, sync::Arc};
+
+use parking_lot::Mutex;
 
 use pixy_core::{
     config::{AppConfig, PackageAssets, PackageLayout},
     core::{
         agent_session::{PromptResources, SessionTools, SessionToolsConfig},
+        resource_loader::{
+            DefaultResourceLoader, DefaultResourceLoaderOptions, ResourceLoader,
+            ResourceLoaderReloadOptions,
+        },
         sdk::{ToolSelectionOptions, resolve_tool_selection},
         session_environment::SessionEnvironment,
         settings_manager::{SettingsManager, SettingsManagerCreateOptions},
-        system_prompt::PromptDocsPaths,
+        system_prompt::{ContextFile, PromptDocsPaths},
         tools::ToolsOptions,
     },
 };
@@ -16,8 +22,12 @@ use serde_json::{Map, Value, json};
 fn run(sandbox: PathBuf, package_dir: PathBuf) -> Result<Value, String> {
     let home = sandbox.join("home");
     let agent_dir = home.join(".pixy").join("agent");
-    let environment = SessionEnvironment::new(&sandbox, &home, |_| None)
-        .with_app_config(AppConfig::from_package_json("{}").map_err(|error| error.to_string())?);
+    let package_json = std::fs::read_to_string(package_dir.join("package.json"))
+        .map_err(|error| error.to_string())?;
+    let app_config =
+        AppConfig::from_package_json(&package_json).map_err(|error| error.to_string())?;
+    let environment =
+        SessionEnvironment::new(&sandbox, &home, |_| None).with_app_config(app_config);
     let settings = SettingsManager::create(
         &environment,
         Some(&agent_dir),
@@ -25,6 +35,20 @@ fn run(sandbox: PathBuf, package_dir: PathBuf) -> Result<Value, String> {
     )
     .map_err(|error| error.to_string())?;
     let selection = resolve_tool_selection(&settings, &ToolSelectionOptions::default())
+        .map_err(|error| error.to_string())?;
+    let settings = Arc::new(Mutex::new(settings));
+    let mut loader = DefaultResourceLoader::new(
+        &environment,
+        &sandbox,
+        &agent_dir,
+        settings,
+        DefaultResourceLoaderOptions::default(),
+    );
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?
+        .block_on(loader.reload(ResourceLoaderReloadOptions::default()))
         .map_err(|error| error.to_string())?;
     let assets = PackageAssets::new(PackageLayout::Node(&package_dir), &environment)
         .map_err(|error| error.to_string())?;
@@ -35,7 +59,19 @@ fn run(sandbox: PathBuf, package_dir: PathBuf) -> Result<Value, String> {
             docs: assets.docs_path().to_string_lossy().into_owned(),
             examples: assets.examples_path().to_string_lossy().into_owned(),
         },
-        resources: PromptResources::default(),
+        resources: PromptResources {
+            system_prompt: loader.get_system_prompt().map(str::to_owned),
+            append_system_prompt: loader.get_append_system_prompt().to_vec(),
+            skills: loader.get_skills().skills,
+            context_files: loader
+                .get_agents_files()
+                .iter()
+                .map(|file| ContextFile {
+                    path: file.path.to_string_lossy().into_owned(),
+                    content: file.content.clone(),
+                })
+                .collect(),
+        },
         selection,
         tools_options: ToolsOptions::default(),
         custom_tools: Vec::new(),

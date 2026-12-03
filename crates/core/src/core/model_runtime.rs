@@ -1,4 +1,9 @@
-use std::{error::Error, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashSet,
+    error::Error,
+    path::PathBuf,
+    sync::{Arc, LazyLock},
+};
 
 use futures::future::BoxFuture;
 use indexmap::IndexMap;
@@ -11,25 +16,29 @@ use pixy_ai::{
     auth::{
         context::EnvContext,
         helpers::{LazyOAuth, env_api_key_auth},
-        oauth::openai_codex::OpenAICodexOAuth,
+        oauth::{
+            load::OAuthFlowLoaders,
+            openai_codex::OpenAICodexOAuth,
+            radius::{RadiusOAuth, RadiusOAuthOptions},
+        },
         resolve::{AuthResolutionOverrides, resolve_provider_auth},
         types::{
             ApiKeyAuth, ApiKeyCredential, AuthCheck, AuthContext, AuthError, AuthErrorKind,
             AuthFuture, AuthInteraction, AuthOperationOptions, AuthResult, AuthResultValue,
             AuthType, Credential, CredentialInfo, CredentialStore, ModelAuth, OAuthAuth,
-            ProviderAuth,
+            OAuthCredential, ProviderAuth,
         },
     },
     env_api_keys::{find_env_keys, get_env_api_key},
     models::{classifier_error_result, image_error_result},
-    providers::anthropic,
+    providers::{amazon_bedrock, anthropic, google_vertex::provider_auth as vertex_provider_auth},
     session_resources::SessionResources,
     types::{
         AnyModel, AssistantImages, AssistantMessage, AssistantMessageEvent,
         AssistantMessageEventStream, ClassifierContext, ClassifierModel, ClassifierOptions,
         ClassifierResult, ImageModel, ImagesContext, ImagesOptions, InputModality, Model,
         ModelType, ProviderHeaders, SharedAssistantMessage, SimpleStreamOptions, StopReason,
-        StreamError, StreamOptions, TranscriptContext,
+        StreamError, StreamOptions, ThinkingLevel, TranscriptContext,
     },
     utils::{event_stream::now_ms, identity::get_open_code_session_headers_for},
 };
@@ -46,19 +55,27 @@ use crate::{
 
 use super::{
     auth_storage::{AuthStorage, AuthStorageContext},
-    model_config::{ConfiguredModel, ModelConfig},
+    extensions::{
+        ModelRoute, ModelRouteReason, ModelRouteRequest, ModelSelection, VirtualModelDefinition,
+    },
+    messages::AgentMessage as CoreMessage,
+    model_config::{ConfiguredModel, ModelConfig, ModelsJsonModel},
     models_store::{
         FileModelsStore, InMemoryCodingAgentModelsStore, ModelsStore, ModelsStoreContext,
     },
     provider_composer::{
-        AuthSource, AuthStatus, ModelProvider, ProviderConfigInput, ProviderStream,
-        RequestConfigValues, compose_model_provider, configured_request_auth_status, merge_headers,
+        AuthSource, AuthStatus, ModelProvider, ModifyModelsHook, ProviderConfigInput,
+        ProviderStream, RefreshModelsRequest, RequestConfigValues, compose_model_provider,
+        configured_request_auth_status, merge_headers,
     },
-    remote_catalog_provider::{is_chat, restore_catalog},
+    remote_catalog_provider::{CatalogMode, RestoredCatalog, is_chat, restore_catalog},
     resolve_config_value::ConfigValues,
     runtime_credentials::RuntimeCredentials,
     session_environment::SessionEnvironment,
     settings_manager::SettingsManager,
+    virtual_models::{
+        create_virtual_model, find_latest_response, is_virtual_model, message_thinking_level,
+    },
 };
 
 #[derive(Default)]
@@ -185,6 +202,17 @@ impl PreparedRequest {
             options,
             extension_stream,
         } = self;
+        let model = if matches!(
+            model.provider.as_str(),
+            "cloudflare-ai-gateway" | "cloudflare-workers-ai"
+        ) {
+            pixy_ai::providers::cloudflare_stream::resolve_cloudflare_model(
+                model,
+                &options.stream.env,
+            )
+        } else {
+            model
+        };
         match api {
             StreamApi::AnthropicMessages => {
                 anthropic_messages::stream_simple(model, context, options)
@@ -216,21 +244,110 @@ impl PreparedRequest {
     }
 }
 
+pub type VirtualRoute =
+    Arc<dyn Fn(ModelRouteRequest) -> BoxFuture<'static, Result<ModelRoute, String>> + Send + Sync>;
+
+#[derive(Clone)]
+struct RegisteredVirtualModel {
+    model: Arc<ConfiguredModel>,
+    route: VirtualRoute,
+}
+
+pub struct ResolveModelOptions {
+    pub reason: ModelRouteReason,
+    pub thinking_level: ThinkingLevel,
+    pub failed: Option<Arc<AssistantMessage>>,
+    pub state: Option<Value>,
+    pub signal: Option<CancellationToken>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ResolvedRoute {
+    pub model: Arc<ConfiguredModel>,
+    pub thinking_level: ThinkingLevel,
+    pub state: Option<Value>,
+}
+
+pub struct PendingRoute {
+    name: String,
+    future: BoxFuture<'static, Result<ModelRoute, String>>,
+    signal: Option<CancellationToken>,
+}
+
+impl PendingRoute {
+    pub async fn wait(self) -> Result<(String, ModelRoute), String> {
+        let route = match &self.signal {
+            Some(signal) => tokio::select! {
+                biased;
+                () = signal.cancelled() => {
+                    return Err(format!("{} routing was aborted.", self.name));
+                }
+                route = self.future => route?,
+            },
+            None => self.future.await?,
+        };
+        Ok((self.name, route))
+    }
+}
+
+struct VirtualApiKey;
+
+impl ApiKeyAuth for VirtualApiKey {
+    fn name(&self) -> &str {
+        "Virtual model"
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        _context: &'a dyn AuthContext,
+        _credential: Option<&'a ApiKeyCredential>,
+        _signal: &'a CancellationToken,
+    ) -> AuthFuture<'a, Option<AuthResult>> {
+        Box::pin(async {
+            Ok(Some(AuthResult {
+                session_env: None,
+                auth: ModelAuth::default(),
+                source: Some("virtual".into()),
+                env: None,
+            }))
+        })
+    }
+}
+
 struct ProviderAvailability {
     auth: Option<AuthCheck>,
     stored: bool,
 }
 
+mod catalog_refresh;
+mod credential_sync;
+pub use catalog_refresh::{
+    CatalogOutcome, CatalogOutcomeSummary, CatalogRefreshOptions, CatalogRefresher,
+    DEFAULT_CATALOG_BASE_URL, refresh_shared_catalogs,
+};
+pub use credential_sync::{
+    CredentialOperation, CredentialOperationError, CredentialSynchronizationError,
+    SharedRefreshOptions, SharedRefreshResult, login_shared, logout_shared, refresh_shared,
+    remove_runtime_api_key_shared, set_runtime_api_key_shared,
+};
+
+pub type HttpSettingsSource = Arc<dyn Fn() -> Option<(Option<String>, Option<u64>)> + Send + Sync>;
+
 pub struct ModelRuntime {
     environment: SessionEnvironment,
+    http_source: Arc<parking_lot::Mutex<Option<HttpSettingsSource>>>,
     auth_context: Arc<dyn AuthContext>,
     credentials: Arc<RuntimeCredentials>,
     values: RequestConfigValues,
     builtins: IndexMap<String, ModelProvider>,
-    local_catalogs: IndexMap<String, Vec<Arc<ConfiguredModel>>>,
+    local_catalogs: IndexMap<String, RestoredCatalog>,
     extension_providers: IndexMap<String, ProviderConfigInput>,
+    refreshed_extension_models: IndexMap<String, Vec<ModelsJsonModel>>,
+    extension_oauth_credentials: IndexMap<String, OAuthCredential>,
     native_extension_providers: IndexMap<String, ModelProvider>,
+    composed: IndexMap<String, ModelProvider>,
     providers: IndexMap<String, ModelProvider>,
+    virtual_models: IndexMap<String, IndexMap<String, RegisteredVirtualModel>>,
     config: ModelConfig,
     models_path: Option<PathBuf>,
     models_store: Arc<dyn ModelsStore>,
@@ -238,10 +355,124 @@ pub struct ModelRuntime {
     composition_errors: IndexMap<String, String>,
     availability: IndexMap<String, ProviderAvailability>,
     availability_error: Option<String>,
+    stored_providers: HashSet<String>,
+    provisional_availability: HashSet<String>,
+    catalog_generations: Arc<parking_lot::Mutex<std::collections::HashMap<String, u64>>>,
+    catalog_write_order: Arc<tokio::sync::Mutex<()>>,
+    operation_locks:
+        Arc<parking_lot::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    refresh_generations: Arc<parking_lot::Mutex<std::collections::HashMap<String, u64>>>,
     session_resources: Arc<SessionResources>,
+    modify_generation: u64,
+    pending_modifications: Vec<PendingModification>,
+}
+
+pub(crate) struct ExtensionRefreshJob {
+    id: String,
+    input: ProviderConfigInput,
+    credentials: Arc<RuntimeCredentials>,
+    models_store: Arc<dyn ModelsStore>,
+}
+
+pub(crate) struct ExtensionRefreshOutcome {
+    id: String,
+    models: Option<Vec<ModelsJsonModel>>,
+    credential: Option<OAuthCredential>,
+}
+
+pub(crate) async fn run_extension_refresh(
+    job: ExtensionRefreshJob,
+    allow_network: bool,
+    signal: Option<&CancellationToken>,
+) -> AuthResultValue<ExtensionRefreshOutcome> {
+    let ExtensionRefreshJob {
+        id,
+        input,
+        credentials,
+        models_store,
+    } = job;
+    let credential = credentials
+        .read_persistent(
+            &id,
+            AuthOperationOptions {
+                signal: signal.cloned(),
+            },
+        )
+        .await
+        .map_err(|cause| {
+            AuthError::with_cause(
+                AuthErrorKind::Auth,
+                format!("Credential store read failed for {id}"),
+                cause,
+            )
+        })?;
+    let mut models = None;
+    if let Some(refresh) = &input.refresh_models {
+        let stored = models_store
+            .read(
+                &extension_store_key(&id),
+                AuthOperationOptions {
+                    signal: signal.cloned(),
+                },
+            )
+            .await?
+            .and_then(|entry| {
+                serde_json::from_value::<Vec<ModelsJsonModel>>(Value::Array(entry.models)).ok()
+            });
+        let refreshed = refresh(RefreshModelsRequest {
+            provider: id.clone(),
+            store: Some(models_store.clone()),
+            credential: credential.clone(),
+            allow_network,
+            signal: signal.cloned(),
+            base_url: input.base_url.clone(),
+        })
+        .await;
+        check_signal(signal)?;
+        match (refreshed, stored) {
+            (Ok(refreshed), _) | (Err(_), Some(refreshed)) => models = Some(refreshed),
+            (Err(error), None) => return Err(auth_error(error)),
+        }
+    }
+    Ok(ExtensionRefreshOutcome {
+        id,
+        models,
+        credential: match credential {
+            Some(Credential::OAuth(oauth)) => Some(oauth),
+            _ => None,
+        },
+    })
+}
+
+pub struct PendingModification {
+    id: String,
+    generation: u64,
+    hook: ModifyModelsHook,
+    credential: OAuthCredential,
+    models: Vec<Value>,
 }
 
 impl ModelRuntime {
+    pub fn set_http_settings_source(&self, source: HttpSettingsSource) {
+        *self.http_source.lock() = Some(source);
+    }
+
+    pub fn http_config(&self) -> Result<pixy_ai::utils::http::HttpConfig, StreamError> {
+        self.auth_context.http_config()
+    }
+
+    pub fn http_idle_timeout_ms(&self) -> Option<u64> {
+        let source = self.http_source.lock().clone();
+        match source.and_then(|read| read()) {
+            Some((_, idle)) => idle,
+            None => self.environment.http_idle_timeout_ms(),
+        }
+    }
+
+    pub fn session_environment(&self) -> &SessionEnvironment {
+        &self.environment
+    }
+
     pub async fn create(
         environment: &SessionEnvironment,
         options: CreateModelRuntimeOptions,
@@ -257,12 +488,27 @@ impl ModelRuntime {
             ModelsPath::Disabled => None,
         };
         let env = environment.clone();
+        let http_source: Arc<parking_lot::Mutex<Option<HttpSettingsSource>>> = Arc::default();
+        let current_http = {
+            let source = http_source.clone();
+            let fallback = (
+                environment.http_proxy_setting().map(str::to_owned),
+                environment.http_idle_timeout_ms(),
+            );
+            Arc::new(move || {
+                let read = source.lock().clone();
+                read.and_then(|read| read())
+                    .unwrap_or_else(|| fallback.clone())
+            })
+        };
         let auth_context: Arc<dyn AuthContext> = Arc::new(
             EnvContext::new(
                 move |name: &str| env.env(name),
                 Some(environment.home_dir().to_owned()),
             )
-            .with_working_dir(environment.cwd().to_owned()),
+            .with_working_dir(environment.cwd().to_owned())
+            .with_http_source(current_http)
+            .with_extra_ca(environment.extra_ca()),
         );
         let store_context = AuthStorageContext::new(auth_context.clone())
             .with_environment(environment.clone())
@@ -294,6 +540,7 @@ impl ModelRuntime {
         let builtins = builtins(options.builtin_models, &auth_context)?;
         let mut runtime = Self {
             environment: environment.clone(),
+            http_source,
             values: RequestConfigValues {
                 values: Arc::new(
                     ConfigValues::new(auth_context.clone()).with_environment(environment.clone()),
@@ -305,8 +552,12 @@ impl ModelRuntime {
             builtins,
             local_catalogs: IndexMap::new(),
             extension_providers: IndexMap::new(),
+            refreshed_extension_models: IndexMap::new(),
+            extension_oauth_credentials: IndexMap::new(),
             native_extension_providers: IndexMap::new(),
+            composed: IndexMap::new(),
             providers: IndexMap::new(),
+            virtual_models: IndexMap::new(),
             config,
             models_path,
             models_store,
@@ -315,9 +566,18 @@ impl ModelRuntime {
             composition_errors: IndexMap::new(),
             availability: IndexMap::new(),
             availability_error: None,
+            stored_providers: HashSet::new(),
+            provisional_availability: HashSet::new(),
+            catalog_generations: Arc::default(),
+            catalog_write_order: Arc::default(),
+            operation_locks: Arc::default(),
+            refresh_generations: Arc::default(),
             session_resources: Arc::default(),
+            modify_generation: 0,
+            pending_modifications: Vec::new(),
         };
-        runtime.rebuild_providers();
+        runtime.apply_radius_config();
+        runtime.rebuild_providers(false);
         let refresh = ModelsRefreshOptions {
             allow_network: runtime.allow_model_network,
             signal: options.signal,
@@ -329,21 +589,76 @@ impl ModelRuntime {
         Ok(runtime)
     }
 
+    /// The Radius gateway origin a provider signs in to: the `models.json` one, else the default.
+    pub fn radius_gateway(&self, id: &str) -> String {
+        let configured = self
+            .config
+            .get_provider(id)
+            .filter(|entry| entry.oauth.is_some())
+            .and_then(|entry| entry.base_url.as_deref())
+            .map(|url| {
+                let trimmed = url.trim_end_matches('/');
+                trimmed.strip_suffix("/v1").unwrap_or(trimmed).to_owned()
+            });
+        pixy_ai::providers::radius_config::normalize_radius_gateway_url(
+            configured
+                .as_deref()
+                .unwrap_or(pixy_ai::providers::radius_config::DEFAULT_RADIUS_GATEWAY),
+        )
+    }
+
+    /// Gives each provider that `models.json` ties to a Radius gateway the account sign-in for that
+    /// gateway, adding the provider when no built-in one has its id.
+    fn apply_radius_config(&mut self) {
+        let configured: Vec<(String, String, String)> = self
+            .config
+            .get_provider_ids()
+            .filter_map(|id| {
+                let entry = self.config.get_provider(id)?;
+                entry.oauth.as_ref()?;
+                let gateway = entry.base_url.as_deref()?.trim_end_matches('/');
+                let gateway = gateway.strip_suffix("/v1").unwrap_or(gateway).to_owned();
+                Some((
+                    id.to_owned(),
+                    entry.name.clone().unwrap_or_else(|| id.to_owned()),
+                    gateway,
+                ))
+            })
+            .collect();
+        for (id, name, gateway) in configured {
+            let auth = radius_auth(&name, &gateway, self.auth_context.clone());
+            let default_gateway = pixy_ai::providers::radius_config::normalize_radius_gateway_url(
+                pixy_ai::providers::radius_config::DEFAULT_RADIUS_GATEWAY,
+            );
+            let custom = pixy_ai::providers::radius_config::normalize_radius_gateway_url(&gateway)
+                != default_gateway;
+            match self.builtins.get_mut(&id) {
+                Some(provider) => {
+                    provider.auth = auth;
+                    if custom {
+                        provider.models.clear();
+                        provider.other_models.clear();
+                    }
+                }
+                None => {
+                    self.builtins
+                        .insert(id.clone(), ModelProvider::new(&id, &name, auth));
+                }
+            }
+        }
+    }
+
     pub async fn refresh(&mut self, options: ModelsRefreshOptions<'_>) -> AuthResultValue<()> {
         let auth_options = AuthOperationOptions {
-            signal: options.signal,
+            signal: options.signal.clone(),
         };
         check_signal(auth_options.signal.as_ref())?;
-        if options.allow_network && self.allow_model_network {
-            return Err(auth_error("Remote model catalog refresh is not available"));
-        }
         let config = ModelConfig::load(self.models_path.as_deref(), &self.environment).await;
         let mut catalog_updates = IndexMap::new();
         for (id, provider) in &self.builtins {
-            if id == "radius"
-                || options
-                    .providers
-                    .is_some_and(|ids| !ids.contains(&id.as_str()))
+            if options
+                .providers
+                .is_some_and(|ids| !ids.contains(&id.as_str()))
             {
                 continue;
             }
@@ -357,13 +672,20 @@ impl ModelRuntime {
                 )
                 .await?;
             let catalog = match entry {
-                Some(entry) => restore_catalog(id, &provider.models, entry)?,
+                Some(entry) => restore_catalog(
+                    id,
+                    catalog_mode(&config, id),
+                    &provider.models,
+                    &provider.other_models,
+                    entry,
+                )?,
                 None => None,
             };
             catalog_updates.insert(id.clone(), catalog);
         }
         check_signal(auth_options.signal.as_ref())?;
         self.config = config;
+        self.apply_radius_config();
         for (id, models) in catalog_updates {
             if let Some(models) = models {
                 self.local_catalogs.insert(id, models);
@@ -371,9 +693,95 @@ impl ModelRuntime {
                 self.local_catalogs.shift_remove(&id);
             }
         }
-        self.rebuild_providers();
+        self.refresh_extension_models(&options).await?;
+        self.rebuild_providers(false);
         self.refresh_availability(options.providers, auth_options)
             .await
+    }
+
+    async fn refresh_extension_models(
+        &mut self,
+        options: &ModelsRefreshOptions<'_>,
+    ) -> AuthResultValue<()> {
+        for job in self.extension_refresh_jobs(options.providers) {
+            let outcome =
+                run_extension_refresh(job, options.allow_network, options.signal.as_ref()).await?;
+            self.apply_extension_refresh(outcome);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn extension_refresh_jobs(
+        &self,
+        providers: Option<&[&str]>,
+    ) -> Vec<ExtensionRefreshJob> {
+        self.extension_providers
+            .iter()
+            .filter(|(id, input)| {
+                (input.refresh_models.is_some() || input.modify_models.is_some())
+                    && providers.is_none_or(|ids| ids.contains(&id.as_str()))
+            })
+            .map(|(id, input)| ExtensionRefreshJob {
+                id: id.clone(),
+                input: input.clone(),
+                credentials: self.credentials.clone(),
+                models_store: self.models_store.clone(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn apply_extension_refresh(&mut self, outcome: ExtensionRefreshOutcome) {
+        if let Some(models) = outcome.models {
+            self.refreshed_extension_models
+                .insert(outcome.id.clone(), models);
+        }
+        match outcome.credential {
+            Some(oauth) => {
+                self.extension_oauth_credentials.insert(outcome.id, oauth);
+            }
+            None => {
+                self.extension_oauth_credentials.shift_remove(&outcome.id);
+            }
+        }
+    }
+
+    pub fn has_pending_modifications(&self) -> bool {
+        !self.pending_modifications.is_empty()
+    }
+
+    pub fn take_pending_modifications(&mut self) -> Vec<PendingModification> {
+        std::mem::take(&mut self.pending_modifications)
+    }
+
+    pub fn apply_modification(
+        &mut self,
+        pending: &PendingModification,
+        output: Result<Vec<Value>, String>,
+    ) {
+        if pending.generation != self.modify_generation {
+            return;
+        }
+        let modified = output.and_then(|values| {
+            values
+                .into_iter()
+                .map(|value| {
+                    serde_json::from_value::<ConfiguredModel>(value)
+                        .map(Arc::new)
+                        .map_err(|error| format!("Invalid model from modifyModels: {error}"))
+                })
+                .collect::<Result<Vec<_>, _>>()
+        });
+        match modified {
+            Ok(models) => {
+                if let Some(provider) = self.composed.get_mut(&pending.id) {
+                    provider.models = models;
+                    self.sync_provider(&pending.id);
+                }
+            }
+            Err(error) => {
+                self.composition_errors.insert(pending.id.clone(), error);
+            }
+        }
     }
 
     fn empty_provider(&self, id: &str) -> ModelProvider {
@@ -382,14 +790,17 @@ impl ModelRuntime {
 
     fn base_provider(&self, id: &str) -> Option<ModelProvider> {
         let mut base = self.builtins.get(id)?.clone();
-        if let Some(models) = self.local_catalogs.get(id) {
-            base.models.clone_from(models);
+        if let Some(restored) = self.local_catalogs.get(id) {
+            base.models.clone_from(&restored.models);
+            base.other_models.clone_from(&restored.other);
         }
         Some(base)
     }
 
-    fn rebuild_providers(&mut self) {
-        self.providers.clear();
+    fn rebuild_providers(&mut self, defer_hooks: bool) {
+        self.modify_generation += 1;
+        self.pending_modifications.clear();
+        self.composed.clear();
         self.composition_errors.clear();
         let ids: indexmap::IndexSet<String> = self
             .builtins
@@ -400,6 +811,7 @@ impl ModelRuntime {
             .chain(self.native_extension_providers.keys().map(String::as_str))
             .map(str::to_owned)
             .collect();
+        let virtual_ids: Vec<String> = self.virtual_models.keys().cloned().collect();
         for id in ids {
             let builtin = self
                 .native_extension_providers
@@ -407,19 +819,61 @@ impl ModelRuntime {
                 .cloned()
                 .or_else(|| self.base_provider(&id));
             let config = self.config.get_provider(&id);
-            let extension = self.extension_providers.get(&id);
+            let refreshed = self.refreshed_extension_models.get(&id);
+            let effective = self.extension_providers.get(&id).map(|extension| {
+                let mut extension = extension.clone();
+                if let Some(models) = refreshed {
+                    extension.models = Some(models.clone());
+                }
+                extension
+            });
+            let extension = effective.as_ref();
             let provider = builtin.clone().unwrap_or_else(|| self.empty_provider(&id));
-            match compose_model_provider(provider, config, extension, &self.values) {
+            match compose_model_provider(provider, config, extension, &self.values).and_then(
+                |provider| {
+                    let hook = extension.and_then(|input| input.modify_models.as_ref());
+                    match (hook, self.extension_oauth_credentials.get(&id)) {
+                        (Some(hook), Some(credential)) if defer_hooks => {
+                            let models = provider
+                                .models
+                                .iter()
+                                .map(|model| {
+                                    serde_json::to_value(&**model)
+                                        .map_err(|error| error.to_string())
+                                })
+                                .collect::<Result<Vec<_>, _>>()?;
+                            self.pending_modifications.push(PendingModification {
+                                id: id.clone(),
+                                generation: self.modify_generation,
+                                hook: hook.clone(),
+                                credential: credential.clone(),
+                                models,
+                            });
+                            Ok(provider)
+                        }
+                        (Some(hook), Some(credential)) => {
+                            apply_modify_models(provider, hook, credential)
+                        }
+                        _ => Ok(provider),
+                    }
+                },
+            ) {
                 Ok(provider) => {
-                    self.providers.insert(id, provider);
+                    self.composed.insert(id, provider);
                 }
                 Err(error) => {
                     if let Some(builtin) = builtin {
-                        self.providers.insert(id.clone(), builtin);
+                        self.composed.insert(id.clone(), builtin);
                     }
                     self.composition_errors.insert(id, error);
                 }
             }
+        }
+        self.providers.clear();
+        let all: indexmap::IndexSet<String> =
+            self.composed.keys().cloned().chain(virtual_ids).collect();
+        for id in all {
+            self.sync_provider(&id);
         }
         self.availability
             .retain(|id, _| self.providers.contains_key(id));
@@ -453,14 +907,18 @@ impl ModelRuntime {
                         auth: None,
                         stored: false,
                     });
-            availability.auth.get_or_insert_with(|| AuthCheck {
-                source: Some("configured provider".into()),
-                auth_type: AuthType::ApiKey,
-            });
+            if availability.auth.is_none() {
+                availability.auth = Some(AuthCheck {
+                    source: Some("configured provider".into()),
+                    auth_type: AuthType::ApiKey,
+                });
+                self.provisional_availability.insert(id.to_owned());
+            }
         }
         self.native_extension_providers.shift_remove(id);
         self.extension_providers.insert(id.to_owned(), effective);
-        self.providers.insert(id.to_owned(), provider);
+        self.composed.insert(id.to_owned(), provider);
+        self.sync_provider(id);
         Ok(())
     }
 
@@ -475,22 +933,60 @@ impl ModelRuntime {
             None,
             &self.values,
         )?;
+        let configured = self.stored_providers.contains(id)
+            || configured_request_auth_status(&effective, &*self.auth_context)
+                .is_some_and(|status| status.configured);
+        let auth_type = if effective.auth.oauth.is_some() && effective.auth.api_key.is_none() {
+            AuthType::OAuth
+        } else {
+            AuthType::ApiKey
+        };
         self.extension_providers.shift_remove(id);
-        self.availability.shift_remove(id);
-        self.providers.insert(id.clone(), effective);
+        let checked = !self.provisional_availability.contains(id)
+            && self
+                .availability
+                .get(id)
+                .is_some_and(|availability| availability.auth.is_some());
+        if !checked {
+            self.availability.shift_remove(id);
+            self.provisional_availability.remove(id);
+            if configured {
+                self.availability.insert(
+                    id.clone(),
+                    ProviderAvailability {
+                        auth: Some(AuthCheck {
+                            source: Some("configured provider".into()),
+                            auth_type,
+                        }),
+                        stored: self.stored_providers.contains(id),
+                    },
+                );
+                self.provisional_availability.insert(id.clone());
+            }
+        }
+        self.composed.insert(id.clone(), effective);
+        self.sync_provider(id);
         self.native_extension_providers.insert(id.clone(), provider);
         Ok(())
+    }
+
+    pub fn take_provisional_providers(&mut self) -> Vec<String> {
+        self.provisional_availability.drain().collect()
     }
 
     pub fn unregister_provider(&mut self, id: &str) {
         self.extension_providers.shift_remove(id);
         self.native_extension_providers.shift_remove(id);
         self.availability.shift_remove(id);
-        self.rebuild_providers();
+        self.provisional_availability.remove(id);
+        self.rebuild_providers(true);
     }
 
     pub fn clear_extension_providers(&mut self) {
-        if self.extension_providers.is_empty() && self.native_extension_providers.is_empty() {
+        if self.extension_providers.is_empty()
+            && self.native_extension_providers.is_empty()
+            && self.virtual_models.is_empty()
+        {
             return;
         }
         let ids: Vec<String> = self
@@ -499,14 +995,221 @@ impl ModelRuntime {
             .collect();
         self.extension_providers.clear();
         self.native_extension_providers.clear();
+        self.virtual_models.clear();
         for id in &ids {
             self.availability.shift_remove(id);
+            self.provisional_availability.remove(id);
         }
-        self.rebuild_providers();
+        self.rebuild_providers(true);
+    }
+
+    fn sync_provider(&mut self, id: &str) {
+        let base = self.composed.get(id).cloned();
+        let virtuals: Vec<Arc<ConfiguredModel>> = self
+            .virtual_models
+            .get(id)
+            .map(|models| models.values().map(|entry| entry.model.clone()).collect())
+            .unwrap_or_default();
+        match (base, virtuals.is_empty()) {
+            (Some(provider), true) => {
+                self.providers.insert(id.to_owned(), provider);
+            }
+            (None, true) => {
+                self.providers.shift_remove(id);
+            }
+            (base, false) => {
+                let mut provider = base.unwrap_or_else(|| {
+                    ModelProvider::new(
+                        id,
+                        id,
+                        ProviderAuth {
+                            api_key: Some(Arc::new(VirtualApiKey)),
+                            oauth: None,
+                        },
+                    )
+                });
+                let ids: std::collections::HashSet<&str> =
+                    virtuals.iter().map(|model| model.id.as_str()).collect();
+                provider.models.retain(|model| {
+                    !is_virtual_model(&model.api) && !ids.contains(model.id.as_str())
+                });
+                provider.models.extend(virtuals);
+                self.providers.insert(id.to_owned(), provider);
+            }
+        }
+    }
+
+    pub fn register_virtual_model(
+        &mut self,
+        definition: &VirtualModelDefinition,
+        route: VirtualRoute,
+    ) -> Result<(), String> {
+        let provider_id = definition.provider.as_str();
+        let id = definition.id.as_str();
+        if crate::utils::text::trim_js(provider_id).is_empty()
+            || crate::utils::text::trim_js(id).is_empty()
+        {
+            return Err("Virtual model provider and id must not be empty.".into());
+        }
+        if self
+            .get_model(provider_id, id)
+            .is_some_and(|existing| !is_virtual_model(&existing.api))
+        {
+            return Err(format!(
+                "Virtual model {provider_id}/{id} conflicts with a physical model."
+            ));
+        }
+        self.virtual_models
+            .entry(provider_id.to_owned())
+            .or_default()
+            .insert(
+                id.to_owned(),
+                RegisteredVirtualModel {
+                    model: Arc::new(ConfiguredModel::from(create_virtual_model(definition))),
+                    route,
+                },
+            );
+        self.sync_provider(provider_id);
+        if !self.composed.contains_key(provider_id) {
+            self.availability
+                .entry(provider_id.to_owned())
+                .or_insert(ProviderAvailability {
+                    auth: None,
+                    stored: false,
+                })
+                .auth
+                .get_or_insert_with(|| AuthCheck {
+                    source: Some("virtual".into()),
+                    auth_type: AuthType::ApiKey,
+                });
+        }
+        Ok(())
+    }
+
+    pub fn unregister_virtual_model(&mut self, provider_id: &str, id: &str) {
+        let Some(models) = self.virtual_models.get_mut(provider_id) else {
+            return;
+        };
+        if models.shift_remove(id).is_none() {
+            return;
+        }
+        if models.is_empty() {
+            self.virtual_models.shift_remove(provider_id);
+        }
+        self.sync_provider(provider_id);
+        if !self.providers.contains_key(provider_id) {
+            self.availability.shift_remove(provider_id);
+        }
+    }
+
+    pub fn get_physical_model(&self, provider: &str, id: &str) -> Option<Arc<ConfiguredModel>> {
+        self.get_model(provider, id)
+            .filter(|model| !is_virtual_model(&model.api))
+    }
+
+    pub fn begin_route(
+        &self,
+        model: &Model,
+        messages: Vec<CoreMessage>,
+        options: ResolveModelOptions,
+    ) -> Result<PendingRoute, String> {
+        let name = format!("Virtual model {}/{}", model.provider, model.id);
+        let registered = self
+            .virtual_models
+            .get(&model.provider)
+            .and_then(|models| models.get(&model.id))
+            .ok_or_else(|| format!("{name} is not registered."))?;
+        let selection = |message: &AssistantMessage| {
+            self.get_physical_model(&message.provider, &message.model)
+                .map(|physical| ModelSelection {
+                    model: physical.model.clone(),
+                    thinking_level: message_thinking_level(message),
+                })
+        };
+        let previous = find_latest_response(&messages).and_then(|latest| selection(&latest));
+        let failed = options
+            .failed
+            .and_then(|message| selection(&message).map(|selection| (selection, message)));
+        let request = ModelRouteRequest {
+            model: registered.model.model.clone(),
+            thinking_level: options.thinking_level,
+            reason: options.reason,
+            previous,
+            failed,
+            state: options.state,
+            messages,
+            signal: options.signal.clone(),
+        };
+        Ok(PendingRoute {
+            name,
+            future: (registered.route)(request),
+            signal: options.signal,
+        })
+    }
+
+    pub fn finish_route(&self, name: &str, route: ModelRoute) -> Result<ResolvedRoute, String> {
+        let selection = route.selection;
+        let routed = format!(
+            "{name} routed to {}/{}",
+            selection.model.provider, selection.model.id
+        );
+        let target = self
+            .get_physical_model(&selection.model.provider, &selection.model.id)
+            .ok_or_else(|| format!("{routed}, which is not a physical model."))?;
+        if !self.has_configured_auth(&target.provider) {
+            return Err(format!("{routed}, which has no credentials."));
+        }
+        let thinking_level = pixy_ai::models::clamp_thinking_level(
+            &target,
+            selection.thinking_level.unwrap_or(ThinkingLevel::Off),
+        );
+        Ok(ResolvedRoute {
+            model: target,
+            thinking_level,
+            state: route.state,
+        })
+    }
+
+    pub fn begin_direct_route(
+        &self,
+        model: &Model,
+        context: &TranscriptContext,
+        options: &SimpleStreamOptions,
+    ) -> Result<PendingRoute, String> {
+        let messages = context
+            .messages
+            .iter()
+            .filter_map(|message| CoreMessage::from_ai(message).ok())
+            .collect();
+        self.begin_route(
+            model,
+            messages,
+            ResolveModelOptions {
+                reason: ModelRouteReason::Direct,
+                thinking_level: options.reasoning.unwrap_or(ThinkingLevel::Off),
+                failed: None,
+                state: None,
+                signal: options.stream.signal.clone(),
+            },
+        )
+    }
+
+    pub async fn resolve_model(
+        &self,
+        model: &Model,
+        messages: Vec<CoreMessage>,
+        options: ResolveModelOptions,
+    ) -> Result<ResolvedRoute, String> {
+        let (name, route) = self.begin_route(model, messages, options)?.wait().await?;
+        self.finish_route(&name, route)
     }
 
     pub fn get_registered_provider_config(&self, id: &str) -> Option<&ProviderConfigInput> {
         self.extension_providers.get(id)
+    }
+
+    pub fn get_registered_native_provider(&self, id: &str) -> Option<&ModelProvider> {
+        self.native_extension_providers.get(id)
     }
 
     pub fn get_registered_provider_ids(&self) -> impl Iterator<Item = &str> {
@@ -540,6 +1243,10 @@ impl ModelRuntime {
             .cloned()
     }
 
+    pub fn client_identity(&self) -> pixy_ai::utils::identity::ClientIdentity {
+        super::client_identity::get_client_identity(self.environment.app_config().version())
+    }
+
     pub fn get_error(&self) -> Option<String> {
         let mut problems = Vec::new();
         if let Some(error) = self.config.get_error() {
@@ -561,42 +1268,7 @@ impl ModelRuntime {
         provider: &ModelProvider,
         options: AuthOperationOptions,
     ) -> AuthResultValue<ProviderAvailability> {
-        check_signal(options.signal.as_ref())?;
-        let default_signal = CancellationToken::new();
-        let signal = options.signal.as_ref().unwrap_or(&default_signal).clone();
-        let credential = self
-            .credentials
-            .read_persistent(&provider.id, options)
-            .await
-            .map_err(|cause| {
-                AuthError::with_cause(
-                    AuthErrorKind::Auth,
-                    format!("Credential store read failed for {}", provider.id),
-                    cause,
-                )
-            })?;
-        let auth = match &credential {
-            Some(Credential::OAuth(_)) => provider.auth.oauth.as_ref().map(|_| AuthCheck {
-                auth_type: AuthType::OAuth,
-                source: Some("OAuth".into()),
-            }),
-            Some(Credential::ApiKey(credential)) => match &provider.auth.api_key {
-                Some(api_key) => {
-                    api_key
-                        .check(&*self.auth_context, Some(credential), &signal)
-                        .await?
-                }
-                None => None,
-            },
-            None => match &provider.auth.api_key {
-                Some(api_key) => api_key.check(&*self.auth_context, None, &signal).await?,
-                None => None,
-            },
-        };
-        Ok(ProviderAvailability {
-            auth,
-            stored: credential.is_some(),
-        })
+        probe_availability(&self.credentials, &*self.auth_context, provider, options).await
     }
 
     async fn refresh_availability(
@@ -634,8 +1306,19 @@ impl ModelRuntime {
             }
         }
         if providers.is_none() {
+            let stored = self
+                .credentials
+                .list(AuthOperationOptions {
+                    signal: options.signal.clone(),
+                })
+                .await?;
+            self.stored_providers = stored.into_iter().map(|info| info.provider_id).collect();
             self.availability = refreshed;
+            self.provisional_availability.clear();
         } else {
+            for id in refreshed.keys() {
+                self.provisional_availability.remove(id);
+            }
             self.availability.extend(refreshed);
         }
         self.availability_error = None;
@@ -750,6 +1433,7 @@ impl ModelRuntime {
         self.credentials.list(options).await
     }
 
+    /// Signs in with the provider's API key or OAuth flow and stores the credential.
     pub async fn settle_credential_writes(&self) {
         self.credentials.settled().await;
     }
@@ -902,6 +1586,30 @@ impl ModelRuntime {
             .await
     }
 
+    pub async fn fetch_deferred(
+        &self,
+        model: Arc<Model>,
+        handle: pixy_ai::types::DeferredHandle,
+        options: pixy_ai::types::DeferredFetchOptions,
+        transform: Option<&TransformHeaders>,
+    ) -> Result<AssistantMessageEventStream, StreamError> {
+        self.one_shot_access(&model.provider)
+            .fetch_deferred(model, handle, options, transform)
+            .await
+    }
+
+    pub async fn cancel_deferred(
+        &self,
+        model: Arc<Model>,
+        handle: pixy_ai::types::DeferredHandle,
+        options: pixy_ai::types::DeferredCancelOptions,
+        transform: Option<&TransformHeaders>,
+    ) -> Result<(), StreamError> {
+        self.one_shot_access(&model.provider)
+            .cancel_deferred(model, handle, options, transform)
+            .await
+    }
+
     pub async fn stream_simple(
         &self,
         model: Arc<ConfiguredModel>,
@@ -911,6 +1619,29 @@ impl ModelRuntime {
         transform: Option<&TransformHeaders>,
     ) -> AssistantMessageEventStream {
         let signal = options.stream.signal.clone();
+        if is_virtual_model(&model.api) {
+            let routed = match self.begin_direct_route(&model, &context, &options) {
+                Ok(pending) => match pending.wait().await {
+                    Ok((name, route)) => self.finish_route(&name, route),
+                    Err(error) => Err(error),
+                },
+                Err(error) => Err(error),
+            };
+            return match routed {
+                Ok(route) => {
+                    let options = direct_stream_options(&model, &route, options);
+                    Box::pin(self.stream_simple(
+                        route.model.clone(),
+                        context,
+                        options,
+                        settings,
+                        transform,
+                    ))
+                    .await
+                }
+                Err(error) => failed_stream(&model, StreamError::new(error), signal.as_ref()),
+            };
+        }
         let result = match self
             .prepare_request(model.clone(), options, settings, transform)
             .await
@@ -920,6 +1651,39 @@ impl ModelRuntime {
         };
         result.unwrap_or_else(|error| failed_stream(&model, error, signal.as_ref()))
     }
+}
+
+pub async fn resolve_shared(
+    runtime: &parking_lot::Mutex<ModelRuntime>,
+    model: &Model,
+    messages: Vec<CoreMessage>,
+    options: ResolveModelOptions,
+) -> Result<ResolvedRoute, String> {
+    let pending = runtime.lock().begin_route(model, messages, options)?;
+    let (name, route) = pending.wait().await?;
+    runtime.lock().finish_route(&name, route)
+}
+
+pub fn direct_stream_options(
+    virtual_model: &Model,
+    route: &ResolvedRoute,
+    mut options: SimpleStreamOptions,
+) -> SimpleStreamOptions {
+    let limit = route.model.max_tokens;
+    if let Some(max_tokens) = options.stream.max_tokens
+        && limit > 0
+    {
+        options.stream.max_tokens = Some(max_tokens.min(limit));
+    }
+    options.reasoning =
+        (route.thinking_level != ThinkingLevel::Off).then_some(route.thinking_level);
+    if route.model.provider != virtual_model.provider {
+        options.stream.api_key = None;
+        options.stream.headers.clear();
+        options.stream.env.clear();
+        options.stream.session_env.clear();
+    }
+    options
 }
 
 async fn resolve_request_auth(
@@ -1027,6 +1791,12 @@ impl OneShotAccess {
         mut options: SimpleStreamOptions,
         transport: Option<String>,
     ) -> Result<PreparedRequest, StreamError> {
+        if is_virtual_model(&model.api) {
+            return Err(StreamError::new(format!(
+                "Virtual model {}/{} must be routed before streaming",
+                model.provider, model.id
+            )));
+        }
         let provider = self
             .provider
             .as_ref()
@@ -1036,6 +1806,9 @@ impl OneShotAccess {
                 "Model provider {} does not match authenticated provider {}",
                 model.provider, provider.id
             )));
+        }
+        if options.stream.http.is_none() {
+            options.stream.http = Some(self.auth_context.http_config()?);
         }
         let auth = resolve_request_auth(
             provider,
@@ -1076,6 +1849,14 @@ impl OneShotAccess {
             options.stream.session_env = session_env;
         }
         options.stream.api_key = options.stream.api_key.or(auth.auth.api_key);
+        options
+            .stream
+            .working_dir
+            .get_or_insert_with(|| self.values.cwd.clone());
+        options
+            .stream
+            .spawn_env
+            .get_or_insert_with(|| Arc::new(self.values.values.command_env()));
         if let Some(transport) = transport {
             options.stream.transport.get_or_insert(transport);
         }
@@ -1098,6 +1879,13 @@ impl OneShotAccess {
         model: &AnyModel,
         stream: &mut StreamOptions,
     ) -> AuthResultValue<AnyModel> {
+        if stream.http.is_none() {
+            stream.http = Some(
+                self.auth_context
+                    .http_config()
+                    .map_err(|error| auth_error(error.to_string()))?,
+            );
+        }
         let resolution = resolve_request_auth(
             provider,
             &self.credentials,
@@ -1145,13 +1933,95 @@ impl OneShotAccess {
         if stream.session_resources.is_none() {
             stream.session_resources = Some(self.session_resources.clone());
         }
+        stream
+            .working_dir
+            .get_or_insert_with(|| self.values.cwd.clone());
+        stream
+            .spawn_env
+            .get_or_insert_with(|| Arc::new(self.values.values.command_env()));
         Ok(request_model)
     }
 
     fn provider_for(&self, model: &AnyModel) -> Result<&ModelProvider, String> {
-        self.provider
+        let provider = self
+            .provider
             .as_ref()
-            .ok_or_else(|| format!("Unknown provider: {}", model.provider()))
+            .ok_or_else(|| format!("Unknown provider: {}", model.provider()))?;
+        if provider.id != model.provider() {
+            return Err(format!(
+                "Model provider {} does not match authenticated provider {}",
+                model.provider(),
+                provider.id
+            ));
+        }
+        Ok(provider)
+    }
+
+    pub async fn fetch_deferred(
+        &self,
+        model: Arc<Model>,
+        handle: pixy_ai::types::DeferredHandle,
+        mut options: pixy_ai::types::DeferredFetchOptions,
+        transform: Option<&TransformHeaders>,
+    ) -> Result<AssistantMessageEventStream, StreamError> {
+        let any = AnyModel::Chat(model.clone());
+        let provider = self.provider_for(&any).map_err(StreamError::new)?;
+        let fetch = provider.fetch_deferred.clone().ok_or_else(|| {
+            StreamError::new(format!(
+                "Provider {} does not support deferred responses",
+                model.provider
+            ))
+        })?;
+        let request = self
+            .apply_request_auth(provider, &any, &mut options.stream)
+            .await
+            .map_err(|error| StreamError::new(request_error_message(&error)))?;
+        self.transform_stream_headers(&mut options.stream, transform)
+            .await?;
+        let AnyModel::Chat(request_model) = request else {
+            return Err(StreamError::new("Deferred responses require a chat model"));
+        };
+        fetch(request_model, handle, options)
+    }
+
+    pub async fn cancel_deferred(
+        &self,
+        model: Arc<Model>,
+        handle: pixy_ai::types::DeferredHandle,
+        mut options: pixy_ai::types::DeferredCancelOptions,
+        transform: Option<&TransformHeaders>,
+    ) -> Result<(), StreamError> {
+        let any = AnyModel::Chat(model.clone());
+        let provider = self.provider_for(&any).map_err(StreamError::new)?;
+        let cancel = provider.cancel_deferred.clone().ok_or_else(|| {
+            StreamError::new(format!(
+                "Provider {} does not support deferred responses",
+                model.provider
+            ))
+        })?;
+        let request = self
+            .apply_request_auth(provider, &any, &mut options)
+            .await
+            .map_err(|error| StreamError::new(request_error_message(&error)))?;
+        self.transform_stream_headers(&mut options, transform)
+            .await?;
+        let AnyModel::Chat(request_model) = request else {
+            return Err(StreamError::new("Deferred responses require a chat model"));
+        };
+        cancel(request_model, handle, options).await
+    }
+
+    async fn transform_stream_headers(
+        &self,
+        stream: &mut StreamOptions,
+        transform: Option<&TransformHeaders>,
+    ) -> Result<(), StreamError> {
+        let Some(transform) = transform else {
+            return Ok(());
+        };
+        let headers = std::mem::take(&mut stream.headers);
+        stream.headers = transform(headers).await?;
+        Ok(())
     }
 
     pub async fn classify(
@@ -1230,6 +2100,28 @@ impl OneShotAccess {
     }
 }
 
+fn apply_modify_models(
+    mut provider: ModelProvider,
+    hook: &ModifyModelsHook,
+    credential: &OAuthCredential,
+) -> Result<ModelProvider, String> {
+    let input = provider
+        .models
+        .iter()
+        .map(|model| serde_json::to_value(&**model).map_err(|error| error.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let output = hook(input, credential)?;
+    provider.models = output
+        .into_iter()
+        .map(|value| {
+            serde_json::from_value::<ConfiguredModel>(value)
+                .map(Arc::new)
+                .map_err(|error| format!("Invalid model from modifyModels: {error}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(provider)
+}
+
 pub(crate) fn request_error_message(error: &AuthError) -> String {
     error
         .source()
@@ -1276,12 +2168,155 @@ pub(crate) fn failed_stream(
     stream
 }
 
+struct SharedCatalog {
+    providers: Vec<SharedProvider>,
+}
+
+struct SharedProvider {
+    id: &'static str,
+    name: &'static str,
+    base_url: Option<String>,
+    models: Vec<Arc<ConfiguredModel>>,
+    other_models: Vec<AnyModel>,
+}
+
+static SHARED_CATALOG: LazyLock<Result<SharedCatalog, String>> =
+    LazyLock::new(parse_shared_catalog);
+
+fn parse_shared_catalog() -> Result<SharedCatalog, String> {
+    let mut providers = Vec::with_capacity(BUILTIN_CATALOGS.len());
+    for &(id, name, data) in BUILTIN_CATALOGS {
+        let groups: IndexMap<String, IndexMap<String, Value>> =
+            serde_json::from_str(data).map_err(|error| format!("Invalid {id} catalog: {error}"))?;
+        let mut models = IndexMap::new();
+        let mut other_models = Vec::new();
+        for value in groups.into_values().flat_map(IndexMap::into_values) {
+            if is_chat(&value) {
+                let model: ConfiguredModel = serde_json::from_value(value)
+                    .map_err(|error| format!("Invalid {id} model: {error}"))?;
+                models.insert(model.id.clone(), Arc::new(model));
+            } else if let Some(model) = AnyModel::from_value(value) {
+                other_models.push(model);
+            }
+        }
+        let base_url = models.first().map(|(_, model)| model.base_url.clone());
+        providers.push(SharedProvider {
+            id,
+            name,
+            base_url,
+            models: models.into_values().collect(),
+            other_models,
+        });
+    }
+    Ok(SharedCatalog { providers })
+}
+
+static COPILOT_IDS: LazyLock<Arc<std::collections::HashSet<String>>> = LazyLock::new(|| {
+    let ids = BUILTIN_CATALOGS
+        .iter()
+        .find(|(id, _, _)| *id == "github-copilot")
+        .and_then(|&(_, _, data)| {
+            serde_json::from_str::<IndexMap<String, IndexMap<String, serde::de::IgnoredAny>>>(data)
+                .ok()
+        })
+        .map(|groups| {
+            groups
+                .values()
+                .flat_map(|group| group.keys().cloned())
+                .collect()
+        })
+        .unwrap_or_default();
+    Arc::new(ids)
+});
+
 fn builtins(
     supplied: Option<Vec<ConfiguredModel>>,
     context: &Arc<dyn AuthContext>,
 ) -> AuthResultValue<IndexMap<String, ModelProvider>> {
+    let native = pixy_ai::providers::all::builtin_providers(context.clone());
+    let native_provider = |id: &str| native.iter().find(|provider| provider.id() == id).cloned();
+    let shared = if supplied.is_some() {
+        None
+    } else {
+        Some(SHARED_CATALOG.as_ref().map_err(auth_error)?)
+    };
+    let loaders = OAuthFlowLoaders::system(
+        context.clone(),
+        Arc::new(|id: &str| COPILOT_IDS.contains(id)),
+    );
+    let subscription = |id: &str, name: &str| {
+        let (label_name, is_subscription, label, load): (_, _, _, fn(&OAuthFlowLoaders) -> _) =
+            match id {
+                "anthropic" => (
+                    "Anthropic (Claude Pro/Max)",
+                    true,
+                    None,
+                    OAuthFlowLoaders::load_anthropic_oauth,
+                ),
+                "openai" => (
+                    "OpenAI (ChatGPT subscription)",
+                    true,
+                    Some("Sign in with ChatGPT"),
+                    OAuthFlowLoaders::load_openai_chatgpt_oauth,
+                ),
+                "github-copilot" => (
+                    "GitHub Copilot",
+                    true,
+                    None,
+                    OAuthFlowLoaders::load_github_copilot_oauth,
+                ),
+                "openrouter" => (
+                    "OpenRouter OAuth",
+                    false,
+                    Some("Sign in with OpenRouter"),
+                    OAuthFlowLoaders::load_openrouter_oauth,
+                ),
+                "kimi-coding" => (
+                    "Kimi Code (subscription)",
+                    true,
+                    Some("Sign in with Kimi Code"),
+                    OAuthFlowLoaders::load_kimi_coding_oauth,
+                ),
+                "meta" => (
+                    "Meta (Muse subscription)",
+                    true,
+                    Some("Sign in with Meta"),
+                    OAuthFlowLoaders::load_meta_oauth,
+                ),
+                "xai" => (
+                    "xAI (Grok/X subscription)",
+                    true,
+                    Some("Sign in with SuperGrok or X Premium"),
+                    OAuthFlowLoaders::load_xai_oauth,
+                ),
+                _ => return None,
+            };
+        let loaders = loaders.clone();
+        let _ = name;
+        Some(Arc::new(LazyOAuth::new(
+            label_name,
+            is_subscription,
+            label.map(str::to_owned),
+            move || load(&loaders),
+        )) as Arc<dyn OAuthAuth>)
+    };
     let auth = |id: &str, name: &str| match id {
-        "anthropic" => anthropic::provider_auth(),
+        "anthropic" => ProviderAuth {
+            api_key: anthropic::provider_auth().api_key,
+            oauth: subscription(id, name),
+        },
+        "cloudflare-ai-gateway" | "cloudflare-workers-ai" if native_provider(id).is_some() => {
+            native_provider(id)
+                .map(|provider| provider.auth().clone())
+                .unwrap_or_default()
+        }
+        "radius" => radius_auth(
+            "Radius",
+            pixy_ai::providers::radius_config::DEFAULT_RADIUS_GATEWAY,
+            context.clone(),
+        ),
+        "amazon-bedrock" => amazon_bedrock::provider_auth(),
+        "google-vertex" => vertex_provider_auth(),
         "openai-codex" => {
             let context = context.clone();
             ProviderAuth {
@@ -1305,7 +2340,7 @@ fn builtins(
                 id: id.to_owned(),
                 name: format!("{name} API key"),
             })),
-            oauth: None,
+            oauth: subscription(id, name),
         },
     };
     if let Some(models) = supplied {
@@ -1323,23 +2358,16 @@ fn builtins(
         return Ok(providers);
     }
     let mut providers = IndexMap::new();
-    for &(id, name, data) in BUILTIN_CATALOGS {
-        let groups: IndexMap<String, IndexMap<String, Value>> = serde_json::from_str(data)
-            .map_err(|error| auth_error(format!("Invalid {id} catalog: {error}")))?;
-        let mut models = IndexMap::new();
-        for value in groups
-            .into_values()
-            .flat_map(IndexMap::into_values)
-            .filter(is_chat)
-        {
-            let model: ConfiguredModel = serde_json::from_value(value)
-                .map_err(|error| auth_error(format!("Invalid {id} model: {error}")))?;
-            models.insert(model.id.clone(), Arc::new(model));
+    for shared in shared.iter().flat_map(|catalog| &catalog.providers) {
+        let mut provider = ModelProvider::new(shared.id, shared.name, auth(shared.id, shared.name));
+        provider.base_url.clone_from(&shared.base_url);
+        provider.models.clone_from(&shared.models);
+        provider.other_models.clone_from(&shared.other_models);
+        if let Some(native) = native_provider(shared.id) {
+            provider.images = native.images();
+            provider.classifier = native.classifier();
         }
-        let mut provider = ModelProvider::new(id, name, auth(id, name));
-        provider.base_url = models.first().map(|(_, model)| model.base_url.clone());
-        provider.models = models.into_values().collect();
-        providers.insert(id.to_owned(), provider);
+        providers.insert(shared.id.to_owned(), provider);
     }
     Ok(providers)
 }
@@ -1389,6 +2417,41 @@ impl ApiKeyAuth for CatalogApiKey {
                 })
             }))
         })
+    }
+}
+
+pub(crate) fn catalog_mode(config: &ModelConfig, id: &str) -> CatalogMode {
+    if id == "openrouter" {
+        CatalogMode::Personalized
+    } else if id == "radius"
+        || config
+            .get_provider(id)
+            .is_some_and(|entry| entry.oauth.is_some())
+    {
+        CatalogMode::Gateway
+    } else {
+        CatalogMode::Overlay
+    }
+}
+
+fn radius_auth(name: &str, gateway: &str, context: Arc<dyn AuthContext>) -> ProviderAuth {
+    let (login_name, gateway) = (name.to_owned(), gateway.to_owned());
+    ProviderAuth {
+        api_key: Some(Arc::new(env_api_key_auth(
+            "Radius API key",
+            &["RADIUS_API_KEY"],
+        ))),
+        oauth: Some(Arc::new(LazyOAuth::new(name, false, None, move || {
+            let options = RadiusOAuthOptions {
+                name: login_name.clone(),
+                gateway: gateway.clone(),
+            };
+            let context = context.clone();
+            Box::pin(async move {
+                RadiusOAuth::system(options, &*context)
+                    .map(|auth| Arc::new(auth) as Arc<dyn OAuthAuth>)
+            })
+        }))),
     }
 }
 
@@ -1454,3 +2517,97 @@ const BUILTIN_CATALOGS: &[(&str, &str, &str)] = &[
     catalog!("zai", "Z.AI"),
     catalog!("zai-coding-cn", "Z.AI Coding CN"),
 ];
+
+async fn probe_availability(
+    credentials: &RuntimeCredentials,
+    auth_context: &dyn AuthContext,
+    provider: &ModelProvider,
+    options: AuthOperationOptions,
+) -> AuthResultValue<ProviderAvailability> {
+    check_signal(options.signal.as_ref())?;
+    let default_signal = CancellationToken::new();
+    let signal = options.signal.as_ref().unwrap_or(&default_signal).clone();
+    let credential = credentials
+        .read_persistent(&provider.id, options)
+        .await
+        .map_err(|cause| {
+            AuthError::with_cause(
+                AuthErrorKind::Auth,
+                format!("Credential store read failed for {}", provider.id),
+                cause,
+            )
+        })?;
+    let auth = match &credential {
+        Some(Credential::OAuth(_)) => provider.auth.oauth.as_ref().map(|_| AuthCheck {
+            auth_type: AuthType::OAuth,
+            source: Some("OAuth".into()),
+        }),
+        Some(Credential::ApiKey(credential)) => match &provider.auth.api_key {
+            Some(api_key) => {
+                api_key
+                    .check(auth_context, Some(credential), &signal)
+                    .await?
+            }
+            None => None,
+        },
+        None => match &provider.auth.api_key {
+            Some(api_key) => api_key.check(auth_context, None, &signal).await?,
+            None => None,
+        },
+    };
+    Ok(ProviderAvailability {
+        auth,
+        stored: credential.is_some(),
+    })
+}
+
+pub fn extension_store_key(provider: &str) -> String {
+    format!("extension:{provider}")
+}
+
+pub fn run_pending_modifications(runtime: &parking_lot::Mutex<ModelRuntime>) {
+    let pending = runtime.lock().take_pending_modifications();
+    for item in pending {
+        let output = (item.hook)(item.models.clone(), &item.credential);
+        runtime.lock().apply_modification(&item, output);
+    }
+}
+
+pub(crate) async fn run_pending_modifications_off_lock(
+    runtime: &parking_lot::Mutex<ModelRuntime>,
+    signal: &CancellationToken,
+) -> AuthResultValue<()> {
+    let pending = runtime.lock().take_pending_modifications();
+    for item in pending {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let (hook, models, credential) = (
+            item.hook.clone(),
+            item.models.clone(),
+            item.credential.clone(),
+        );
+        std::thread::spawn(move || {
+            let _ = sender.send(hook(models, &credential));
+        });
+        let output = tokio::select! {
+            biased;
+            () = signal.cancelled() => return Err(AuthError::new(AuthErrorKind::Cancelled, "The operation was aborted")),
+            output = receiver => output.unwrap_or_else(|_| Err("modifyModels hook did not finish".to_owned())),
+        };
+        runtime.lock().apply_modification(&item, output);
+    }
+    Ok(())
+}
+
+pub fn spawn_pending_modifications(
+    runtime: &Arc<parking_lot::Mutex<ModelRuntime>>,
+    then: impl FnOnce() + Send + 'static,
+) {
+    if !runtime.lock().has_pending_modifications() {
+        return;
+    }
+    let runtime = runtime.clone();
+    std::thread::spawn(move || {
+        run_pending_modifications(&runtime);
+        then();
+    });
+}

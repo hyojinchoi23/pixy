@@ -26,10 +26,23 @@ pub fn built_in_extensions_with(
     limiter: Arc<codemode::execute::CodemodeWorkerLimiter>,
     docs_path: Option<String>,
 ) -> Vec<InlineExtension> {
+    built_in_extensions_with_http(limiter, docs_path, Ok(Default::default()))
+}
+
+pub fn built_in_extensions_with_http(
+    limiter: Arc<codemode::execute::CodemodeWorkerLimiter>,
+    docs_path: Option<String>,
+    http: Result<pixy_ai::utils::http::HttpConfig, pixy_ai::types::StreamError>,
+) -> Vec<InlineExtension> {
     vec![
         InlineExtension {
             name: "llama.cpp",
-            factory: Arc::new(llama::create_llama_extension(Default::default())),
+            factory: Arc::new(llama::create_llama_extension(
+                llama::LlamaExtensionOptions {
+                    http: Some(http),
+                    ..Default::default()
+                },
+            )),
             replaceable: false,
             builtin: true,
         },

@@ -27,7 +27,7 @@ use pixy_core::{
         resource_loader::{DefaultResourceLoader, DefaultResourceLoaderOptions, InlineExtension},
         sdk::runtime_stream_fn,
         session_environment::SessionEnvironment,
-        session_manager::{NewSessionOptions, SessionManager},
+        session_manager::{NewSessionOptions, SessionManager, SharedSession, share_session},
         settings_manager::{Settings, SettingsManager, SettingsManagerCreateOptions},
     },
 };
@@ -53,18 +53,20 @@ pub struct HarnessOptions {
     pub excluded_tool_names: Option<Vec<String>>,
     pub without_configured_auth: bool,
     pub models: Vec<FauxModelDefinition>,
+    pub provider: Option<String>,
     pub settings: Option<Settings>,
     pub skill_dirs: Vec<PathBuf>,
     pub prompt_template_paths: Vec<PathBuf>,
-    pub session_manager: Option<Arc<Mutex<SessionManager>>>,
+    pub session_manager: Option<SharedSession>,
     pub uses_default_tools: bool,
 }
 
 pub struct Harness {
     pub session: AgentSession,
-    pub session_manager: Arc<Mutex<SessionManager>>,
+    pub session_manager: SharedSession,
     pub faux: FauxProviderHandle,
     pub events: Arc<Mutex<Vec<AgentSessionEvent>>>,
+    pub root: PathBuf,
     _dir: TempDir,
 }
 
@@ -217,6 +219,7 @@ pub async fn create_harness(options: HarnessOptions) -> Harness {
 
     let faux = faux_provider(RegisterFauxProviderOptions {
         models: options.models.clone(),
+        provider: options.provider.clone(),
         ..Default::default()
     });
     faux.set_responses(Vec::new());
@@ -248,10 +251,10 @@ pub async fn create_harness(options: HarnessOptions) -> Harness {
     )));
     let session_manager = match options.session_manager.clone() {
         Some(manager) => manager,
-        None => Arc::new(Mutex::new(
+        None => share_session(
             SessionManager::in_memory(&environment, NewSessionOptions::default(), Vec::new())
                 .unwrap(),
-        )),
+        ),
     };
 
     let has_skills = !options.skill_dirs.is_empty();
@@ -342,6 +345,7 @@ pub async fn create_harness(options: HarnessOptions) -> Harness {
         session_manager,
         faux,
         events,
+        root: temp,
         _dir: dir,
     }
 }

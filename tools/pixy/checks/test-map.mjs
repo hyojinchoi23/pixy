@@ -197,9 +197,26 @@ function originalTests(packageDir, scope) {
 	return byFile;
 }
 
+// `$platforms`: 조건은 설명 문자열(환경 변수 등) 또는 OS 이름 목록이다. 환경 조건(OS·환경 변수)으로 vitest가 열거하지 않을 수 있는 시험 파일 → 조건 설명.
+// 조건만 보고 정하지 않고, 이 환경에서 vitest가 그 파일의 시험을 실제로 열거했는지로 판정한다.
+// 열거된 파일은 평소대로 원본 시험명을 전부 대조하고, 열거되지 않은 파일만 이름 대조(누락·잉여)를 건너뛴다.
+function takeUnlistedFiles(name, map, scope, originals, problems) {
+	const conditions = map.$platforms ?? {};
+	delete map.$platforms;
+	const unlisted = new Set();
+	for (const [file, condition] of Object.entries(conditions)) {
+		if (!(Array.isArray(condition) ? condition.length > 0 && condition.every((entry) => typeof entry === "string" && entry.trim()) : typeof condition === "string" && condition.trim().length >= 5)) problems.push(`${name}: $platforms의 조건 설명이 없거나 너무 짧음: ${file}`);
+		if (!scope?.has(file)) problems.push(`${name}: $platforms의 파일이 $scope에 없음: ${file}`);
+		else if ((originals.get(file)?.size ?? 0) === 0) unlisted.add(file);
+	}
+	for (const file of unlisted) originals.delete(file);
+	return unlisted;
+}
+
 const args = process.argv.slice(2);
 const useCargo = args.includes("--cargo");
 const cargoOnly = args.flatMap((arg, index) => (arg === "--crate" ? [args[index + 1]] : []));
+
 const problems = [];
 const deferred = [];
 let checked = 0;
@@ -223,8 +240,9 @@ for (const [original, entry] of Object.entries(renameMap.packages)) {
 	const scope = Array.isArray(map.$scope) ? new Set(map.$scope) : undefined;
 	delete map.$scope;
 	const originals = new Map([...originalTests(packageDir, scope)].filter(([file]) => !scope || scope.has(file)));
+	const unlisted = takeUnlistedFiles(name, map, scope, originals, problems);
 	if (scope) {
-		for (const file of scope) if (!originals.has(file)) problems.push(`${name}: $scope의 시험 파일이 원본에 없음: ${file}`);
+		for (const file of scope) if (!originals.has(file) && !unlisted.has(file)) problems.push(`${name}: $scope의 시험 파일이 원본에 없음: ${file}`);
 	}
 	const tests = rustTests(crateDir);
 	let cargoBinaries;
@@ -232,27 +250,31 @@ for (const [original, entry] of Object.entries(renameMap.packages)) {
 		if (cargoOnly.length === 0) workspaceBinaries ??= cargoTests(["--workspace"]);
 		cargoBinaries = (cargoOnly.length === 0 ? workspaceBinaries : cargoTests(["-p", name])).filter((b) => b.source.startsWith(join(crateDir, sep)));
 	}
+	const checkTarget = (file, testName, target) => {
+		checked++;
+		if (target === undefined) problems.push(`${name}: ${file}: 대응 없음(키는 패키지 기준 vitest 파일 경로): ${testName}`);
+		else if (typeof target === "string") {
+			const known = tests.has(target) || [...tests].some((name) => target.endsWith(`::${name}`));
+			if (known && cargoBinaries) {
+				cargoChecked++;
+				if (!cargoHas(cargoBinaries, target)) problems.push(`${name}: ${file}: Cargo가 실행하는 시험 목록에 없음(#[cfg]로 빠졌거나 mod로 이어지지 않음): ${target}`);
+			}
+			if (!known) problems.push(`${name}: ${file}: Rust 시험 없음(형식: tests/<파일>.rs::<함수> 또는 <파일>::<함수>): ${target}`);
+		} else if (target && typeof target.deferred === "string" && target.deferred.trim().length >= 10) {
+			deferred.push(`${name}: ${file}: ${testName} → ${target.deferred}`);
+		} else if (!target || typeof target.excluded !== "string" || target.excluded.trim().length < 10) {
+			problems.push(`${name}: ${file}: 제외(excluded)나 보류(deferred) 이유가 없거나 너무 짧음: ${testName}`);
+		}
+	};
 	for (const [file, names] of originals) {
 		const entries = map[file] ?? {};
-		for (const testName of names) {
-			checked++;
-			const target = entries[testName];
-			if (target === undefined) problems.push(`${name}: ${file}: 대응 없음(키는 패키지 기준 vitest 파일 경로): ${testName}`);
-			else if (typeof target === "string") {
-				const known = tests.has(target) || [...tests].some((name) => target.endsWith(`::${name}`));
-				if (known && cargoBinaries) {
-					cargoChecked++;
-					if (!cargoHas(cargoBinaries, target)) problems.push(`${name}: ${file}: Cargo가 실행하는 시험 목록에 없음(#[cfg]로 빠졌거나 mod로 이어지지 않음): ${target}`);
-				}
-				if (!known) problems.push(`${name}: ${file}: Rust 시험 없음(형식: tests/<파일>.rs::<함수> 또는 <파일>::<함수>): ${target}`);
-			} else if (target && typeof target.deferred === "string" && target.deferred.trim().length >= 10) {
-				deferred.push(`${name}: ${file}: ${testName} → ${target.deferred}`);
-			} else if (!target || typeof target.excluded !== "string" || target.excluded.trim().length < 10) {
-				problems.push(`${name}: ${file}: 제외(excluded)나 보류(deferred) 이유가 없거나 너무 짧음: ${testName}`);
-			}
-		}
+		for (const testName of names) checkTarget(file, testName, entries[testName]);
+	}
+	for (const file of unlisted) {
+		for (const [testName, target] of Object.entries(map[file] ?? {})) checkTarget(file, testName, target);
 	}
 	for (const [file, entries] of Object.entries(map)) {
+		if (unlisted.has(file)) continue;
 		for (const testName of Object.keys(entries)) {
 			if (!originals.get(file)?.has(testName)) problems.push(`${name}: ${file}: 원본에 없는 시험: ${testName}`);
 		}

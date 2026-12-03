@@ -113,6 +113,10 @@ pub trait AuthContext: Send + Sync {
     fn file_exists(&self, _path: &str) -> bool {
         false
     }
+
+    fn http_config(&self) -> Result<crate::utils::http::HttpConfig, crate::types::StreamError> {
+        crate::utils::http::resolve_http_config_loading_ca(None, None, &|name| self.raw_env(name))
+    }
 }
 
 pub struct AuthResult {

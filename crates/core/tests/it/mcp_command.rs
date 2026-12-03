@@ -660,3 +660,65 @@ async fn removes_global_servers() {
             .contains("No global MCP server named \"broken\"")
     );
 }
+
+#[tokio::test]
+async fn reaches_http_servers_through_the_global_http_proxy_and_honors_no_proxy() {
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            let mut buffer = [0_u8; 4096];
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+            let _ = sent.send(text.lines().next().unwrap_or("").to_owned());
+            let _ = stream.write_all(
+                b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            );
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("settings.json"),
+        json!({"httpProxy": format!("http://127.0.0.1:{port}")}).to_string(),
+    )
+    .unwrap();
+
+    let (result, _guard) = run(
+        &["list"],
+        Some(json!({"remote": {"url": "http://mcp.invalid:8080/mcp"}})),
+        Some(dir.path()),
+        Extras::default(),
+    )
+    .await;
+
+    assert_eq!(result.exit_code, 1, "{}", result.output);
+    let line = received
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    assert_eq!(line, "CONNECT mcp.invalid:8080 HTTP/1.1");
+}
+
+#[tokio::test]
+async fn ignores_the_http_settings_of_an_untrusted_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let project_dir = dir.path().join(".pixy");
+    fs::create_dir_all(&project_dir).unwrap();
+    fs::write(
+        project_dir.join("settings.json"),
+        json!({"httpIdleTimeoutMs": -1}).to_string(),
+    )
+    .unwrap();
+
+    let (result, _guard) = run(
+        &["list", "--json"],
+        Some(json!({})),
+        Some(dir.path()),
+        Extras::default(),
+    )
+    .await;
+
+    assert_eq!(result.exit_code, 0, "{}", result.output);
+}

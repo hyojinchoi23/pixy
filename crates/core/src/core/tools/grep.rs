@@ -22,6 +22,7 @@ use super::truncate::{
     DEFAULT_MAX_BYTES, GREP_MAX_LINE_LENGTH, format_size, truncate_head, truncate_line,
 };
 use crate::core::extensions::types::{ExtensionToolContext, ToolDefinition};
+use crate::utils::git_excludes::global_git_excludes;
 
 pub const GREP_TOOL_SYSTEM_PROMPT_CONTRIBUTION: SystemPromptContribution =
     SystemPromptContribution {
@@ -258,10 +259,144 @@ struct CancellableReader<'a> {
 impl io::Read for CancellableReader<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         if self.signal.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, ABORTED));
+            return Err(io::Error::other(ABORTED));
         }
         self.file.read(buffer)
     }
+}
+
+#[cfg(unix)]
+struct PipeReader<'a> {
+    chunks: std::sync::mpsc::Receiver<io::Result<Vec<u8>>>,
+    pending: std::collections::VecDeque<u8>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    opened: Arc<std::sync::atomic::AtomicBool>,
+    path: PathBuf,
+    signal: &'a CancellationToken,
+}
+
+#[cfg(unix)]
+impl Drop for PipeReader<'_> {
+    fn drop(&mut self) {
+        use std::{os::unix::fs::OpenOptionsExt, sync::atomic::Ordering, time::Duration};
+
+        self.stop.store(true, Ordering::SeqCst);
+        for _ in 0..200 {
+            if self.opened.load(Ordering::SeqCst) {
+                return;
+            }
+            let _ = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&self.path);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[cfg(unix)]
+impl io::Read for PipeReader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        use std::{sync::mpsc::RecvTimeoutError, time::Duration};
+
+        while self.pending.is_empty() {
+            if self.signal.is_cancelled() {
+                return Err(io::Error::other(ABORTED));
+            }
+            match self.chunks.recv_timeout(Duration::from_millis(50)) {
+                Ok(Ok(chunk)) if chunk.is_empty() => return Ok(0),
+                Ok(Ok(chunk)) => self.pending.extend(chunk),
+                Ok(Err(error)) => return Err(error),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(0),
+            }
+        }
+        let count = buffer.len().min(self.pending.len());
+        for slot in &mut buffer[..count] {
+            *slot = self.pending.pop_front().unwrap_or_default();
+        }
+        Ok(count)
+    }
+}
+
+#[cfg(unix)]
+fn search_fifo(
+    searcher: &mut Searcher,
+    matcher: &grep_regex::RegexMatcher,
+    path: &Path,
+    signal: &CancellationToken,
+    sink: &mut FileSink<'_, '_>,
+) -> io::Result<()> {
+    use std::{io::Read, os::unix::fs::OpenOptionsExt, sync::atomic::Ordering, time::Duration};
+
+    let (sender, chunks) = std::sync::mpsc::channel();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (reading, settled, source) = (stop.clone(), opened.clone(), path.to_path_buf());
+    std::thread::Builder::new()
+        .name("pixy-grep-pipe".into())
+        .spawn(move || {
+            let connected = std::fs::File::open(&source);
+            settled.store(true, Ordering::SeqCst);
+            let connected = match connected {
+                Ok(file) => file,
+                Err(error) => {
+                    let _ = sender.send(Err(error));
+                    return;
+                }
+            };
+            if reading.load(Ordering::SeqCst) {
+                return;
+            }
+            let mut file = match std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&source)
+            {
+                Ok(file) => file,
+                Err(error) => {
+                    let _ = sender.send(Err(error));
+                    return;
+                }
+            };
+            let mut buffer = vec![0u8; 8192];
+            while !reading.load(Ordering::SeqCst) {
+                match file.read(&mut buffer) {
+                    Ok(0) => {
+                        let _ = sender.send(Ok(Vec::new()));
+                        break;
+                    }
+                    Ok(count) => {
+                        if reading.load(Ordering::SeqCst)
+                            || sender.send(Ok(buffer[..count].to_vec())).is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error) => {
+                        let _ = sender.send(Err(error));
+                        break;
+                    }
+                }
+            }
+            drop(connected);
+        })?;
+    searcher.search_reader(
+        matcher,
+        PipeReader {
+            chunks,
+            pending: std::collections::VecDeque::new(),
+            stop,
+            opened,
+            path: path.to_path_buf(),
+            signal,
+        },
+        sink,
+    )
 }
 
 fn search_file(
@@ -271,6 +406,14 @@ fn search_file(
     signal: &CancellationToken,
     sink: &mut FileSink<'_, '_>,
 ) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+
+        if std::fs::metadata(path)?.file_type().is_fifo() {
+            return search_fifo(searcher, matcher, path, signal, sink);
+        }
+    }
     let file = std::fs::File::open(path)?;
     searcher.search_reader(matcher, CancellableReader { file, signal }, sink)
 }
@@ -458,6 +601,10 @@ pub async fn execute_grep(
                 context.floor().min(MAX_SAFE_INTEGER as f64) as u64
             });
         let limit = floored_limit(limit, DEFAULT_LIMIT);
+        let global_ignore = match &global_config_dir {
+            Some(dir) => Some(global_git_excludes(home_dir, dir, cwd).await),
+            None => None,
+        };
         let request = GrepRequest {
             search_path,
             is_directory,
@@ -467,7 +614,7 @@ pub async fn execute_grep(
             literal,
             context,
             limit,
-            global_ignore: global_config_dir.map(|root| root.join("git").join("ignore")),
+            global_ignore,
             cwd: cwd.to_path_buf(),
         };
         let token = signal.cloned().unwrap_or_default();

@@ -1,0 +1,5 @@
+bin.name = "pixy"
+args = []
+env.add.command = "(node"
+status.code = 0
+fs.sandbox = true

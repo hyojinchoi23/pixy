@@ -6,8 +6,9 @@ use serde_json::Value;
 
 use crate::{
     auth::{
-        helpers::env_api_key_auth,
-        types::{Credential, ProviderAuth},
+        helpers::{LazyOAuth, env_api_key_auth},
+        oauth::github_copilot::GitHubCopilotOAuth,
+        types::{AuthContext, Credential, OAuthAuth, ProviderAuth},
     },
     models::{CreateProviderOptions, Provider, ProviderApis, ProviderClassifier},
     models_generated::provider_catalog,
@@ -55,7 +56,7 @@ fn account_model_ids(credential: Option<&Credential>, key: &str) -> Option<HashS
         .collect::<Option<HashSet<_>>>()
 }
 
-pub fn github_copilot_provider() -> Arc<dyn Provider> {
+pub fn github_copilot_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
     let mut options = CreateProviderOptions::new(
         "github-copilot",
         ProviderAuth {
@@ -63,7 +64,23 @@ pub fn github_copilot_provider() -> Arc<dyn Provider> {
                 "GitHub Copilot token",
                 &["COPILOT_GITHUB_TOKEN"],
             ))),
-            oauth: None,
+            oauth: Some(Arc::new(LazyOAuth::new(
+                "GitHub Copilot",
+                true,
+                None,
+                move || {
+                    let context = auth_context.clone();
+                    Box::pin(async move {
+                        let known: Arc<dyn Fn(&str) -> bool + Send + Sync> = Arc::new(|id| {
+                            provider_catalog("github-copilot").is_some_and(|catalog| {
+                                catalog.models.iter().any(|model| model.id == id)
+                            })
+                        });
+                        GitHubCopilotOAuth::system(&*context, known)
+                            .map(|oauth| Arc::new(oauth) as Arc<dyn OAuthAuth>)
+                    })
+                },
+            ))),
         },
     );
     options.name = Some("GitHub Copilot".into());

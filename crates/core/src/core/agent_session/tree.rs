@@ -9,7 +9,7 @@ use crate::core::{
     },
     extensions::{SessionBeforeTreeEvent, SessionTreeEvent, TreePreparation},
     messages::content_text,
-    session_manager::{SessionEntry, SessionStorage, SummaryMetadata},
+    session_manager::{SessionEntry, SummaryMetadata},
 };
 
 use super::{
@@ -137,7 +137,7 @@ impl AgentSession {
         let collected = {
             let manager = inner.session_manager.lock();
             collect_entries_for_branch_summary(
-                &*manager,
+                &**manager,
                 old_leaf_id.as_deref(),
                 new_leaf_id.as_deref(),
             )
@@ -254,7 +254,9 @@ impl AgentSession {
                 Some(inner.summarization_retry(SummarizationSource::BranchSummary));
             let result = generate_branch_summary(&entries_to_summarize, &summary_options)
                 .await
-                .map_err(|error| error.message)?;
+                .map_err(|error| {
+                    inner.summarization_failure_message(&model.provider, error.message)
+                })?;
             if result.aborted {
                 return Ok(NavigateTreeResult {
                     cancelled: true,

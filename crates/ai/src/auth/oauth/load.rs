@@ -56,17 +56,24 @@ impl OAuthFlowLoaders {
             anthropic: context_loader(&context, AnthropicOAuth::system),
             openai_codex: context_loader(&context, OpenAICodexOAuth::system),
             openai_chatgpt: context_loader(&context, OpenAIChatGPTOAuth::system),
-            github_copilot: loader(move || {
-                GitHubCopilotOAuth::system(is_known_copilot_model.clone())
-            }),
+            github_copilot: {
+                let context = context.clone();
+                loader(move || {
+                    GitHubCopilotOAuth::system(&*context, is_known_copilot_model.clone())
+                })
+            },
             openrouter: context_loader(&context, OpenRouterOAuth::system),
             kimi_coding: context_loader(&context, KimiCodingOAuth::system),
-            meta: loader(MetaOAuth::system),
-            xai: loader(XaiOAuth::system),
-            radius: Arc::new(|options| {
-                let result = RadiusOAuth::system(options).map(|flow| Arc::new(flow) as OAuthFlow);
-                Box::pin(async move { result })
-            }),
+            meta: context_loader(&context, MetaOAuth::system),
+            xai: context_loader(&context, XaiOAuth::system),
+            radius: {
+                let context = context.clone();
+                Arc::new(move |options| {
+                    let result = RadiusOAuth::system(options, &*context)
+                        .map(|flow| Arc::new(flow) as OAuthFlow);
+                    Box::pin(async move { result })
+                })
+            },
         }
     }
 

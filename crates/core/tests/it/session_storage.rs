@@ -54,6 +54,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::runtime_support::RuntimeSetup;
+use crate::session_support::provider_config_for;
+use pixy_ai::providers::faux::{
+    FauxAssistantMessageOptions, FauxProviderHandle, RegisterFauxProviderOptions,
+    faux_assistant_message, faux_provider,
+};
+use pixy_core::config::AppConfig;
+use pixy_core::core::agent_session::PromptOptions;
+use pixy_core::core::model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath};
+use pixy_core::core::sdk::{CreateAgentSessionOptions, NoTools, create_agent_session};
+
 use futures::future::BoxFuture;
 use pixy_core::core::{
     messages::AgentMessage,
@@ -61,8 +72,9 @@ use pixy_core::core::{
         MissingSessionCwdChoice, assert_session_cwd_exists, get_missing_session_cwd_options,
     },
     session_manager::{
-        AppendParent, SessionEntry, SessionInfo, SessionListProgress, SessionListScope,
-        SessionResult, SessionSource, SessionStorageFactory, SessionTreeNode, SummaryMetadata,
+        AppendParent, DefaultSessionStorage, SessionEntry, SessionInfo, SessionListProgress,
+        SessionListScope, SessionResult, SessionSource, SessionStorageFactory, SessionTreeNode,
+        SummaryMetadata,
     },
 };
 use serde_json::{Map, Value};
@@ -380,4 +392,260 @@ fn reports_a_missing_stored_cwd_with_pis_recovery_options() {
         .unwrap();
     fs::create_dir(&missing).unwrap();
     assert!(assert_session_cwd_exists(&session, &current_environment).is_ok());
+}
+
+pub(crate) struct RecordingStorage {
+    pub(crate) inner: Box<dyn SessionStorage>,
+    pub(crate) appended: Arc<parking_lot::Mutex<Vec<(String, Value)>>>,
+    pub(crate) projections: Arc<std::sync::atomic::AtomicUsize>,
+    pub(crate) fail_kind: Option<String>,
+}
+
+impl SessionStorage for RecordingStorage {
+    fn set_session_file(&mut self, path: &Path) -> SessionResult<()> {
+        self.inner.set_session_file(path)
+    }
+    fn new_session(&mut self, options: NewSessionOptions) -> SessionResult<Option<PathBuf>> {
+        self.inner.new_session(options)
+    }
+    fn is_persisted(&self) -> bool {
+        self.inner.is_persisted()
+    }
+    fn get_cwd(&self) -> &Path {
+        self.inner.get_cwd()
+    }
+    fn get_session_dir(&self) -> &Path {
+        self.inner.get_session_dir()
+    }
+    fn get_custom_session_dir(&self) -> Option<&Path> {
+        self.inner.get_custom_session_dir()
+    }
+    fn get_session_id(&self) -> &str {
+        self.inner.get_session_id()
+    }
+    fn get_session_file(&self) -> Option<&Path> {
+        self.inner.get_session_file()
+    }
+    fn get_leaf_id(&self) -> Option<&str> {
+        self.inner.get_leaf_id()
+    }
+    fn get_entry(&self, id: &str) -> Option<&SessionEntry> {
+        self.inner.get_entry(id)
+    }
+    fn get_label(&self, id: &str) -> Option<&str> {
+        self.inner.get_label(id)
+    }
+    fn get_header(&self) -> Option<&SessionEntry> {
+        self.inner.get_header()
+    }
+    fn get_entries(&self) -> Vec<SessionEntry> {
+        self.inner.get_entries()
+    }
+    fn get_tree(&self) -> Vec<SessionTreeNode> {
+        self.inner.get_tree()
+    }
+    fn get_entry_count(&self) -> usize {
+        self.inner.get_entry_count()
+    }
+    fn branch(&mut self, from_id: &str) -> SessionResult<()> {
+        self.inner.branch(from_id)
+    }
+    fn reset_leaf(&mut self) {
+        self.inner.reset_leaf();
+    }
+    fn create_branched_session(&mut self, leaf_id: &str) -> SessionResult<Option<PathBuf>> {
+        self.inner.create_branched_session(leaf_id)
+    }
+    fn build_session_projection(&self) -> pixy_core::core::session_manager::SessionProjection {
+        self.projections
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.build_session_projection()
+    }
+    fn append_record(
+        &mut self,
+        kind: &str,
+        fields: Map<String, Value>,
+        parent: AppendParent<'_>,
+    ) -> SessionResult<SessionEntry> {
+        if self.fail_kind.as_deref() == Some(kind) {
+            return unsupported();
+        }
+        let entry = self.inner.append_record(kind, fields, parent)?;
+        self.appended
+            .lock()
+            .push((kind.to_owned(), entry.as_ref().clone()));
+        Ok(entry)
+    }
+}
+
+#[derive(Clone, Default)]
+struct RecordingFactory {
+    opened: Arc<parking_lot::Mutex<Vec<&'static str>>>,
+    appended: Arc<parking_lot::Mutex<Vec<(String, Value)>>>,
+}
+
+impl SessionStorageFactory for RecordingFactory {
+    fn open_session(
+        &self,
+        environment: &SessionEnvironment,
+        source: SessionSource<'_>,
+    ) -> SessionResult<Box<dyn SessionStorage>> {
+        self.opened.lock().push(match &source {
+            SessionSource::Memory { .. } => "memory",
+            SessionSource::Create { .. } => "create",
+            SessionSource::Open { .. } => "open",
+            SessionSource::ContinueRecent { .. } => "continue",
+            SessionSource::Fork { .. } => "fork",
+        });
+        let inner = DefaultSessionStorage.open_session(environment, source)?;
+        Ok(Box::new(RecordingStorage {
+            inner,
+            appended: self.appended.clone(),
+            projections: Arc::default(),
+            fail_kind: None,
+        }))
+    }
+
+    fn find_by_id(
+        &self,
+        environment: &SessionEnvironment,
+        id: &str,
+        directory: Option<&Path>,
+    ) -> SessionResult<Option<PathBuf>> {
+        DefaultSessionStorage.find_by_id(environment, id, directory)
+    }
+
+    fn list<'a>(
+        &'a self,
+        environment: &'a SessionEnvironment,
+        directory: Option<&'a Path>,
+        scope: SessionListScope,
+        progress: Option<&'a mut SessionListProgress<'a>>,
+        signal: Option<&'a CancellationToken>,
+    ) -> BoxFuture<'a, SessionResult<Vec<SessionInfo>>> {
+        DefaultSessionStorage.list(environment, directory, scope, progress, signal)
+    }
+}
+
+async fn session_through(
+    factory: &RecordingFactory,
+    directory: &tempfile::TempDir,
+) -> (
+    pixy_core::core::agent_session::AgentSession,
+    FauxProviderHandle,
+) {
+    let cwd = directory.path().join("project");
+    let agent_dir = directory.path().join("agent");
+    fs::create_dir_all(&cwd).unwrap();
+    fs::create_dir_all(&agent_dir).unwrap();
+    let environment = SessionEnvironment::new(&cwd, directory.path(), |_| None)
+        .with_app_config(AppConfig::from_package_json("{}").unwrap())
+        .with_session_storage(factory.clone());
+    let faux = faux_provider(RegisterFauxProviderOptions::default());
+    faux.set_responses(vec![
+        faux_assistant_message("stored", FauxAssistantMessageOptions::default()).into(),
+    ]);
+    let mut runtime = ModelRuntime::create(
+        &environment,
+        CreateModelRuntimeOptions {
+            credentials: Some(crate::support::storage([])),
+            models_path: ModelsPath::Disabled,
+            builtin_models: Some(Vec::new()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let model = faux.get_model(None).unwrap();
+    runtime
+        .register_provider(&model.provider, provider_config_for(&faux))
+        .unwrap();
+    runtime.set_runtime_api_key(&model.provider, "faux-key".into());
+    let created = create_agent_session(
+        &environment,
+        CreateAgentSessionOptions {
+            cwd: Some(cwd),
+            agent_dir: Some(agent_dir),
+            model_runtime: Some(runtime),
+            model: Some(model),
+            no_tools: Some(NoTools::All),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    (created.session, faux)
+}
+
+#[tokio::test]
+async fn an_sdk_session_records_its_prompt_in_the_factory_storage() {
+    let directory = tempfile::tempdir().unwrap();
+    let factory = RecordingFactory::default();
+    let (session, _faux) = session_through(&factory, &directory).await;
+
+    session
+        .prompt("remember me", PromptOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(*factory.opened.lock(), ["create"]);
+    let appended = factory.appended.lock();
+    let messages: Vec<_> = appended
+        .iter()
+        .filter(|(kind, _)| kind == "message")
+        .map(|(_, entry)| {
+            (
+                entry["message"]["role"].clone(),
+                entry["message"]["content"].clone(),
+            )
+        })
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|(role, content)| role == "user" && content.to_string().contains("remember me"))
+    );
+    assert!(messages.iter().any(|(role, _)| role == "assistant"));
+    drop(appended);
+    session.dispose();
+}
+
+#[tokio::test]
+async fn runtime_replacements_open_their_sessions_through_the_factory() {
+    let factory = RecordingFactory::default();
+    let configured = factory.clone();
+    let fixture = crate::runtime_support::create_runtime_fixture(RuntimeSetup {
+        configure_environment: Some(Box::new(move |environment| {
+            environment.with_session_storage(configured)
+        })),
+        ..Default::default()
+    })
+    .await;
+    let runtime = fixture.runtime.clone();
+    runtime
+        .session()
+        .prompt("first", PromptOptions::default())
+        .await
+        .unwrap();
+    let first_file = runtime.session().session_file().unwrap();
+    assert!(factory.opened.lock().is_empty());
+
+    runtime.new_session(None).await.unwrap();
+    runtime
+        .switch_session(&first_file, Default::default())
+        .await
+        .unwrap();
+
+    assert_eq!(*factory.opened.lock(), ["create", "open"]);
+    runtime.dispose().await;
+}
+
+#[tokio::test]
+async fn the_sdk_leaves_the_session_directory_to_the_storage_implementation() {
+    let directory = tempfile::tempdir().unwrap();
+    let factory = RecordingFactory::default();
+    let (session, _faux) = session_through(&factory, &directory).await;
+
+    assert!(!directory.path().join("agent").join("sessions").exists());
+    session.dispose();
 }

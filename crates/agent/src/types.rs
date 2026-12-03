@@ -1,7 +1,4 @@
-use std::{
-    collections::HashSet,
-    sync::{Arc, OnceLock},
-};
+use std::{collections::HashSet, sync::Arc};
 
 use futures::future::BoxFuture;
 use pixy_ai::types::{
@@ -10,7 +7,6 @@ use pixy_ai::types::{
     TranscriptContext, Usage,
 };
 pub use pixy_ai::types::{ThinkingLevel, ToolCall as AgentToolCall};
-use pixy_schema::CoercingValidator;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub use tokio_util::sync::CancellationToken;
@@ -178,20 +174,21 @@ pub struct AgentTool {
     #[serde(skip)]
     pub execute: ToolExecute,
     #[serde(skip)]
-    pub(crate) validator: OnceLock<Result<CoercingValidator, String>>,
+    pub(crate) validator: pixy_ai::utils::validation::ToolValidator,
 }
 
 impl AgentTool {
     pub fn new(declaration: Tool, label: impl Into<String>, execute: ToolExecute) -> Self {
+        let declaration = Arc::new(declaration);
         Self {
-            declaration: Arc::new(declaration),
+            validator: pixy_ai::utils::validation::ToolValidator::new(declaration.clone()),
+            declaration,
             label: label.into(),
             output_schema: None,
             replay: None,
             execution_mode: None,
             prepare_arguments: None,
             execute,
-            validator: OnceLock::new(),
         }
     }
 

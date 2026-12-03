@@ -30,7 +30,7 @@ use pixy_core::core::{
         ResourceLoaderReloadOptions,
     },
     session_environment::SessionEnvironment,
-    session_manager::{NewSessionOptions, SessionManager, SessionStorage},
+    session_manager::{NewSessionOptions, SessionManager, share_session},
     settings_manager::{SettingsManager, SettingsManagerCreateOptions},
 };
 use serde_json::json;
@@ -86,9 +86,9 @@ async fn a_prompt_fails_when_the_session_file_cannot_be_written() {
     let dir = TempDir::new().unwrap();
     let env = environment(dir.path());
     let sessions = dir.path().join("sessions");
-    let manager = Arc::new(Mutex::new(
+    let manager = share_session(
         SessionManager::create(&env, Some(&sessions), NewSessionOptions::default()).unwrap(),
-    ));
+    );
     let harness = create_harness(HarnessOptions {
         session_manager: Some(manager),
         ..Default::default()

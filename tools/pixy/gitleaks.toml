@@ -19,3 +19,8 @@ regexes = ['''Credential=AKIDEXAMPLE/[0-9]{8}/''']
 description = "모델 목록 데이터의 파일 이름과 sha256 해시 쌍이 키처럼 보인다(ADR-055). 경로 예외 없이 이 모양만 허용한다"
 regexTarget = "match"
 regexes = ['''[a-z0-9._-]+\.json":"[0-9a-f]{64}''']
+
+[[allowlists]]
+description = "JSONTestSuite 문서(이름이 y_·n_·i_로 시작)의 base64 값. 비밀이 아니라 eyJ로 시작하는 모양이 걸린다. 문서 이름과 base64 값의 쌍인 줄만 허용한다"
+regexTarget = "line"
+regexes = ['''^\s*"[iny]_[A-Za-z0-9_.+#-]+\.json": "[A-Za-z0-9+/]+=*",?$''']

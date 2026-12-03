@@ -3,6 +3,9 @@ members = ["crates/*"]
 exclude = ["rust", "tools", "packages", "node_modules"]
 resolver = "3"
 
+[profile.dev.package.pixy-ai]
+opt-level = 3
+
 [profile.dev.package.image]
 opt-level = 3
 

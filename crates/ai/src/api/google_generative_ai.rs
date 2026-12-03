@@ -20,7 +20,7 @@ use crate::{
     },
     utils::{
         event_stream::EventSender,
-        http::{Fetch, HttpResponseInfo, ReqwestFetch},
+        http::{Fetch, HttpResponseInfo, fetch_for_options},
     },
 };
 
@@ -124,7 +124,7 @@ async fn run(
     let request = build_request(&url, headers, body)?;
     let fetch: &dyn Fetch = match base.fetch.as_deref() {
         Some(fetch) => fetch,
-        None => &ReqwestFetch::new()?,
+        None => &fetch_for_options(base)?,
     };
     let signal = base.signal.as_ref();
     let response = retry_google_request(

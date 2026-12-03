@@ -20,6 +20,7 @@ mod shell_kill_process_tree;
 mod shell_path_exists;
 mod shell_support;
 mod syntax_highlight;
+mod terminal_input;
 mod terminal_question;
 mod tool_result_images;
 mod version_check;

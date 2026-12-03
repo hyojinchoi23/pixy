@@ -54,6 +54,9 @@ pub struct SessionEnvironment {
     env_snapshot: Option<Arc<Vec<(String, String)>>>,
     stdin_is_tty: bool,
     stdout_is_tty: bool,
+    http_proxy: Option<String>,
+    http_idle_timeout_ms: Option<u64>,
+    extra_ca: Arc<pixy_ai::utils::http::ExtraCa>,
 }
 
 impl SessionEnvironment {
@@ -73,7 +76,44 @@ impl SessionEnvironment {
             env_snapshot: None,
             stdin_is_tty: false,
             stdout_is_tty: false,
+            http_proxy: None,
+            http_idle_timeout_ms: None,
+            extra_ca: Arc::default(),
         }
+    }
+
+    pub fn extra_ca(&self) -> Arc<pixy_ai::utils::http::ExtraCa> {
+        self.extra_ca.clone()
+    }
+
+    pub fn extra_ca_load_count(&self) -> usize {
+        self.extra_ca.load_count()
+    }
+
+    pub fn with_http(mut self, proxy: Option<String>, idle_timeout_ms: Option<u64>) -> Self {
+        self.http_proxy = proxy;
+        self.http_idle_timeout_ms = idle_timeout_ms;
+        self
+    }
+
+    pub fn http_proxy_setting(&self) -> Option<&str> {
+        self.http_proxy.as_deref()
+    }
+
+    pub fn http_idle_timeout_ms(&self) -> Option<u64> {
+        self.http_idle_timeout_ms
+    }
+
+    pub fn http_config(
+        &self,
+    ) -> Result<pixy_ai::utils::http::HttpConfig, pixy_ai::types::StreamError> {
+        pixy_ai::utils::http::resolve_http_config(
+            self.http_proxy.as_deref(),
+            self.http_idle_timeout_ms,
+            &|name| self.env(name),
+            self.extra_ca
+                .get(self.env("NODE_EXTRA_CA_CERTS").as_deref(), Some(&self.cwd)),
+        )
     }
 
     pub fn with_file_mutation_queue(mut self, queue: FileMutationQueue) -> Self {
@@ -129,6 +169,56 @@ impl SessionEnvironment {
             ));
         }
         Some(out)
+    }
+
+    /// Layers variables over the environment, the way a process sets `process.env` for itself and its children.
+    pub fn with_env_overrides(mut self, overrides: &[(&str, &str)]) -> Self {
+        let owned: Vec<(String, String)> = overrides
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect();
+        let inner = self.env.clone();
+        let lookup = owned.clone();
+        self.env = Arc::new(move |name| {
+            lookup
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+                .or_else(|| inner(name))
+        });
+        if let Some(snapshot) = &self.env_snapshot {
+            let mut vars: Vec<(String, String)> = snapshot
+                .iter()
+                .filter(|(name, _)| !owned.iter().any(|(key, _)| key == name))
+                .cloned()
+                .collect();
+            vars.extend(owned);
+            self.env_snapshot = Some(Arc::new(vars));
+        }
+        self
+    }
+
+    /// Hides variables from lookups and from the snapshot children inherit.
+    pub fn with_env_removed(mut self, names: &[&str]) -> Self {
+        let hidden: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        let inner = self.env.clone();
+        let lookup = hidden.clone();
+        self.env = Arc::new(move |name| {
+            if lookup.iter().any(|hidden| hidden == name) {
+                None
+            } else {
+                inner(name)
+            }
+        });
+        if let Some(snapshot) = &self.env_snapshot {
+            let vars: Vec<(String, String)> = snapshot
+                .iter()
+                .filter(|(name, _)| !hidden.contains(name))
+                .cloned()
+                .collect();
+            self.env_snapshot = Some(Arc::new(vars));
+        }
+        self
     }
 
     pub fn with_cwd(mut self, cwd: impl Into<PathBuf>) -> Self {

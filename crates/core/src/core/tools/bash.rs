@@ -32,7 +32,6 @@ use crate::{
     core::{
         extensions::types::{ExtensionToolContext, ToolDefinition},
         session_environment::SessionEnvironment,
-        session_manager::SessionStorage,
     },
     utils::{
         child_process::{StdioActivity, wait_for_child_exit},

@@ -660,3 +660,16 @@ async fn resolves_stored_github_copilot_oauth_credentials_including_per_credenti
     );
     Ok(())
 }
+
+#[test]
+fn openai_exposes_chatgpt_oauth_alongside_api_key_auth() {
+    let provider = pixy_ai::providers::openai::openai_provider(Arc::new(
+        pixy_ai::auth::context::EmptyAuthContext,
+    ));
+    let auth = provider.auth();
+    assert!(auth.api_key.is_some());
+    let oauth = auth.oauth.as_ref().expect("oauth");
+    assert_eq!(oauth.name(), "OpenAI (ChatGPT subscription)");
+    assert!(oauth.is_subscription());
+    assert_eq!(oauth.login_label(), Some("Sign in with ChatGPT"));
+}

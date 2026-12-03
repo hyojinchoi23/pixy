@@ -1592,3 +1592,75 @@ async fn returns_error_for_failed_configured_auth_header_resolution() {
             .contains("Failed to resolve API key for provider \"custom-provider\"")
     );
 }
+
+fn wire_keys(model: &ConfiguredModel) -> Vec<String> {
+    serde_json::to_value(model)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn models_from_models_json_list_their_keys_in_the_original_order() {
+    let fixture = Fixture::new();
+    fixture.write(&json!({"custom": {
+        "baseUrl": "http://localhost:1/v1",
+        "apiKey": "key",
+        "api": "openai-completions",
+        "models": [{
+            "id": "custom-model",
+            "compat": {"supportsStore": false},
+            "maxTokens": 2048,
+            "thinkingLevelMap": {"high": "high"},
+            "reasoning": true,
+        }]
+    }}));
+    let mut runtime = fixture.custom_runtime().await;
+    let registry = ModelRegistry::new(&mut runtime);
+
+    let model = registry.find("custom", "custom-model").unwrap();
+
+    assert_eq!(
+        wire_keys(&model),
+        [
+            "id",
+            "name",
+            "api",
+            "provider",
+            "baseUrl",
+            "reasoning",
+            "thinkingLevelMap",
+            "input",
+            "cost",
+            "contextWindow",
+            "maxTokens",
+            "compat"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn catalog_models_keep_the_key_order_of_their_catalog() {
+    let (_fixture, mut runtime) = configured("overriding baseUrl keeps all built-in models").await;
+    let registry = ModelRegistry::new(&mut runtime);
+    let catalog: Value = serde_json::from_str(include_str!(
+        "../../../../packages/ai/src/providers/data/anthropic.json"
+    ))
+    .unwrap();
+    let entry = catalog
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|group| group.as_object().unwrap().values())
+        .find(|entry| entry["type"] == "chat")
+        .unwrap();
+    let id = entry["id"].as_str().unwrap();
+    let expected: Vec<String> = entry.as_object().unwrap().keys().cloned().collect();
+
+    let model = registry.find("anthropic", id).unwrap();
+
+    assert_eq!(wire_keys(&model), expected);
+}

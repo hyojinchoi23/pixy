@@ -1,4 +1,4 @@
-use std::{path::PathBuf, time::Duration};
+use std::time::Duration;
 
 use bytes::Bytes;
 use futures::StreamExt;
@@ -19,6 +19,10 @@ use crate::{
 
 use super::{
     BedrockOptions,
+    credentials::{
+        Context, container_keys, environment_web_identity, imds_default, profile_keys,
+        profile_region,
+    },
     error::BedrockError,
     request::{Environments, configured_region},
     sigv4::{SigningKeys, SigningRequest, SigningScope, encode_path_segment, sign},
@@ -135,222 +139,6 @@ pub(super) fn resolve_client_config(model: &Model, options: &BedrockOptions) -> 
     }
 }
 
-type Ini = IndexMap<String, IndexMap<String, String>>;
-
-fn aws_file(
-    env: &Environments<'_>,
-    variable: &str,
-    name: &str,
-) -> Result<Option<PathBuf>, BedrockError> {
-    if let Some(path) = env.value(variable) {
-        return absolute(variable, path).map(Some);
-    }
-    let Some(home) = env.value("HOME").or_else(|| env.value("USERPROFILE")) else {
-        return Ok(None);
-    };
-    Ok(Some(absolute("HOME", home)?.join(".aws").join(name)))
-}
-
-fn absolute(variable: &str, path: &str) -> Result<PathBuf, BedrockError> {
-    let path = PathBuf::from(path);
-    if path.is_absolute() {
-        return Ok(path);
-    }
-    Err(BedrockError::plain(format!(
-        "{variable} must be an absolute path: relative AWS credential paths are not resolved against the process working directory"
-    )))
-}
-
-fn read_ini(path: Option<PathBuf>, config: bool) -> Ini {
-    let mut sections = Ini::new();
-    let Some(text) = path.and_then(|path| std::fs::read_to_string(path).ok()) else {
-        return sections;
-    };
-    let mut current: Option<String> = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
-            continue;
-        }
-        if let Some(header) = line
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            let header = header.trim();
-            let name = if config {
-                header.strip_prefix("profile ").map_or(header, str::trim)
-            } else {
-                header
-            };
-            current = Some(name.to_owned());
-            sections.entry(name.to_owned()).or_default();
-        } else if let (Some(section), Some((key, value))) = (&current, line.split_once('=')) {
-            sections
-                .entry(section.clone())
-                .or_default()
-                .insert(key.trim().to_owned(), value.trim().to_owned());
-        }
-    }
-    sections
-}
-
-fn profile_settings(
-    env: &Environments<'_>,
-    profile: &str,
-) -> Result<IndexMap<String, String>, BedrockError> {
-    let mut merged = IndexMap::new();
-    let config = read_ini(aws_file(env, "AWS_CONFIG_FILE", "config")?, true);
-    let credentials = read_ini(
-        aws_file(env, "AWS_SHARED_CREDENTIALS_FILE", "credentials")?,
-        false,
-    );
-    for source in [config.get(profile), credentials.get(profile)]
-        .into_iter()
-        .flatten()
-    {
-        merged.extend(source.clone());
-    }
-    Ok(merged)
-}
-
-pub(super) fn profile_region(env: &Environments<'_>, profile: Option<&str>) -> Option<String> {
-    let settings = profile_settings(env, profile.unwrap_or("default")).ok()?;
-    non_empty(settings.get("region").map(String::as_str))
-}
-
-fn profile_keys(
-    env: &Environments<'_>,
-    profile: &str,
-) -> Result<Option<SigningKeys>, BedrockError> {
-    let settings = profile_settings(env, profile)?;
-    let unsupported = |key: &str| {
-        BedrockError::plain(format!(
-            "Could not resolve credentials for AWS profile {profile}: {key} is not supported yet"
-        ))
-    };
-    if settings.contains_key("role_arn")
-        && (settings.contains_key("source_profile") || settings.contains_key("credential_source"))
-    {
-        return Err(unsupported("role_arn"));
-    }
-    if let (Some(access_key_id), Some(secret_access_key)) = (
-        settings.get("aws_access_key_id"),
-        settings.get("aws_secret_access_key"),
-    ) {
-        return Ok(Some(SigningKeys {
-            access_key_id: access_key_id.clone(),
-            secret_access_key: secret_access_key.clone(),
-            session_token: settings.get("aws_session_token").cloned(),
-        }));
-    }
-    let unsupported_key = [
-        "role_arn",
-        "sso_start_url",
-        "sso_session",
-        "credential_process",
-        "web_identity_token_file",
-    ]
-    .into_iter()
-    .find(|key| settings.contains_key(*key));
-    match unsupported_key {
-        Some(key) => Err(unsupported(key)),
-        None => Ok(None),
-    }
-}
-
-fn container_url_allowed(url: &reqwest::Url) -> bool {
-    use url::Host;
-    if url.scheme() == "https" {
-        return true;
-    }
-    if url.scheme() != "http" {
-        return false;
-    }
-    match url.host() {
-        Some(Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
-        Some(Host::Ipv4(address)) => {
-            address.is_loopback()
-                || address == std::net::Ipv4Addr::new(169, 254, 170, 2)
-                || address == std::net::Ipv4Addr::new(169, 254, 170, 23)
-        }
-        Some(Host::Ipv6(address)) => {
-            address.is_loopback()
-                || address == std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x23)
-        }
-        None => false,
-    }
-}
-
-async fn container_keys(
-    env: &Environments<'_>,
-    fetch: &dyn Fetch,
-    signal: Option<&CancellationToken>,
-) -> Result<Option<SigningKeys>, BedrockError> {
-    let url = if let Some(relative) = env.value("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI") {
-        format!("http://169.254.170.2{relative}")
-    } else if let Some(full) = env.value("AWS_CONTAINER_CREDENTIALS_FULL_URI") {
-        full.to_owned()
-    } else {
-        return Ok(None);
-    };
-    let parsed = reqwest::Url::parse(&url)
-        .map_err(|_| BedrockError::plain(format!("Invalid container credentials URL: {url}")))?;
-    if !container_url_allowed(&parsed) {
-        return Err(BedrockError::plain(
-            "Container credentials URL not accepted: it must be HTTPS or a loopback or ECS/EKS container address",
-        ));
-    }
-    let mut headers = HttpHeaders::new();
-    if let Some(file) = env.value("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE") {
-        let path = absolute("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", file)?;
-        let token = std::fs::read_to_string(&path).map_err(|_| {
-            BedrockError::plain("Could not read AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE")
-        })?;
-        headers.insert("authorization".into(), token.trim().to_owned());
-    } else if let Some(token) = env.value("AWS_CONTAINER_AUTHORIZATION_TOKEN") {
-        headers.insert("authorization".into(), token.into());
-    }
-    let request = HttpRequest {
-        method: "GET".into(),
-        url,
-        headers,
-        body: Value::Null,
-        body_bytes: Some(Bytes::new()),
-    };
-    let mut response = abortable(signal, fetch.fetch(&request))
-        .await
-        .map_err(BedrockError::from)?
-        .map_err(BedrockError::from)?;
-    let invalid =
-        || BedrockError::plain("Invalid response received from instance metadata service.");
-    if response.info.status != 200 {
-        return Err(invalid());
-    }
-    let mut body = Vec::new();
-    if let Some(stream) = &mut response.body {
-        while let Some(chunk) = abortable(signal, stream.next())
-            .await
-            .map_err(BedrockError::from)?
-        {
-            body.extend_from_slice(&chunk.map_err(BedrockError::from)?);
-        }
-    }
-    let parsed: Value = serde_json::from_slice(&body).map_err(|_| invalid())?;
-    let (Some(access_key_id), Some(secret_access_key), Some(token), Some(_)) = (
-        parsed["AccessKeyId"].as_str(),
-        parsed["SecretAccessKey"].as_str(),
-        parsed["Token"].as_str(),
-        parsed["Expiration"].as_str(),
-    ) else {
-        return Err(invalid());
-    };
-    Ok(Some(SigningKeys {
-        access_key_id: access_key_id.into(),
-        secret_access_key: secret_access_key.into(),
-        session_token: Some(token.to_owned()),
-    }))
-}
-
 pub(super) enum Auth {
     Bearer(String),
     Keys(SigningKeys),
@@ -361,6 +149,8 @@ pub(super) async fn resolve_auth(
     env: &Environments<'_>,
     fetch: &dyn Fetch,
     signal: Option<&CancellationToken>,
+    region: &str,
+    resources: &crate::session_resources::SessionResources,
 ) -> Result<Auth, BedrockError> {
     if let Some(token) = &config.token {
         return Ok(Auth::Bearer(token.clone()));
@@ -368,19 +158,38 @@ pub(super) async fn resolve_auth(
     if let Some(keys) = &config.credentials {
         return Ok(Auth::Keys(keys.clone()));
     }
+    let cx = Context {
+        resources,
+        env,
+        fetch,
+        signal,
+        region: Some(region),
+    };
     if let Some(profile) = &config.profile {
-        return profile_keys(env, profile)?.map(Auth::Keys).ok_or_else(|| {
-            BedrockError::plain(format!(
-                "Could not resolve credentials using profile: [{profile}]"
-            ))
-        });
+        return profile_keys(&cx, profile)
+            .await?
+            .map(Auth::Keys)
+            .ok_or_else(|| {
+                BedrockError::plain(format!(
+                    "Could not resolve credentials using profile: [{profile}]"
+                ))
+            });
     }
-    if let Some(keys) = container_keys(env, fetch, signal).await? {
+    if let Some(keys) = profile_keys(&cx, "default").await? {
         return Ok(Auth::Keys(keys));
     }
-    profile_keys(env, "default")?
-        .map(Auth::Keys)
-        .ok_or_else(|| BedrockError::plain("Could not load credentials from any providers"))
+    if let Some(keys) = environment_web_identity(&cx).await? {
+        return Ok(Auth::Keys(keys));
+    }
+    if let Some(keys) = container_keys(&cx).await? {
+        return Ok(Auth::Keys(keys));
+    }
+    if let Some(keys) = imds_default(&cx).await {
+        return Ok(Auth::Keys(keys));
+    }
+    Err(BedrockError::plain(
+        "Could not load credentials from any providers",
+    ))
 }
 
 pub(super) struct Target {
@@ -398,6 +207,11 @@ pub(super) fn resolve_target(
         .or_else(|| profile_region(env, config.profile.as_deref()))
         .or_else(|| env.value("AWS_REGION").map(str::to_owned))
         .ok_or_else(|| BedrockError::plain("Region is missing"))?;
+    if !crate::utils::credential_http::valid_host_label(&region) {
+        return Err(BedrockError::plain(
+            "Region not accepted: it must be a valid host label",
+        ));
+    }
     let endpoint = config.endpoint.clone().unwrap_or_else(|| {
         let suffix = if region.starts_with("cn-") { ".cn" } else { "" };
         format!("https://bedrock-runtime.{region}.amazonaws.com{suffix}")

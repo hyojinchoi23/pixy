@@ -9,15 +9,73 @@ use crate::utils::{json::strip_json_comments, paths::normalize_path, text::strip
 
 use super::session_environment::SessionEnvironment;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct ConfiguredModel {
-    #[serde(flatten)]
     pub model: Arc<Model>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub input_limits: Option<JsonObject>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt_cache: Option<JsonObject>,
+    pub wire_order: Option<Arc<[String]>>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfiguredModelWire {
+    #[serde(flatten)]
+    model: Arc<Model>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    input_limits: Option<JsonObject>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_cache: Option<JsonObject>,
+}
+
+impl<'de> Deserialize<'de> for ConfiguredModel {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        let wire_order = value
+            .as_object()
+            .map(|object| object.keys().cloned().collect::<Vec<_>>().into());
+        let wire: ConfiguredModelWire =
+            serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+        let mut model = wire.model;
+        if model.input_limits.is_none()
+            && let Some(limits) = wire.input_limits.as_ref().and_then(|limits| {
+                serde_json::from_value::<pixy_ai::types::ModelInputLimits>(Value::Object(
+                    limits.clone(),
+                ))
+                .ok()
+            })
+        {
+            Arc::make_mut(&mut model).input_limits = Some(limits);
+        }
+        Ok(Self {
+            model,
+            input_limits: wire.input_limits,
+            prompt_cache: wire.prompt_cache,
+            wire_order,
+        })
+    }
+}
+
+impl Serialize for ConfiguredModel {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let wire = ConfiguredModelWire {
+            model: self.model.clone(),
+            input_limits: self.input_limits.clone(),
+            prompt_cache: self.prompt_cache.clone(),
+        };
+        let mut value = serde_json::to_value(wire).map_err(serde::ser::Error::custom)?;
+        if let (Some(order), Value::Object(object)) = (&self.wire_order, &mut value) {
+            let mut ordered = serde_json::Map::new();
+            for key in order.iter() {
+                if let Some(entry) = object.shift_remove(key) {
+                    ordered.insert(key.clone(), entry);
+                }
+            }
+            ordered.append(object);
+            value = Value::Object(ordered);
+        }
+        value.serialize(serializer)
+    }
 }
 
 impl ConfiguredModel {
@@ -50,6 +108,7 @@ impl From<Model> for ConfiguredModel {
             model: Arc::new(model),
             input_limits: None,
             prompt_cache: None,
+            wire_order: None,
         }
     }
 }
@@ -140,10 +199,20 @@ impl ModelConfig {
             Err(error) => return Self::failure("Failed to load models.json", &error, &path),
         };
         let text = String::from_utf8_lossy(&bytes);
-        let data = match serde_json::from_str(&strip_json_comments(strip_bom(&text))) {
-            Ok(data) => data,
-            Err(error) => return Self::failure("Failed to parse models.json", &error, &path),
-        };
+        let data: serde_json::Value =
+            match serde_json::from_str(&strip_json_comments(strip_bom(&text))) {
+                Ok(data) => data,
+                Err(error) => return Self::failure("Failed to parse models.json", &error, &path),
+            };
+        if data.get("$schema").is_some_and(|value| !value.is_string()) {
+            return Self {
+                error: Some(format!(
+                    "Invalid models.json schema:\n  - $schema: Expected string\n\nFile: {}",
+                    path.display()
+                )),
+                ..Self::default()
+            };
+        }
         match Self::from_value(data) {
             Ok(config) => config,
             Err(error) => Self::failure("Invalid models.json schema", error.as_ref(), &path),
@@ -172,15 +241,26 @@ impl ModelConfig {
                     compat.clone(),
                 ))?;
             }
-            for model in &provider.models {
+            for (index, model) in provider.models.iter().enumerate() {
                 if model.id.is_empty() {
                     return Err(format!("providers.{id}.models: model id must not be empty").into());
                 }
                 validate_strings([&model.api, &model.base_url])?;
-                model.fields.validate(false)?;
+                model
+                    .fields
+                    .invalid_property(false)
+                    .map_or(Ok(()), |name| {
+                        Err(format!(
+                            "providers.{id}.models.{index}.{name}: Invalid model property"
+                        ))
+                    })?;
             }
-            for fields in provider.model_overrides.values() {
-                fields.validate(true)?;
+            for (model_id, fields) in &provider.model_overrides {
+                fields.invalid_property(true).map_or(Ok(()), |name| {
+                    Err(format!(
+                        "providers.{id}.modelOverrides.{model_id}.{name}: Invalid model property"
+                    ))
+                })?;
             }
         }
         Ok(config)
@@ -201,6 +281,11 @@ impl ModelConfig {
 
 impl ModelFields {
     pub(crate) fn validate(&self, partial: bool) -> Result<(), String> {
+        self.invalid_property(partial)
+            .map_or(Ok(()), |name| Err(format!("Invalid model property {name}")))
+    }
+
+    fn invalid_property(&self, partial: bool) -> Option<&str> {
         for (name, value) in &self.values {
             let valid = match name.as_str() {
                 "name" => value.as_str().is_some_and(|name| !name.is_empty()),
@@ -251,10 +336,10 @@ impl ModelFields {
                 _ => true,
             };
             if !valid {
-                return Err(format!("Invalid model property {name}"));
+                return Some(name);
             }
         }
-        Ok(())
+        None
     }
 }
 

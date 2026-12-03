@@ -14,14 +14,14 @@ pub use crate::core::extensions::{AgentLoopDriver, LoopRequest};
 use crate::core::{
     compaction::CompactionResult,
     extensions::{
-        ExtensionCommandContextActions, ExtensionError, ExtensionMode, ExtensionUIContext,
-        InputSource, SessionStartEvent, StreamingBehavior, ToolDefinition,
+        ContextUsage, ExtensionCommandContextActions, ExtensionError, ExtensionMode,
+        ExtensionUIContext, InputSource, SessionStartEvent, StreamingBehavior, ToolDefinition,
     },
     model_resolver::ScopedModel,
     model_runtime::ModelRuntime,
     resource_loader::ResourceLoader,
     session_environment::SessionEnvironment,
-    session_manager::{SessionEntry, SessionManager},
+    session_manager::{SessionEntry, SharedSession},
     settings_manager::SettingsManager,
     system_prompt::PromptDocsPaths,
 };
@@ -141,7 +141,7 @@ pub enum AgentSessionEvent {
 
 pub struct AgentSessionConfig {
     pub agent: Agent,
-    pub session_manager: Arc<Mutex<SessionManager>>,
+    pub session_manager: SharedSession,
     pub settings_manager: Arc<Mutex<SettingsManager>>,
     pub environment: SessionEnvironment,
     pub cwd: PathBuf,
@@ -161,12 +161,13 @@ pub struct AgentSessionConfig {
     pub agent_loop: Option<Arc<dyn AgentLoopDriver>>,
     pub runner_ref: Option<crate::core::sdk::ExtensionRunnerRef>,
     pub custom_stream: bool,
+    pub cache_warmer: Option<crate::core::cache_warmer::CacheWarmer>,
 }
 
 impl AgentSessionConfig {
     pub fn new(
         agent: Agent,
-        session_manager: Arc<Mutex<SessionManager>>,
+        session_manager: SharedSession,
         settings_manager: Arc<Mutex<SettingsManager>>,
         environment: SessionEnvironment,
         model_runtime: Arc<Mutex<ModelRuntime>>,
@@ -194,6 +195,7 @@ impl AgentSessionConfig {
             agent_loop: None,
             runner_ref: None,
             custom_stream: false,
+            cache_warmer: None,
         }
     }
 }
@@ -284,6 +286,7 @@ pub struct SessionStats {
     pub total_messages: usize,
     pub tokens: SessionTokens,
     pub cost: f64,
+    pub context_usage: Option<ContextUsage>,
 }
 
 pub struct DefaultAgentLoop;

@@ -1,3 +1,4 @@
+use crate::auth::oauth::http::body_code_suffix;
 use std::{
     convert::Infallible,
     io::ErrorKind,
@@ -20,10 +21,7 @@ use url::Url;
 use crate::{
     env_api_keys::provider_env_value,
     types::ProviderEnv,
-    utils::{
-        event_stream::now_ms,
-        http::{Fetch, ReqwestFetch},
-    },
+    utils::{event_stream::now_ms, http::Fetch},
 };
 
 use super::{
@@ -34,7 +32,7 @@ use super::{
 use crate::auth::{
     helpers::cancelable,
     types::{
-        AuthContext, AuthError, AuthErrorKind, AuthEvent, AuthFuture, AuthInteraction, AuthPrompt,
+        AuthContext, AuthError, AuthEvent, AuthFuture, AuthInteraction, AuthPrompt,
         AuthResultValue, LoginOptions, ModelAuth, OAuthAuth, OAuthCredential,
     },
 };
@@ -173,6 +171,13 @@ fn handle_callback(
     };
     if url.path() != CALLBACK_PATH {
         return page(StatusCode::NOT_FOUND, "Callback route not found.", "");
+    }
+    match query_value(&url, "state").filter(|state| !state.is_empty()) {
+        None => return page(StatusCode::BAD_REQUEST, "Missing OAuth state", ""),
+        Some(state) if state != expected_state => {
+            return page(StatusCode::BAD_REQUEST, "OAuth state mismatch", "");
+        }
+        Some(_) => {}
     }
     if let Some(error) = query_value(&url, "error").filter(|error| !error.is_empty()) {
         settle(
@@ -330,9 +335,7 @@ impl OpenAIChatGPTOAuth {
     }
 
     pub fn system(context: Arc<dyn AuthContext>) -> AuthResultValue<Self> {
-        let fetch = ReqwestFetch::new().map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+        let fetch = super::system_fetch(&*context)?;
         Ok(Self::new(context, Arc::new(fetch)))
     }
 
@@ -354,14 +357,10 @@ impl OpenAIChatGPTOAuth {
         );
         let reply = send(&*self.fetch, &request, signal, None).await?;
         if !reply.ok() {
-            let body = if reply.body.is_empty() {
-                reply.status_text()
-            } else {
-                &reply.body
-            };
             return Err(AuthError::oauth(format!(
-                "OpenAI OAuth token request failed ({}): {body}",
-                reply.status
+                "OpenAI OAuth token request failed ({}){}",
+                reply.status,
+                body_code_suffix(&reply.body)
             )));
         }
         match reply.json() {

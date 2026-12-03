@@ -418,11 +418,13 @@ impl<'a> ResponsesStream<'a> {
         };
         let content_index = *index;
         let (arguments, delta) = if done {
-            parser.replace(text)
+            parser.replace_changed(text)
         } else {
-            (parser.append(text), Some(text.into()))
+            (parser.append_changed(text), Some(text.into()))
         };
-        set_arguments(self.output, content_index, arguments);
+        if let Some(arguments) = arguments {
+            set_arguments(self.output, content_index, arguments);
+        }
         self.tool_delta(content_index, delta);
     }
 

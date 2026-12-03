@@ -13,9 +13,15 @@ path = "src/main.rs"
 futures = "0.3"
 parking_lot = "0.12"
 pixy-core = { path = "../../crates/core" }
-tokio = { version = "1", features = ["signal", "io-std", "io-util", "macros"] }
+pixy-serve = { path = "../../crates/serve" }
+tokio = { version = "1", features = ["signal", "io-std", "io-util", "macros", "rt"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+pixy-serve-client = { path = "../../crates/serve-client" }
+serde_json = "1"
+tempfile = "3"
 
 [workspace]

@@ -1,13 +1,12 @@
+use crate::auth::oauth::http::safe_code;
+use crate::auth::types::AuthContext;
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::utils::{
-    event_stream::now_ms,
-    http::{Fetch, ReqwestFetch},
-};
+use crate::utils::{event_stream::now_ms, http::Fetch};
 
 use super::{
     device_code::{
@@ -16,8 +15,8 @@ use super::{
     http::{form_request, headers, send},
 };
 use crate::auth::types::{
-    AuthError, AuthErrorKind, AuthEvent, AuthFuture, AuthInteraction, AuthResultValue,
-    LoginOptions, ModelAuth, OAuthAuth, OAuthCredential,
+    AuthError, AuthEvent, AuthFuture, AuthInteraction, AuthResultValue, LoginOptions, ModelAuth,
+    OAuthAuth, OAuthCredential,
 };
 
 const CLIENT_ID: &str = "b1a00492-073a-47ea-816f-4c329264a828";
@@ -71,21 +70,11 @@ fn validate_verification_uri(raw: &str) -> AuthResultValue<String> {
 }
 
 fn request_failure(action: &str, response: &OAuthHttpResponse) -> AuthError {
-    let text = |name: &str| response.body.get(name).and_then(Value::as_str);
-    let detail = [text("error"), text("error_description")]
-        .into_iter()
-        .flatten()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(": ");
+    let detail = safe_code(response.body.get("error").and_then(Value::as_str));
     AuthError::oauth(format!(
         "xAI OAuth {action} failed (HTTP {}){}",
         response.status,
-        if detail.is_empty() {
-            String::new()
-        } else {
-            format!(": {detail}")
-        }
+        detail.map_or_else(String::new, |detail| format!(": {detail}"))
     ))
 }
 
@@ -138,10 +127,8 @@ impl XaiOAuth {
         Self { fetch }
     }
 
-    pub fn system() -> AuthResultValue<Self> {
-        let fetch = ReqwestFetch::new().map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+    pub fn system(context: Arc<dyn AuthContext>) -> AuthResultValue<Self> {
+        let fetch = super::system_fetch(&*context)?;
         Ok(Self::new(Arc::new(fetch)))
     }
 

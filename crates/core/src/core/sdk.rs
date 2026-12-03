@@ -26,7 +26,8 @@ use super::{
     model_config::ConfiguredModel,
     model_resolver::{InitialModelOptions, ScopedModel, find_initial_model},
     model_runtime::{
-        CreateModelRuntimeOptions, ModelRuntime, ModelsPath, TransformHeaders, failed_stream,
+        CreateModelRuntimeOptions, ModelRuntime, ModelsPath, TransformHeaders, VirtualRoute,
+        direct_stream_options, failed_stream,
     },
     resource_loader::{
         DefaultResourceLoader, DefaultResourceLoaderOptions, ResourceLoader,
@@ -34,12 +35,13 @@ use super::{
     },
     resource_support::resolve_path,
     session_environment::SessionEnvironment,
-    session_manager::{NewSessionOptions, SessionManager, SessionStorage, get_default_session_dir},
+    session_manager::{NewSessionOptions, SessionSource, SharedSession},
     settings_manager::{
         DEFAULT_TOOL_NAMES, SettingsManager, SettingsManagerCreateOptions, apply_tool_modifiers,
         get_tool_list_error, is_tool_modifier,
     },
     system_prompt::PromptDocsPaths,
+    virtual_models::{get_branch_selection, is_virtual_model},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,7 +140,7 @@ pub struct CreateAgentSessionOptions {
     pub custom_tools: Vec<ToolDefinition>,
     pub detached_children: Option<Arc<crate::utils::shell::DetachedChildTracker>>,
     pub resource_loader: Option<Box<dyn ResourceLoader + Send>>,
-    pub session_manager: Option<Arc<Mutex<SessionManager>>>,
+    pub session_manager: Option<SharedSession>,
     pub settings_manager: Option<Arc<Mutex<SettingsManager>>>,
     pub session_start_event: Option<SessionStartEvent>,
     pub stream_fn: Option<StreamFn>,
@@ -246,6 +248,26 @@ impl StreamHooks for SessionStreamHooks {
     }
 }
 
+fn with_configured_prompt_cache(runtime: &Mutex<ModelRuntime>, model: &Arc<Model>) -> Arc<Model> {
+    let Some(configured) = runtime
+        .lock()
+        .get_model(&model.provider, &model.id)
+        .and_then(|configured| configured.prompt_cache.clone())
+    else {
+        return model.clone();
+    };
+    let mut warmed = (**model).clone();
+    let mut cache = warmed.prompt_cache.clone().unwrap_or_default();
+    if let Some(short) = configured.get("short").and_then(Value::as_f64) {
+        cache.short = Some(short);
+    }
+    if let Some(long) = configured.get("long").and_then(Value::as_f64) {
+        cache.long = Some(long);
+    }
+    warmed.prompt_cache = Some(cache);
+    Arc::new(warmed)
+}
+
 pub fn runtime_stream_fn(
     runtime: Arc<Mutex<ModelRuntime>>,
     settings: Arc<Mutex<SettingsManager>>,
@@ -259,73 +281,176 @@ pub fn runtime_stream_fn_with_ref(
     settings: Arc<Mutex<SettingsManager>>,
     runner: ExtensionRunnerRef,
 ) -> StreamFn {
+    stream_fn_with_retry_defaults(runtime, settings, runner, true)
+}
+
+fn stream_fn_with_retry_defaults(
+    runtime: Arc<Mutex<ModelRuntime>>,
+    settings: Arc<Mutex<SettingsManager>>,
+    runner: ExtensionRunnerRef,
+    retry_defaults: bool,
+) -> StreamFn {
     Arc::new(
         move |model: Arc<Model>, context: TranscriptContext, options: SimpleStreamOptions| {
-            let runtime = runtime.clone();
-            let settings = settings.clone();
-            let runner = runner.clone();
-            Box::pin(async move {
-                let mut options = options;
-                {
-                    let settings = settings.lock();
-                    let retry = settings.get_provider_retry_settings();
-                    let idle = settings.get_http_idle_timeout_ms().unwrap_or(0.0);
-                    let effective = if idle == 0.0 { 2_147_483_647.0 } else { idle };
-                    options
-                        .stream
-                        .timeout_ms
-                        .get_or_insert(retry.timeout_ms.unwrap_or(effective) as u64);
-                    if options.stream.websocket_connect_timeout_ms.is_none() {
-                        options.stream.websocket_connect_timeout_ms =
-                            settings.get_websocket_connect_timeout_ms().ok().flatten();
-                    }
-                    if options.stream.max_retries == 0 {
-                        options.stream.max_retries = retry.max_retries.unwrap_or(0.0) as u32;
-                    }
-                    options
-                        .stream
-                        .max_retry_delay_ms
-                        .get_or_insert(retry.max_retry_delay_ms as u64);
-                }
-                options.stream.hooks.get_or_insert_with(|| {
-                    Arc::new(SessionStreamHooks {
-                        runner: runner.clone(),
-                    })
-                });
-                let current_runner = runner.lock().clone();
-                let signal = options.stream.signal.clone();
-                let (configured, access, transport) = {
-                    let runtime = runtime.lock();
-                    let configured = runtime
-                        .get_model(&model.provider, &model.id)
-                        .unwrap_or_else(|| {
-                            Arc::new(ConfiguredModel {
-                                model: model.clone(),
-                                input_limits: None,
-                                prompt_cache: None,
-                            })
-                        });
-                    let access = runtime.one_shot_access(&model.provider);
-                    let transport = settings.lock().get_transport().to_owned();
-                    (configured, access, transport)
-                };
-                let prepared = access
-                    .prepare_request(configured, options, Some(transport))
-                    .await;
-                let transform = header_transform(current_runner);
-                let started = match prepared {
-                    Ok(mut request) => request
-                        .transform_headers(Some(&*transform))
-                        .await
-                        .and_then(|()| request.start(context)),
-                    Err(error) => Err(error),
-                };
-                let stream =
-                    started.unwrap_or_else(|error| failed_stream(&model, error, signal.as_ref()));
-                Ok(stream)
-            })
+            runtime_stream(
+                runtime.clone(),
+                settings.clone(),
+                runner.clone(),
+                retry_defaults,
+                model,
+                context,
+                options,
+            )
         },
     )
+}
+
+pub fn http_settings(settings: &SettingsManager) -> std::io::Result<(Option<String>, Option<u64>)> {
+    let proxy = settings
+        .get_global_settings()
+        .get("httpProxy")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let idle = settings
+        .get_http_idle_timeout_ms()
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    Ok((proxy, Some(idle as u64)))
+}
+
+pub fn environment_with_http(
+    environment: &SessionEnvironment,
+    settings: &SettingsManager,
+) -> std::io::Result<SessionEnvironment> {
+    let (proxy, idle) = http_settings(settings)?;
+    Ok(environment.clone().with_http(proxy, idle))
+}
+
+pub fn http_settings_source(
+    settings: Arc<Mutex<SettingsManager>>,
+) -> super::model_runtime::HttpSettingsSource {
+    Arc::new(move || http_settings(&settings.lock()).ok())
+}
+
+fn runtime_stream(
+    runtime: Arc<Mutex<ModelRuntime>>,
+    settings: Arc<Mutex<SettingsManager>>,
+    runner: ExtensionRunnerRef,
+    retry_defaults: bool,
+    model: Arc<Model>,
+    context: TranscriptContext,
+    options: SimpleStreamOptions,
+) -> BoxFuture<'static, Result<pixy_ai::types::AssistantMessageEventStream, StreamError>> {
+    Box::pin(async move {
+        if is_virtual_model(&model.api) {
+            let signal = options.stream.signal.clone();
+            let pending = runtime
+                .lock()
+                .begin_direct_route(&model, &context, &options);
+            let routed = match pending {
+                Ok(pending) => match pending.wait().await {
+                    Ok((name, route)) => runtime.lock().finish_route(&name, route),
+                    Err(error) => Err(error),
+                },
+                Err(error) => Err(error),
+            };
+            return match routed {
+                Ok(route) => {
+                    let options = direct_stream_options(&model, &route, options);
+                    runtime_stream(
+                        runtime,
+                        settings,
+                        runner,
+                        retry_defaults,
+                        route.model.model.clone(),
+                        context,
+                        options,
+                    )
+                    .await
+                }
+                Err(error) => Ok(failed_stream(
+                    &model,
+                    StreamError::new(error),
+                    signal.as_ref(),
+                )),
+            };
+        }
+        let mut options = options;
+        let (http_config, http_idle_timeout_ms) = {
+            let runtime = runtime.lock();
+            options.stream.extra_ca = runtime.session_environment().extra_ca();
+            let config = match options.stream.http.clone() {
+                Some(config) => Ok(config),
+                None => runtime.http_config(),
+            };
+            (config, runtime.http_idle_timeout_ms())
+        };
+        {
+            let settings = settings.lock();
+            let retry = settings.get_provider_retry_settings();
+            let idle = http_idle_timeout_ms.unwrap_or(0) as f64;
+            let effective = if idle == 0.0 { 2_147_483_647.0 } else { idle };
+            options
+                .stream
+                .timeout_ms
+                .get_or_insert(retry.timeout_ms.unwrap_or(effective) as u64);
+            if options.stream.websocket_connect_timeout_ms.is_none() {
+                options.stream.websocket_connect_timeout_ms =
+                    settings.get_websocket_connect_timeout_ms().ok().flatten();
+            }
+            if retry_defaults && options.stream.max_retries == 0 {
+                options.stream.max_retries = retry.max_retries.unwrap_or(0.0) as u32;
+            }
+            options
+                .stream
+                .max_retry_delay_ms
+                .get_or_insert(retry.max_retry_delay_ms as u64);
+        }
+        options.stream.hooks.get_or_insert_with(|| {
+            Arc::new(SessionStreamHooks {
+                runner: runner.clone(),
+            })
+        });
+        let current_runner = runner.lock().clone();
+        let signal = options.stream.signal.clone();
+        let (configured, access, transport) = {
+            let runtime = runtime.lock();
+            options.stream.identity = runtime.client_identity();
+            let configured = runtime
+                .get_model(&model.provider, &model.id)
+                .unwrap_or_else(|| {
+                    Arc::new(ConfiguredModel {
+                        model: model.clone(),
+                        input_limits: None,
+                        prompt_cache: None,
+                        wire_order: None,
+                    })
+                });
+            let access = runtime.one_shot_access(&model.provider);
+            let transport = settings.lock().get_transport().to_owned();
+            (configured, access, transport)
+        };
+        let injected = http_config.map(|config| {
+            options.stream.http = Some(config);
+        });
+        let prepared = match injected {
+            Ok(()) => {
+                access
+                    .prepare_request(configured, options, Some(transport))
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        let transform = header_transform(current_runner);
+        let started = match prepared {
+            Ok(mut request) => request
+                .transform_headers(Some(&*transform))
+                .await
+                .and_then(|()| request.start(context)),
+            Err(error) => Err(error),
+        };
+        let stream = started.unwrap_or_else(|error| failed_stream(&model, error, signal.as_ref()));
+        Ok(stream)
+    })
 }
 
 fn header_transform(runner: Arc<ExtensionRunner>) -> Box<TransformHeaders> {
@@ -378,6 +503,15 @@ pub async fn create_agent_session(
         None => crate::config::get_agent_dir(&env)?,
     };
 
+    let settings = match options.settings_manager {
+        Some(settings) => settings,
+        None => Arc::new(Mutex::new(SettingsManager::create(
+            &env,
+            Some(&agent_dir),
+            SettingsManagerCreateOptions::default(),
+        )?)),
+    };
+    let env = environment_with_http(&env, &settings.lock())?;
     let model_runtime = match options.model_runtime {
         Some(runtime) => runtime,
         None => ModelRuntime::create(
@@ -398,26 +532,18 @@ pub async fn create_agent_session(
         .await
         .map_err(|error| CreateAgentSessionError::ModelRuntime(error.to_string()))?,
     };
+    model_runtime.set_http_settings_source(http_settings_source(settings.clone()));
     let model_runtime = Arc::new(Mutex::new(model_runtime));
 
-    let settings = match options.settings_manager {
-        Some(settings) => settings,
-        None => Arc::new(Mutex::new(SettingsManager::create(
-            &env,
-            Some(&agent_dir),
-            SettingsManagerCreateOptions::default(),
-        )?)),
-    };
     let session_manager = match options.session_manager {
         Some(manager) => manager,
-        None => {
-            let directory = get_default_session_dir(&env, Some(&cwd))?;
-            Arc::new(Mutex::new(SessionManager::create(
-                &env,
-                Some(&directory),
-                NewSessionOptions::default(),
-            )?))
-        }
+        None => Arc::new(Mutex::new(env.session_storage().open_session(
+            &env,
+            SessionSource::Create {
+                directory: None,
+                options: NewSessionOptions::default(),
+            },
+        )?)),
     };
     let resource_loader: Box<dyn ResourceLoader + Send> = match options.resource_loader {
         Some(loader) => loader,
@@ -437,15 +563,33 @@ pub async fn create_agent_session(
     };
     let runner = resource_loader.get_extensions().runner.clone();
     let runner_ref: ExtensionRunnerRef = Arc::new(Mutex::new(runner.clone()));
+    for definition in runner.pending_virtual_models() {
+        let routing = runner.clone();
+        let target = definition.clone();
+        let route: VirtualRoute = Arc::new(move |request| {
+            let routing = routing.clone();
+            let target = target.clone();
+            Box::pin(async move { routing.route_pending_virtual_model(&target, request).await })
+        });
+        let _ = model_runtime
+            .lock()
+            .register_virtual_model(&definition, route);
+    }
 
     let (existing, has_thinking_entry, session_model) = {
         let manager = session_manager.lock();
         let context = manager.build_session_context();
-        let has_thinking = manager
-            .get_branch(None)
+        let branch = manager.get_branch(None);
+        let has_thinking = branch
             .iter()
             .any(|entry| entry["type"] == "thinking_level_change");
-        (context.clone(), has_thinking, context.model)
+        let selection = get_branch_selection(&branch, &|provider, model_id| {
+            model_runtime
+                .lock()
+                .get_model(provider, model_id)
+                .map(|configured| configured.model.clone())
+        });
+        (context, has_thinking, selection)
     };
     let has_existing_session = !existing.messages.is_empty();
 
@@ -456,7 +600,7 @@ pub async fn create_agent_session(
         && let Some(recorded) = &session_model
     {
         let runtime = model_runtime.lock();
-        if let Some(restored) = runtime.get_model(&recorded.provider, &recorded.model_id)
+        if let Some(restored) = runtime.get_model(&recorded.0, &recorded.1)
             && runtime.has_configured_auth(&restored.provider)
         {
             model = Some(restored.model.clone());
@@ -464,7 +608,7 @@ pub async fn create_agent_session(
         if model.is_none() {
             model_fallback_message = Some(format!(
                 "Could not restore model {}/{}",
-                recorded.provider, recorded.model_id
+                recorded.0, recorded.1
             ));
         }
     }
@@ -556,6 +700,86 @@ pub async fn create_agent_session(
             runtime_stream_fn_with_ref(model_runtime.clone(), settings.clone(), runner_ref.clone())
         }
     };
+    let agent_cell: Arc<Mutex<Option<pixy_agent::WeakAgent>>> = Arc::default();
+    let cache_warmer = (!custom_stream).then(|| {
+        let mode_settings = settings.clone();
+        let decision_runner = runner_ref.clone();
+        crate::core::cache_warmer::CacheWarmer::new(
+            stream_fn_with_retry_defaults(
+                model_runtime.clone(),
+                settings.clone(),
+                runner_ref.clone(),
+                false,
+            ),
+            session_manager.clone(),
+            Arc::new(move || mode_settings.lock().get_cache_warming_mode().to_owned()),
+            Some(Arc::new(move |event| {
+                let runner = decision_runner.lock().clone();
+                Box::pin(async move {
+                    match runner.emit_cache_warming_decision(event).await {
+                        crate::core::extensions::CacheWarmingAction::Warm => {
+                            pixy_ai::cache_warming::CacheWarmingAction::Warm
+                        }
+                        crate::core::extensions::CacheWarmingAction::Stop => {
+                            pixy_ai::cache_warming::CacheWarmingAction::Stop
+                        }
+                    }
+                })
+            })),
+            None,
+        )
+    });
+    let stream_fn: StreamFn = match &cache_warmer {
+        None => stream_fn,
+        Some(warmer) => {
+            let warmer = warmer.clone();
+            let inner = stream_fn;
+            let session_id = session_manager.lock().get_session_id().to_owned();
+            let cell = agent_cell.clone();
+            let warm_runtime = model_runtime.clone();
+            Arc::new(
+                move |model: Arc<Model>,
+                      context: TranscriptContext,
+                      options: SimpleStreamOptions| {
+                    if options.stream.session_id.as_deref() == Some(session_id.as_str()) {
+                        let captured = cell
+                            .lock()
+                            .as_ref()
+                            .and_then(pixy_agent::WeakAgent::upgrade)
+                            .map(|agent| agent.state().messages)
+                            .unwrap_or_default();
+                        let cell = cell.clone();
+                        let requested = model.clone();
+                        warmer.start(
+                            crate::core::cache_warmer::CacheWarmRequest {
+                                model: with_configured_prompt_cache(&warm_runtime, &model),
+                                context: context.clone(),
+                                options: options.clone(),
+                            },
+                            Arc::new(move || {
+                                let Some(agent) = cell
+                                    .lock()
+                                    .as_ref()
+                                    .and_then(pixy_agent::WeakAgent::upgrade)
+                                else {
+                                    return false;
+                                };
+                                let state = agent.state();
+                                state.model.provider == requested.provider
+                                    && state.model.id == requested.id
+                                    && captured.len() <= state.messages.len()
+                                    && captured
+                                        .iter()
+                                        .zip(state.messages.iter())
+                                        .all(|(left, right)| left.is_same_message(right))
+                            }),
+                        );
+                    }
+                    inner(model, context, options)
+                },
+            )
+        }
+    };
     let (steering, follow_up) = {
         let settings = settings.lock();
         (
@@ -586,6 +810,7 @@ pub async fn create_agent_session(
         ..AgentOptions::default()
     })
     .map_err(|error| CreateAgentSessionError::Agent(error.message))?;
+    *agent_cell.lock() = Some(agent.downgrade());
 
     {
         let mut manager = session_manager.lock();
@@ -615,6 +840,7 @@ pub async fn create_agent_session(
     );
     config.cwd = cwd;
     config.custom_stream = custom_stream;
+    config.cache_warmer = cache_warmer;
     config.scoped_models = options.scoped_models;
     config.custom_tools = options.custom_tools;
     config.detached_children = options.detached_children;

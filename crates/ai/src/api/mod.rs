@@ -34,3 +34,6 @@ mod simple_options;
 mod transform_messages;
 
 mod strict_tool_limits;
+
+#[cfg(test)]
+mod ported_tests;

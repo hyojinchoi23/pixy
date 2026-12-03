@@ -305,14 +305,15 @@ async fn should_create_new_session() {
 }
 
 #[tokio::test]
-async fn should_report_that_html_export_is_unavailable() {
+async fn should_export_to_html() {
     let mut run = started(vec![text_step("hi")]).await;
     prompt_and_wait(&mut run, "Hello").await;
 
-    let response = run.request(json!({"type": "export_html"})).await;
+    let data = run.data(json!({"type": "export_html"})).await;
 
-    assert_eq!(response["success"], false);
-    assert_eq!(response["command"], "export_html");
+    let path = std::path::PathBuf::from(data["path"].as_str().unwrap());
+    assert!(path.to_string_lossy().ends_with(".html"));
+    assert!(path.exists());
 }
 
 #[tokio::test]

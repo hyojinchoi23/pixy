@@ -1496,3 +1496,53 @@ async fn cancels_a_request_by_closing_its_response_stream_and_does_not_resume_st
             .any(|entry| entry.rpc_method() == "notifications/cancelled")
     );
 }
+
+#[tokio::test]
+async fn reaches_the_server_with_a_default_client_when_no_fetch_is_configured() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let sent = sent.clone();
+            tokio::spawn(async move {
+                let mut buffer = [0_u8; 4096];
+                let read = stream.read(&mut buffer).await.unwrap_or(0);
+                let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                let _ = sent.send(text.lines().next().unwrap_or("").to_owned());
+                let body = r#"{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}"#;
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes()).await;
+                let _ = stream.write_all(body.as_bytes()).await;
+            });
+        }
+    });
+    let mut options = StreamableHttpTransportOptions::new(
+        Url::parse(&format!("http://127.0.0.1:{port}/mcp")).unwrap(),
+    );
+    options.open_get_stream = Some(false);
+    let transport = StreamableHttpTransport::new(options).expect("transport");
+    let messages: Arc<Mutex<Vec<JsonRpcMessage>>> = Arc::default();
+    let _ = transport.on_message({
+        let messages = messages.clone();
+        Arc::new(move |message| lock(&messages).push(message))
+    });
+    transport.start().await.expect("start");
+
+    transport
+        .send(
+            JsonRpcMessage::request(1, "tools/list", None),
+            McpTransportSendOptions::default(),
+        )
+        .await
+        .expect("send");
+    transport.close().await;
+
+    assert_eq!(received.recv().await.unwrap(), "POST /mcp HTTP/1.1");
+    assert_eq!(lock(&messages).len(), 1);
+}

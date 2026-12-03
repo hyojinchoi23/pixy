@@ -20,6 +20,7 @@ use super::shared::{
 };
 use super::truncate::{DEFAULT_MAX_BYTES, format_size, truncate_head};
 use crate::core::extensions::types::{ExtensionToolContext, ToolDefinition};
+use crate::utils::git_excludes::global_git_excludes;
 use crate::utils::platform::HostPlatform;
 
 pub const FIND_TOOL_SYSTEM_PROMPT_CONTRIBUTION: SystemPromptContribution =
@@ -434,6 +435,10 @@ pub async fn execute_find(
         }
         throw_if_aborted(signal)?;
 
+        let git_global_ignore = match &global_config_dir {
+            Some(dir) => Some(global_git_excludes(home_dir, dir, cwd).await),
+            None => None,
+        };
         let request = FindRequest {
             search_path,
             matcher,
@@ -443,7 +448,7 @@ pub async fn execute_find(
             global_ignore: global_config_dir
                 .as_ref()
                 .map(|root| root.join("fd").join("ignore")),
-            git_global_ignore: global_config_dir.map(|root| root.join("git").join("ignore")),
+            git_global_ignore,
             cwd: cwd.to_path_buf(),
         };
         let token = signal.cloned().unwrap_or_default();

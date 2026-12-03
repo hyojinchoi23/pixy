@@ -184,7 +184,7 @@ impl<'a> Reader<'a> {
                 .open
                 .get_mut(&index)
                 .and_then(|open| open.arguments.as_mut())
-                .map(|stream| stream.append(input));
+                .and_then(|stream| stream.append_changed(input));
             if let Some(arguments) = arguments {
                 self.output.update(|output| {
                     if let Some(AssistantContent::ToolCall(block)) =

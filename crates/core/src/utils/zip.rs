@@ -27,9 +27,69 @@ fn local_offset_seconds(time: SystemTime) -> i64 {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn local_offset_seconds(time: SystemTime) -> i64 {
+    use windows_sys::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime},
+    };
+
+    const UNIX_EPOCH_AS_FILETIME: u128 = 116_444_736_000_000_000;
+    let Ok(elapsed) = time.duration_since(SystemTime::UNIX_EPOCH) else {
+        return 0;
+    };
+    let ticks = elapsed.as_nanos() / 100 + UNIX_EPOCH_AS_FILETIME;
+    let file_time = FILETIME {
+        dwLowDateTime: (ticks & u128::from(u32::MAX)) as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    // SAFETY: an all-zero SYSTEMTIME is a valid value that the calls below overwrite.
+    let mut utc: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: an all-zero SYSTEMTIME is a valid value that the calls below overwrite.
+    let mut local: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: both pointers refer to live locals for the duration of the call.
+    if unsafe { FileTimeToSystemTime(&file_time, &mut utc) } == 0 {
+        return 0;
+    }
+    // SAFETY: a null time zone selects the current one, and both pointers refer to live locals.
+    if unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) } == 0 {
+        return 0;
+    }
+    let calendar_seconds = |time: &SYSTEMTIME| {
+        calendar_to_seconds(
+            i64::from(time.wYear),
+            i64::from(time.wMonth),
+            i64::from(time.wDay),
+            i64::from(time.wHour),
+            i64::from(time.wMinute),
+            i64::from(time.wSecond),
+        )
+    };
+    calendar_seconds(&local) - calendar_seconds(&utc)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn local_offset_seconds(_time: SystemTime) -> i64 {
     0
+}
+
+/// Seconds since 1970-01-01 of a calendar time, read as if it were UTC.
+pub fn calendar_to_seconds(
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+) -> i64 {
+    let shifted_year = year - i64::from(month <= 2);
+    let era = shifted_year.div_euclid(400);
+    let year_of_era = shifted_year.rem_euclid(400);
+    let month_index = (month + 9) % 12;
+    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    days * 86_400 + hour * 3600 + minute * 60 + second
 }
 
 /// Local calendar time stored in the ZIP headers.

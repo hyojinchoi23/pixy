@@ -57,3 +57,7 @@ tools/pixy/.cache/
 
 # Rust 빌드 산출물(workspace 뿌리와 crate별)
 target/
+
+# 파이썬 실행 캐시(빌드 경로 등 로컬 정보가 들어간다)
+__pycache__/
+*.pyc

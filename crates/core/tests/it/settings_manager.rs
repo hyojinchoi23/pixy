@@ -862,3 +862,107 @@ fn legacy_settings_and_unknown_fields_survive_a_change() {
         })
     );
 }
+
+#[test]
+fn preserves_file_changes_to_the_packages_array_when_changing_an_unrelated_setting() {
+    let fixture = Fixture::new();
+    fixture.set_global(json!({"theme": "dark", "packages": ["npm:pi-mcp-adapter"]}));
+    let mut manager = fixture.create();
+    assert_eq!(manager.get_packages(), vec![json!("npm:pi-mcp-adapter")]);
+
+    let mut external = fixture.saved();
+    external["packages"] = json!([]);
+    fixture.set_global(external);
+    assert_eq!(fixture.saved()["packages"], json!([]));
+
+    manager.set_theme("light");
+
+    let saved = fixture.saved();
+    assert_eq!(saved["packages"], json!([]));
+    assert_eq!(saved["theme"], "light");
+}
+
+#[test]
+fn preserves_file_changes_to_the_extensions_array_when_changing_an_unrelated_setting() {
+    let fixture = Fixture::new();
+    fixture.set_global(json!({"theme": "dark", "extensions": ["/old/extension.ts"]}));
+    let mut manager = fixture.create();
+
+    let mut external = fixture.saved();
+    external["extensions"] = json!(["/new/extension.ts"]);
+    fixture.set_global(external);
+    manager.set_default_thinking_level(ThinkingLevel::High);
+
+    assert_eq!(fixture.saved()["extensions"], json!(["/new/extension.ts"]));
+}
+
+#[test]
+fn preserves_external_project_settings_changes_when_updating_an_unrelated_project_field() {
+    let fixture = Fixture::new();
+    fixture.set_project(json!({
+        "extensions": ["./old-extension.ts"], "prompts": ["./old-prompt.md"],
+    }));
+    let mut manager = fixture.create();
+
+    let path = fixture.project.join("settings.json");
+    let mut external = read(&path);
+    external["prompts"] = json!(["./new-prompt.md"]);
+    write(&path, external);
+    manager
+        .set_project_extension_paths(vec!["./updated-extension.ts".into()])
+        .unwrap();
+
+    let saved = read(&path);
+    assert_eq!(saved["prompts"], json!(["./new-prompt.md"]));
+    assert_eq!(saved["extensions"], json!(["./updated-extension.ts"]));
+}
+
+#[test]
+fn lets_in_memory_project_changes_override_external_changes_for_the_same_project_field() {
+    let fixture = Fixture::new();
+    fixture.set_project(json!({"extensions": ["./initial-extension.ts"]}));
+    let mut manager = fixture.create();
+
+    let path = fixture.project.join("settings.json");
+    let mut external = read(&path);
+    external["extensions"] = json!(["./external-extension.ts"]);
+    write(&path, external);
+    manager
+        .set_project_extension_paths(vec!["./in-memory-extension.ts".into()])
+        .unwrap();
+
+    assert_eq!(
+        read(&path)["extensions"],
+        json!(["./in-memory-extension.ts"])
+    );
+}
+
+#[test]
+fn defaults_block_images_to_false() {
+    assert!(!in_memory(json!({})).get_block_images());
+}
+
+#[test]
+fn returns_true_when_block_images_is_set_to_true() {
+    assert!(in_memory(json!({"images": {"blockImages": true}})).get_block_images());
+}
+
+#[test]
+fn persists_the_block_images_setting_via_set_block_images() {
+    let mut manager = in_memory(json!({}));
+    assert!(!manager.get_block_images());
+
+    manager.set_block_images(true);
+    assert!(manager.get_block_images());
+
+    manager.set_block_images(false);
+    assert!(!manager.get_block_images());
+}
+
+#[test]
+fn handles_block_images_alongside_auto_resize() {
+    let manager = in_memory(json!({"images": {"autoResize": true, "blockImages": true}}));
+
+    assert!(manager.get_image_auto_resize());
+    assert!(manager.get_block_images());
+}

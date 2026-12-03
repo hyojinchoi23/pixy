@@ -14,7 +14,7 @@ use crate::{
     },
     utils::{
         event_stream::{EventSender, now_ms},
-        http::{Fetch, HttpHeaders, HttpRequest, ReqwestFetch, apply_headers},
+        http::{Fetch, HttpHeaders, HttpRequest, apply_headers, fetch_for_options},
         identity::get_identity_headers,
         provider_retry::abortable,
         sse::SseStream,
@@ -354,7 +354,7 @@ impl Converter {
                 let snapshot = self
                     .tool_arguments
                     .get_mut(&at())
-                    .map(|arguments| arguments.append(&delta));
+                    .and_then(|arguments| arguments.append_changed(&delta));
                 if let Some(snapshot) = snapshot {
                     self.edit(at(), kind, |block| match block {
                         AssistantContent::ToolCall(call) => {
@@ -604,7 +604,7 @@ async fn run(
     };
     let fetch: Arc<dyn Fetch> = match &base.fetch {
         Some(fetch) => fetch.clone(),
-        None => Arc::new(ReqwestFetch::new()?),
+        None => Arc::new(fetch_for_options(base)?),
     };
     let signal = base.signal.as_ref();
     let mut response = abortable(signal, fetch.fetch(&request))

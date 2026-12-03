@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::core::{
     agent_session::{PromptDisposition, QueuedInputDisposition, thinking_level_name},
+    model_config::ConfiguredModel,
     source_info::{SourceInfo, SourceOrigin},
 };
 
@@ -150,6 +151,14 @@ pub fn model_value(model: &impl serde::Serialize) -> serde_json::Result<Value> {
     }
     ordered.extend(wire);
     Ok(Value::Object(ordered))
+}
+
+pub fn configured_model_value(model: &ConfiguredModel) -> serde_json::Result<Value> {
+    if model.wire_order.is_some() {
+        serde_json::to_value(model)
+    } else {
+        model_value(model)
+    }
 }
 
 impl RpcSessionState {

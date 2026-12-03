@@ -37,3 +37,32 @@ pub fn open_browser(platform: HostPlatform, target: &str) {
             });
     }
 }
+
+/// A launcher command that starts from `/` with exactly the given environment and no inherited
+/// descriptors, so nothing from the host process (a resume token, for one) reaches the browser.
+pub fn browser_launcher(program: &str, args: &[String], env: &[(String, String)]) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .env_clear()
+        .envs(env.iter().map(|(name, value)| (name, value)))
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    command
+}
+
+/// `open_browser` with only the session environment passed to the launcher.
+pub fn open_browser_with_env(platform: HostPlatform, target: &str, env: &[(String, String)]) {
+    let (program, args) = browser_command(platform, target);
+    let mut command = browser_launcher(program, &args, env);
+    command.stdout(Stdio::null());
+    if let Ok(mut child) = command.spawn() {
+        let _ = std::thread::Builder::new()
+            .name("pixy-browser-reaper".into())
+            .spawn(move || {
+                let _ = child.wait();
+            });
+    }
+}
