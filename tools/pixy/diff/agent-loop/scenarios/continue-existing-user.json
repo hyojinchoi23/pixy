@@ -1,0 +1,54 @@
+{
+  "name": "continue-existing-user",
+  "source": "agent-loop.test.ts — should continue from existing context without emitting user message events",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "existing user",
+        "timestamp": 1700000000000
+      }
+    ],
+    "tools": []
+  },
+  "config": {},
+  "continue": true,
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "stop"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    }
+  ]
+}

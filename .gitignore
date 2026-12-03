@@ -1,0 +1,59 @@
+node_modules
+dist/
+.artifacts/
+*.log
+.DS_Store
+*.tsbuildinfo
+# packages/*/node_modules/
+packages/*/dist/
+packages/*/dist-chrome/
+packages/*/dist-firefox/
+packages/ai/src/providers/.model-generation-*/
+*.cpuprofile
+
+# Environment
+.env
+
+# Editor files
+.vscode/
+.zed/
+.idea/
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+*.swp
+*.swo
+*~
+
+# Package specific
+.npm/
+coverage/
+.nyc_output/
+.pi_config/
+tui-debug.log
+compaction-results/
+.opencode/
+syntax.jsonl
+out.jsonl
+pi-*.html
+out.html
+packages/coding-agent/binaries/
+packages/env/bin/
+packages/env/daemon/target/
+todo.md
+plans/
+.pi/hf-sessions/
+.pi/hf-sessions-backup/
+.pi/settings.json
+collect.sh
+packages/agent/docs/extensions/pi-server-artifact/index.md
+
+# Pixy
+rust/app-cases/replay-report.md
+rust/**/target/
+
+# 대응표 검사의 원본 시험 목록 캐시
+tools/pixy/.cache/
+
+# Rust 빌드 산출물(workspace 뿌리와 crate별)
+target/

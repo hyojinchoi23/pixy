@@ -1,0 +1,287 @@
+{
+  "requests": [
+    {
+      "method": "POST",
+      "url": "http://mock.test/v1/chat/completions",
+      "headers": {
+        "accept": "application/json",
+        "authorization": "Bearer test-key",
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "mock-1",
+        "messages": [
+          {
+            "role": "user",
+            "content": "run the check"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "store": false
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "start",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock."
+          }
+        ],
+        "api": "openai-completions",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "chatcmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_start",
+      "contentIndex": 0,
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock."
+          }
+        ],
+        "api": "openai-completions",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "chatcmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_delta",
+      "contentIndex": 0,
+      "delta": "Hello",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock."
+          }
+        ],
+        "api": "openai-completions",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "chatcmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_delta",
+      "contentIndex": 0,
+      "delta": " from mock.",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock."
+          }
+        ],
+        "api": "openai-completions",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "chatcmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_end",
+      "contentIndex": 0,
+      "content": "Hello from mock.",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock."
+          }
+        ],
+        "api": "openai-completions",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "chatcmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "done",
+      "reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock."
+          }
+        ],
+        "api": "openai-completions",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "chatcmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    }
+  ],
+  "result": {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Hello from mock."
+      }
+    ],
+    "api": "openai-completions",
+    "provider": "mock",
+    "model": "mock-1",
+    "usage": {
+      "input": 120,
+      "output": 8,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 128,
+      "cost": {
+        "input": 0.00011999999999999999,
+        "output": 0.000016,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.000136,
+        "totalFromProvider": false
+      }
+    },
+    "stopReason": "stop",
+    "timestamp": "<EPOCH>",
+    "responseId": "chatcmpl-mock",
+    "rawStopReason": "stop",
+    "durationMs": "<DUR>"
+  },
+  "error": null
+}

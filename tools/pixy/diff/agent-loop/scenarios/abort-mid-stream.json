@@ -1,0 +1,118 @@
+{
+  "name": "abort-mid-stream",
+  "source": "agent.test.ts — should pass the active abort signal to subscribers",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": []
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "hello",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {},
+  "abortAfterEvent": 7,
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "start",
+          "partial": {
+            "content": []
+          }
+        },
+        {
+          "type": "text_start",
+          "contentIndex": 0,
+          "partial": {
+            "content": [
+              {
+                "type": "text",
+                "text": ""
+              }
+            ]
+          }
+        },
+        {
+          "type": "text_delta",
+          "contentIndex": 0,
+          "delta": "Working",
+          "partial": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Working"
+              }
+            ]
+          }
+        },
+        {
+          "type": "text_delta",
+          "contentIndex": 0,
+          "delta": " on it.",
+          "partial": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Working on it."
+              }
+            ]
+          }
+        },
+        {
+          "type": "text_end",
+          "contentIndex": 0,
+          "content": "Working on it.",
+          "partial": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Working on it."
+              }
+            ]
+          }
+        },
+        {
+          "type": "done",
+          "reason": "stop"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Working on it."
+          }
+        ],
+        "stopReason": "stop"
+      },
+      "onAbort": {
+        "errorMessage": "Aborted"
+      }
+    }
+  ],
+  "hooks": {
+    "finishTurn": {}
+  }
+}

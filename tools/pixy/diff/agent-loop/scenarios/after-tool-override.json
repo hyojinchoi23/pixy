@@ -1,0 +1,124 @@
+{
+  "name": "after-tool-override",
+  "source": "agent-loop.test.ts — lets afterToolCall replace structured content and drops it when only content is replaced",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": [
+      {
+        "name": "echo",
+        "label": "Echo",
+        "description": "Echo tool",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {},
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "toolUse"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "tool-1",
+            "name": "echo",
+            "arguments": {
+              "value": "original"
+            }
+          }
+        ],
+        "stopReason": "toolUse"
+      }
+    },
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "stop"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    }
+  ],
+  "toolActions": {
+    "tool-1": {
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "echoed: original"
+          }
+        ],
+        "details": {
+          "value": "original"
+        },
+        "structuredContent": {
+          "value": "original"
+        }
+      },
+      "completionOrder": 1
+    }
+  },
+  "hooks": {
+    "afterToolCall": {
+      "tool-1": {
+        "content": [
+          {
+            "type": "text",
+            "text": "redacted"
+          }
+        ]
+      }
+    }
+  }
+}

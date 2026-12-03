@@ -1,0 +1,133 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "packages/tui/src/oklab.ts",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "tui-oklab",
+  "exports": [
+    {
+      "name": "oklabToOkhslLightness",
+      "file": "packages/tui/src/oklab.ts",
+      "line": 72,
+      "params": [
+        {
+          "name": "x",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "oklabToLinearSrgb",
+      "file": "packages/tui/src/oklab.ts",
+      "line": 84,
+      "params": [
+        {
+          "name": "lab",
+          "ts_type": "[number, number, number]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "[number, number, number]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "rgbToOklab",
+      "file": "packages/tui/src/oklab.ts",
+      "line": 94,
+      "params": [
+        {
+          "name": "arg0",
+          "ts_type": "RgbColor",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "[number, number, number]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "linearSrgbToRgb",
+      "file": "packages/tui/src/oklab.ts",
+      "line": 99,
+      "params": [
+        {
+          "name": "linear",
+          "ts_type": "[number, number, number]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "RgbColor",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "okhslToRgb",
+      "file": "packages/tui/src/oklab.ts",
+      "line": 187,
+      "params": [
+        {
+          "name": "hue",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "saturation",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "lightness",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "RgbColor",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "rgbToOkhsl",
+      "file": "packages/tui/src/oklab.ts",
+      "line": 215,
+      "params": [
+        {
+          "name": "rgb",
+          "ts_type": "RgbColor",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "{ h: number; s: number; l: number }",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "scaffold"
+}

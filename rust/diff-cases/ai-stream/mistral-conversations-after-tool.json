@@ -1,0 +1,304 @@
+{
+  "requests": [
+    {
+      "method": "POST",
+      "url": "http://mock.test/v1/chat/completions",
+      "headers": {
+        "accept": "text/event-stream",
+        "authorization": "Bearer test-key",
+        "content-type": "application/json",
+        "x-affinity": "id#1"
+      },
+      "body": {
+        "model": "mock-1",
+        "stream": true,
+        "messages": [
+          {
+            "role": "user",
+            "content": "run the check"
+          },
+          {
+            "role": "assistant",
+            "prefix": false,
+            "tool_calls": [
+              {
+                "id": "46w4wrrdj",
+                "type": "function",
+                "function": {
+                  "name": "bash",
+                  "arguments": "{\"command\":\"echo hi\"}"
+                },
+                "index": 0
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "name": "bash",
+            "content": [
+              {
+                "type": "text",
+                "text": "hi"
+              }
+            ],
+            "tool_call_id": "46w4wrrdj"
+          }
+        ],
+        "prompt_cache_key": "id#1"
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "start",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "The command printed hi."
+          }
+        ],
+        "api": "mistral-conversations",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "cmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_start",
+      "contentIndex": 0,
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "The command printed hi."
+          }
+        ],
+        "api": "mistral-conversations",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "cmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_delta",
+      "contentIndex": 0,
+      "delta": "The c",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "The command printed hi."
+          }
+        ],
+        "api": "mistral-conversations",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "cmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_delta",
+      "contentIndex": 0,
+      "delta": "ommand printed hi.",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "The command printed hi."
+          }
+        ],
+        "api": "mistral-conversations",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "cmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_end",
+      "contentIndex": 0,
+      "content": "The command printed hi.",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "The command printed hi."
+          }
+        ],
+        "api": "mistral-conversations",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "cmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "done",
+      "reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "The command printed hi."
+          }
+        ],
+        "api": "mistral-conversations",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "cmpl-mock",
+        "rawStopReason": "stop",
+        "durationMs": "<DUR>"
+      }
+    }
+  ],
+  "result": {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "The command printed hi."
+      }
+    ],
+    "api": "mistral-conversations",
+    "provider": "mock",
+    "model": "mock-1",
+    "usage": {
+      "input": 120,
+      "output": 8,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 128,
+      "cost": {
+        "input": 0.00011999999999999999,
+        "output": 0.000016,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.000136,
+        "totalFromProvider": false
+      }
+    },
+    "stopReason": "stop",
+    "timestamp": "<EPOCH>",
+    "responseId": "cmpl-mock",
+    "rawStopReason": "stop",
+    "durationMs": "<DUR>"
+  },
+  "error": null
+}

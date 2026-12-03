@@ -1,0 +1,119 @@
+{
+  "name": "before-tool-mutate-args",
+  "source": "agent-loop.test.ts — should execute mutated beforeToolCall args without revalidation",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": [
+      {
+        "name": "echo",
+        "label": "Echo",
+        "description": "Echo tool",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {},
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "toolUse"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "tool-1",
+            "name": "echo",
+            "arguments": {
+              "value": "hello"
+            }
+          }
+        ],
+        "stopReason": "toolUse"
+      }
+    },
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "stop"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    }
+  ],
+  "toolActions": {
+    "tool-1": {
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "echoed: 123"
+          }
+        ],
+        "details": {
+          "value": 123
+        }
+      },
+      "completionOrder": 1
+    }
+  },
+  "hooks": {
+    "beforeToolCall": {
+      "tool-1": {
+        "args": {
+          "value": 123
+        }
+      }
+    },
+    "afterToolCall": {}
+  }
+}

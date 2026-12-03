@@ -1,0 +1,147 @@
+use std::{fs, path::PathBuf};
+
+use pixy_core::{
+    config::AppConfig,
+    core::{
+        extensions::{ExtensionMode, ProjectTrustContext},
+        project_trust::{ResolveProjectTrustedOptions, resolve_project_trusted},
+        session_environment::SessionEnvironment,
+        trust_manager::{ProjectTrustStore, has_trust_requiring_project_resources},
+    },
+};
+use tempfile::TempDir;
+
+struct Fx {
+    _dir: TempDir,
+    temp: PathBuf,
+    agent: PathBuf,
+    cwd: PathBuf,
+    environment: SessionEnvironment,
+}
+
+impl Fx {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let temp = dir.path().to_owned();
+        let agent = temp.join("agent");
+        let cwd = temp.join("project");
+        fs::create_dir_all(&agent).unwrap();
+        fs::create_dir_all(&cwd).unwrap();
+        let environment = SessionEnvironment::new(&cwd, &temp, |_| None)
+            .with_app_config(AppConfig::from_package_json("{}").unwrap());
+        Self {
+            _dir: dir,
+            temp,
+            agent,
+            cwd,
+            environment,
+        }
+    }
+
+    fn store(&self) -> ProjectTrustStore {
+        ProjectTrustStore::new(&self.environment, &self.agent)
+    }
+}
+
+#[test]
+fn stores_decisions_and_inherits_from_parent_directories() {
+    let fx = Fx::new();
+    let store = fx.store();
+    let parent = fx.temp.join("trusted-parent");
+    let child = parent.join("project");
+    fs::create_dir_all(&child).unwrap();
+
+    assert_eq!(store.get(&child).unwrap(), None);
+    store.set(&parent, Some(true)).unwrap();
+    assert_eq!(store.get(&child).unwrap(), Some(true));
+    store.set(&child, Some(false)).unwrap();
+    assert_eq!(store.get(&child).unwrap(), Some(false));
+    store.set(&child, None).unwrap();
+    assert_eq!(store.get(&child).unwrap(), Some(true));
+}
+
+#[test]
+fn detects_trust_requiring_project_resources() {
+    let fx = Fx::new();
+    let check =
+        |path: &std::path::Path| has_trust_requiring_project_resources(&fx.environment, path);
+    fs::create_dir_all(fx.temp.join(".pi").join("agent")).unwrap();
+    fs::create_dir_all(fx.temp.join(".agents").join("skills")).unwrap();
+    assert!(!check(&fx.temp));
+    assert!(!check(&fx.cwd));
+
+    fs::write(fx.temp.join(".pi").join("settings.json"), "{}").unwrap();
+    assert!(check(&fx.temp));
+    fs::remove_file(fx.temp.join(".pi").join("settings.json")).unwrap();
+
+    fs::create_dir_all(fx.cwd.join(".pi")).unwrap();
+    fs::write(fx.cwd.join(".pi").join("settings.json"), "{}").unwrap();
+    assert!(check(&fx.cwd));
+
+    fs::remove_dir_all(fx.cwd.join(".pi")).unwrap();
+    fs::create_dir_all(fx.cwd.join(".agents").join("skills")).unwrap();
+    assert!(check(&fx.cwd));
+}
+
+#[test]
+fn rejects_a_trust_store_with_invalid_values_and_keeps_entries_sorted() {
+    let fx = Fx::new();
+    let store = fx.store();
+    let second = fx.temp.join("b-project");
+    let first = fx.temp.join("a-project");
+    fs::create_dir_all(&second).unwrap();
+    fs::create_dir_all(&first).unwrap();
+    store.set(&second, Some(true)).unwrap();
+    store.set(&first, Some(false)).unwrap();
+    let text = fs::read_to_string(fx.agent.join("trust.json")).unwrap();
+    let keys: Vec<_> = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text)
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    let mut sorted = keys.clone();
+    sorted.sort();
+    assert_eq!(keys, sorted);
+    fs::write(fx.agent.join("trust.json"), "{\"x\": \"yes\"}").unwrap();
+    let error = store.get(&first).unwrap_err();
+    assert!(error.to_string().contains("must be true, false, or null"));
+}
+
+#[tokio::test]
+async fn resolve_project_trusted_honors_the_saved_decision_before_auto_trust() {
+    let fx = Fx::new();
+    fs::write(fx.cwd.join("AGENTS.md"), "# untrusted\n").unwrap();
+    let store = fx.store();
+    let resolve = || async {
+        resolve_project_trusted(ResolveProjectTrustedOptions {
+            environment: &fx.environment,
+            cwd: fx.cwd.clone(),
+            trust_store: &store,
+            trust_override: None,
+            default_project_trust: None,
+            runner: None,
+            project_trust_context: ProjectTrustContext {
+                cwd: fx.cwd.clone(),
+                mode: ExtensionMode::Print,
+                ui: None,
+            },
+            on_extension_error: None,
+        })
+        .await
+        .unwrap()
+    };
+    assert!(resolve().await);
+    store.set(&fx.cwd, Some(false)).unwrap();
+    assert!(!resolve().await);
+    store.set(&fx.cwd, Some(true)).unwrap();
+    assert!(resolve().await);
+}
+
+#[tokio::test]
+async fn two_trust_stores_in_separate_environments_do_not_share_decisions() {
+    let first = Fx::new();
+    let second = Fx::new();
+    first.store().set(&first.cwd, Some(false)).unwrap();
+    assert_eq!(first.store().get(&first.cwd).unwrap(), Some(false));
+    assert_eq!(second.store().get(&second.cwd).unwrap(), None);
+}

@@ -1,0 +1,63 @@
+{
+  "name": "openai-responses-tool-call",
+  "api": "openai-responses",
+  "model": {
+    "id": "mock-1",
+    "name": "Mock 1",
+    "api": "openai-responses",
+    "provider": "mock",
+    "baseUrl": "http://mock.test/v1",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 1,
+      "output": 2,
+      "cacheRead": 0.1,
+      "cacheWrite": 1.25
+    },
+    "contextWindow": 128000,
+    "maxTokens": 4096
+  },
+  "context": {
+    "systemPrompt": "You are a test agent. cwd: /work",
+    "messages": [
+      {
+        "role": "user",
+        "content": "run the check",
+        "timestamp": 1700000000000
+      }
+    ],
+    "tools": [
+      {
+        "name": "bash",
+        "description": "Run a shell command",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      }
+    ]
+  },
+  "options": {
+    "apiKey": "test-key",
+    "sessionId": "00000000-0000-4000-8000-000000000001"
+  },
+  "responses": [
+    {
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream"
+      },
+      "body": "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_mock\",\"object\":\"response\",\"created_at\":0,\"status\":\"in_progress\",\"model\":\"mock-1\",\"output\":[]}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_mock_0\",\"call_id\":\"call_0_0\",\"name\":\"bash\",\"arguments\":\"\",\"status\":\"in_progress\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_mock_0\",\"output_index\":0,\"delta\":\"{\\\"comm\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_mock_0\",\"output_index\":0,\"delta\":\"and\\\":\\\"echo hi\\\"}\"}\n\nevent: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_mock_0\",\"output_index\":0,\"arguments\":\"{\\\"command\\\":\\\"echo hi\\\"}\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_mock_0\",\"call_id\":\"call_0_0\",\"name\":\"bash\",\"arguments\":\"{\\\"command\\\":\\\"echo hi\\\"}\",\"status\":\"completed\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_mock\",\"object\":\"response\",\"created_at\":0,\"status\":\"completed\",\"model\":\"mock-1\",\"output\":[{\"type\":\"function_call\",\"id\":\"fc_mock_0\",\"call_id\":\"call_0_0\",\"name\":\"bash\",\"arguments\":\"{\\\"command\\\":\\\"echo hi\\\"}\",\"status\":\"completed\"}],\"usage\":{\"input_tokens\":120,\"output_tokens\":8,\"total_tokens\":128,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens_details\":{\"reasoning_tokens\":0}}}}\n\n"
+    }
+  ]
+}

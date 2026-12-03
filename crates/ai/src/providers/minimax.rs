@@ -1,0 +1,27 @@
+use std::sync::Arc;
+
+use crate::{
+    auth::{helpers::env_api_key_auth, types::ProviderAuth},
+    models::{CreateProviderOptions, Provider, ProviderApis},
+    models_generated::provider_catalog,
+    providers::{api_streams::anthropic_messages_api, builtin},
+};
+
+pub fn minimax_provider() -> Arc<dyn Provider> {
+    let catalog = provider_catalog("minimax");
+    let mut options = CreateProviderOptions::new(
+        "minimax",
+        ProviderAuth {
+            api_key: Some(Arc::new(env_api_key_auth(
+                "MiniMax API key",
+                &["MINIMAX_API_KEY"],
+            ))),
+            oauth: None,
+        },
+    );
+    options.name = Some("MiniMax".into());
+    options.base_url = Some("https://api.minimax.io/anthropic".into());
+    options.models = catalog.map(|catalog| catalog.chat()).unwrap_or_default();
+    options.api = Some(ProviderApis::Single(anthropic_messages_api()));
+    builtin(options)
+}

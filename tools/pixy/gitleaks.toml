@@ -1,0 +1,20 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "원본 Pi 공개 코드와 알려진 가짜 값"
+paths = ['''(^|/)packages/''']
+regexes = [
+  '''eyJhbGciOiJub25lIn0[A-Za-z0-9_.-]*''',
+  '''AIzaSyExample[A-Za-z0-9_-]*''',
+  '''[a-z-]+-20[0-9]{2}-[0-9]{2}-[0-9]{2}''',
+]
+
+[[allowlists]]
+description = "AWS 문서 예시 자격 증명(AKIDEXAMPLE)으로 계산한 SigV4 서명 고정 시험"
+regexTarget = "line"
+regexes = ['''Credential=AKIDEXAMPLE/[0-9]{8}/''']
+
+[[allowlists]]
+description = "Pi 원본 위에 얹는 패치. 모델 목록 데이터의 해시 값이 키처럼 보인다(ADR-055)"
+paths = ['''(^|/)tools/pixy/upstream/overlay\.patch$''']

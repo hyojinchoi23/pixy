@@ -1,0 +1,26 @@
+{
+  "unit": "packages/tui/src/terminal-colors.ts",
+  "files": 1,
+  "fingerprint": "f06c3959fce3eb9d",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false
+  },
+  "cases": 490,
+  "cases_hash": "ae9c533546b80bc9",
+  "coverage": {
+    "lines": 81,
+    "reached": 69,
+    "files": [
+      {
+        "file": "packages/tui/src/terminal-colors.ts",
+        "lines": 81,
+        "reached": 69,
+        "missed": "29-30, 33-34, 65-72"
+      }
+    ]
+  },
+  "generated": 490,
+  "dropped": 0,
+  "inapplicable": 0
+}

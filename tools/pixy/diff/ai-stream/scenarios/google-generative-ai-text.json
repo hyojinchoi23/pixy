@@ -1,0 +1,63 @@
+{
+  "name": "google-generative-ai-text",
+  "api": "google-generative-ai",
+  "model": {
+    "id": "mock-1",
+    "name": "Mock 1",
+    "api": "google-generative-ai",
+    "provider": "mock",
+    "baseUrl": "http://mock.test/v1beta",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 1,
+      "output": 2,
+      "cacheRead": 0.1,
+      "cacheWrite": 1.25
+    },
+    "contextWindow": 128000,
+    "maxTokens": 4096
+  },
+  "context": {
+    "systemPrompt": "You are a test agent. cwd: /work",
+    "messages": [
+      {
+        "role": "user",
+        "content": "run the check",
+        "timestamp": 1700000000000
+      }
+    ],
+    "tools": [
+      {
+        "name": "bash",
+        "description": "Run a shell command",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      }
+    ]
+  },
+  "options": {
+    "apiKey": "test-key",
+    "sessionId": "00000000-0000-4000-8000-000000000001"
+  },
+  "responses": [
+    {
+      "status": 200,
+      "headers": {
+        "content-type": "text/event-stream"
+      },
+      "body": "data: {\"modelVersion\":\"mock-1\",\"responseId\":\"resp_mock\",\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Hello\"}]},\"index\":0}]}\n\ndata: {\"modelVersion\":\"mock-1\",\"responseId\":\"resp_mock\",\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\" from mock.\"}]},\"index\":0}]}\n\ndata: {\"modelVersion\":\"mock-1\",\"responseId\":\"resp_mock\",\"candidates\":[{\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":120,\"candidatesTokenCount\":8,\"totalTokenCount\":128}}\n\n"
+    }
+  ]
+}

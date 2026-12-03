@@ -1,0 +1,125 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "packages/schema/src/annotations.ts",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "schema-annotations",
+  "exports": [
+    {
+      "name": "newAnnotations",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 20,
+      "params": [],
+      "returns": "Annotations",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "ANNOTATING_TRUE",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 42,
+      "params": [],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "ANNOTATING_FALSE",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 43,
+      "params": [],
+      "returns": "unknown",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "indirectAnnotating",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 46,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "ignoreAnnotations",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 51,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "withFreshAnnotations",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 56,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "scopedAnnotating",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 61,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "isolateAnnotations",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 71,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "annotateAll",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 81,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "annotateObject",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 90,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "annotateArray",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 124,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "annotateAny",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 155,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "annotateIf",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 170,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "annotateDependent",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 186,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "unevaluatedProperties",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 191,
+      "reason": "takes or returns a function"
+    },
+    {
+      "name": "unevaluatedItems",
+      "file": "packages/schema/src/annotations.ts",
+      "line": 201,
+      "reason": "takes or returns a function"
+    }
+  ],
+  "end_state": "scaffold"
+}

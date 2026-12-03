@@ -1,0 +1,325 @@
+{
+  "requests": [
+    {
+      "method": "POST",
+      "url": "http://mock.test/openai/v1/responses?api-version=v1",
+      "headers": {
+        "accept": "application/json",
+        "api-key": "test-key",
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "mock-1",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "run the check"
+              }
+            ]
+          }
+        ],
+        "stream": true,
+        "prompt_cache_key": "id#1",
+        "store": false
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "start",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0|fc_mock_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "toolcall_start",
+      "contentIndex": 0,
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0|fc_mock_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "toolcall_delta",
+      "contentIndex": 0,
+      "delta": "{\"comm",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0|fc_mock_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "toolcall_delta",
+      "contentIndex": 0,
+      "delta": "and\":\"echo hi\"}",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0|fc_mock_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "toolcall_end",
+      "contentIndex": 0,
+      "toolCall": {
+        "type": "toolCall",
+        "id": "call_0_0|fc_mock_0",
+        "name": "bash",
+        "arguments": {
+          "command": "echo hi"
+        }
+      },
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0|fc_mock_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "done",
+      "reason": "toolUse",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0|fc_mock_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    }
+  ],
+  "result": {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "toolCall",
+        "id": "call_0_0|fc_mock_0",
+        "name": "bash",
+        "arguments": {
+          "command": "echo hi"
+        }
+      }
+    ],
+    "api": "azure-openai-responses",
+    "provider": "mock",
+    "model": "mock-1",
+    "usage": {
+      "input": 120,
+      "output": 8,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 128,
+      "cost": {
+        "input": 0.00011999999999999999,
+        "output": 0.000016,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.000136,
+        "totalFromProvider": false
+      }
+    },
+    "stopReason": "toolUse",
+    "timestamp": "<EPOCH>",
+    "responseId": "resp_mock",
+    "rawStopReason": "completed",
+    "durationMs": "<DUR>"
+  },
+  "error": null
+}

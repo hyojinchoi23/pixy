@@ -1,0 +1,110 @@
+{
+  "name": "tool-progress",
+  "source": "agent.test.ts — should ignore tool updates after the tool execution settles",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": [
+      {
+        "name": "delayed_tool",
+        "label": "Delayed Tool",
+        "description": "Captures progress callbacks",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {},
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "toolUse"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call-1",
+            "name": "delayed_tool",
+            "arguments": {}
+          }
+        ],
+        "stopReason": "toolUse"
+      }
+    }
+  ],
+  "toolActions": {
+    "call-1": {
+      "updates": [
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "running"
+            }
+          ],
+          "details": {
+            "status": "running"
+          }
+        }
+      ],
+      "lateUpdates": [
+        {
+          "content": [
+            {
+              "type": "text",
+              "text": "late"
+            }
+          ],
+          "details": {
+            "status": "late"
+          }
+        }
+      ],
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "ok"
+          }
+        ],
+        "details": {
+          "status": "done"
+        },
+        "terminate": true
+      },
+      "completionOrder": 1
+    }
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "name": "text-only",
+  "source": "agent-loop.test.ts — should emit events with AgentMessage types",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "systemPrompt": "Be concise.",
+    "messages": [],
+    "tools": []
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "Hello",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {
+    "temperature": 0,
+    "sessionId": "81807782-ef3d-4df0-b859-3615f9458bdd"
+  },
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "start",
+          "partial": {
+            "content": []
+          }
+        },
+        {
+          "type": "text_start",
+          "contentIndex": 0,
+          "partial": {
+            "content": [
+              {
+                "type": "text",
+                "text": ""
+              }
+            ]
+          }
+        },
+        {
+          "type": "text_delta",
+          "contentIndex": 0,
+          "delta": "Hi there!",
+          "partial": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi there!"
+              }
+            ]
+          }
+        },
+        {
+          "type": "text_end",
+          "contentIndex": 0,
+          "content": "Hi there!",
+          "partial": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Hi there!"
+              }
+            ]
+          }
+        },
+        {
+          "type": "done",
+          "reason": "stop"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi there!"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    }
+  ]
+}

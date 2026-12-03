@@ -1,0 +1,1006 @@
+{
+  "overriding baseUrl keeps all built-in models": [
+    {
+      "anthropic": {
+        "baseUrl": "https://my-proxy.example.com/v1"
+      }
+    }
+  ],
+  "overriding baseUrl changes URL on all built-in models": [
+    {
+      "anthropic": {
+        "baseUrl": "https://my-proxy.example.com/v1"
+      }
+    }
+  ],
+  "overriding headers resolves at request time": [
+    {
+      "anthropic": {
+        "baseUrl": "https://my-proxy.example.com/v1",
+        "headers": {
+          "X-Custom-Header": "custom-value"
+        }
+      }
+    }
+  ],
+  "headers-only override resolves at request time": [
+    {
+      "anthropic": {
+        "headers": {
+          "X-Custom-Header": "custom-value"
+        }
+      }
+    }
+  ],
+  "baseUrl-only override does not affect other providers": [
+    {
+      "anthropic": {
+        "baseUrl": "https://my-proxy.example.com/v1"
+      }
+    }
+  ],
+  "can mix baseUrl override and models merge": [
+    {
+      "anthropic": {
+        "baseUrl": "https://anthropic-proxy.example.com/v1"
+      },
+      "google": {
+        "baseUrl": "https://google-proxy.example.com/v1",
+        "apiKey": "test-key",
+        "api": "google-generative-ai",
+        "models": [
+          {
+            "id": "gemini-custom",
+            "name": "gemini-custom",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 100000,
+            "maxTokens": 8000
+          }
+        ]
+      }
+    }
+  ],
+  "refresh() picks up baseUrl override changes": [
+    {
+      "anthropic": {
+        "baseUrl": "https://first-proxy.example.com/v1"
+      }
+    },
+    {
+      "anthropic": {
+        "baseUrl": "https://second-proxy.example.com/v1"
+      }
+    }
+  ],
+  "built-in provider custom models inherit api and baseUrl without explicit fields": [
+    {
+      "openrouter": {
+        "models": [
+          {
+            "id": "fake-provider/fake-model",
+            "name": "Fake model",
+            "reasoning": true,
+            "input": [
+              "text"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "non-built-in provider custom models still require baseUrl": [
+    {
+      "my-custom-provider": {
+        "apiKey": "test-key",
+        "models": [
+          {
+            "id": "my-model",
+            "api": "openai-completions",
+            "reasoning": false,
+            "input": [
+              "text"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "reports every provider composition error": [
+    {
+      "broken-one": {
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "one"
+          }
+        ]
+      },
+      "broken-two": {
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "two"
+          }
+        ]
+      }
+    }
+  ],
+  "custom provider with same name as built-in merges with built-in models": [
+    {
+      "anthropic": {
+        "baseUrl": "https://my-proxy.example.com/v1",
+        "apiKey": "test-key",
+        "api": "anthropic-messages",
+        "models": [
+          {
+            "id": "claude-custom",
+            "name": "claude-custom",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 100000,
+            "maxTokens": 8000
+          }
+        ]
+      }
+    }
+  ],
+  "custom model with same id replaces built-in model by id": [
+    {
+      "openrouter": {
+        "baseUrl": "https://my-proxy.example.com/v1",
+        "apiKey": "test-key",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "anthropic/claude-sonnet-4.5",
+            "name": "anthropic/claude-sonnet-4.5",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 100000,
+            "maxTokens": 8000
+          }
+        ]
+      }
+    }
+  ],
+  "custom provider with same name as built-in does not affect other built-in providers": [
+    {
+      "anthropic": {
+        "baseUrl": "https://my-proxy.example.com/v1",
+        "apiKey": "test-key",
+        "api": "anthropic-messages",
+        "models": [
+          {
+            "id": "claude-custom",
+            "name": "claude-custom",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 100000,
+            "maxTokens": 8000
+          }
+        ]
+      }
+    }
+  ],
+  "provider-level baseUrl applies to both built-in and custom models": [
+    {
+      "anthropic": {
+        "baseUrl": "https://merged-proxy.example.com/v1",
+        "apiKey": "test-key",
+        "api": "anthropic-messages",
+        "models": [
+          {
+            "id": "claude-custom",
+            "name": "claude-custom",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 100000,
+            "maxTokens": 8000
+          }
+        ]
+      }
+    }
+  ],
+  "provider-level compat applies to custom models": [
+    {
+      "demo": {
+        "baseUrl": "https://example.com/v1",
+        "apiKey": "DEMO_KEY",
+        "api": "openai-completions",
+        "compat": {
+          "supportsUsageInStreaming": false,
+          "maxTokensField": "max_tokens"
+        },
+        "models": [
+          {
+            "id": "demo-model",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 1000,
+            "maxTokens": 100
+          }
+        ]
+      }
+    }
+  ],
+  "model-level compat overrides provider-level compat for custom models": [
+    {
+      "demo": {
+        "baseUrl": "https://example.com/v1",
+        "apiKey": "DEMO_KEY",
+        "api": "openai-completions",
+        "compat": {
+          "supportsUsageInStreaming": false,
+          "maxTokensField": "max_tokens"
+        },
+        "models": [
+          {
+            "id": "demo-model",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 1000,
+            "maxTokens": 100,
+            "compat": {
+              "supportsUsageInStreaming": true,
+              "maxTokensField": "max_completion_tokens"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "provider-level compat applies to built-in models": [
+    {
+      "openrouter": {
+        "compat": {
+          "supportsUsageInStreaming": false,
+          "supportsStrictMode": false
+        }
+      }
+    }
+  ],
+  "model schema accepts thinkingLevelMap and compat schema accepts supportsStrictMode and cacheControlFormat": [
+    {
+      "demo": {
+        "baseUrl": "https://example.com/v1",
+        "apiKey": "DEMO_KEY",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "demo-model",
+            "reasoning": true,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 1000,
+            "maxTokens": 100,
+            "thinkingLevelMap": {
+              "minimal": null,
+              "high": "max"
+            },
+            "compat": {
+              "supportsStrictMode": false,
+              "cacheControlFormat": "anthropic"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "compat schema accepts chat template thinking configuration": [
+    {
+      "demo": {
+        "baseUrl": "https://example.com/v1",
+        "apiKey": "DEMO_KEY",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "kwargs-model",
+            "reasoning": true,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 1000,
+            "maxTokens": 100,
+            "compat": {
+              "thinkingFormat": "chat-template",
+              "chatTemplateKwargs": {
+                "preserve_thinking": true,
+                "thinking": {
+                  "$var": "thinking.enabled"
+                }
+              }
+            }
+          },
+          {
+            "id": "args-model",
+            "reasoning": true,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 1000,
+            "maxTokens": 100,
+            "compat": {
+              "thinkingFormat": "baseten",
+              "chatTemplateArgs": {
+                "enable_thinking": {
+                  "$var": "thinking.enabled"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "compat schema accepts Anthropic eager tool input streaming flag": [
+    {
+      "demo": {
+        "baseUrl": "https://example.com",
+        "apiKey": "DEMO_KEY",
+        "api": "anthropic-messages",
+        "compat": {
+          "supportsEagerToolInputStreaming": false
+        },
+        "models": [
+          {
+            "id": "demo-model",
+            "reasoning": true,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 1000,
+            "maxTokens": 100
+          }
+        ]
+      }
+    }
+  ],
+  "custom models inherit and override prompt cache key mode independently of long retention": [
+    {
+      "demo": {
+        "baseUrl": "https://proxy.example.com/v1",
+        "api": "openai-completions",
+        "compat": {
+          "promptCacheKeyMode": "enabled",
+          "supportsLongCacheRetention": false
+        },
+        "models": [
+          {
+            "id": "inherited"
+          },
+          {
+            "id": "disabled",
+            "compat": {
+              "promptCacheKeyMode": "disabled"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "compat schema accepts long cache retention flag": [
+    {
+      "demo": {
+        "baseUrl": "https://example.com",
+        "apiKey": "DEMO_KEY",
+        "api": "anthropic-messages",
+        "compat": {
+          "supportsLongCacheRetention": false
+        },
+        "models": [
+          {
+            "id": "demo-model",
+            "reasoning": true,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 1000,
+            "maxTokens": 100
+          }
+        ]
+      }
+    }
+  ],
+  "model-level baseUrl overrides provider-level baseUrl for custom models": [
+    {
+      "opencode-go": {
+        "baseUrl": "https://opencode.ai/zen/go/v1",
+        "apiKey": "TEST_KEY",
+        "models": [
+          {
+            "id": "minimax-m2.5",
+            "api": "anthropic-messages",
+            "baseUrl": "https://opencode.ai/zen/go",
+            "reasoning": true,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0.3,
+              "output": 1.2,
+              "cacheRead": 0.03,
+              "cacheWrite": 0
+            },
+            "contextWindow": 204800,
+            "maxTokens": 131072
+          },
+          {
+            "id": "glm-5",
+            "api": "openai-completions",
+            "reasoning": true,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 1,
+              "output": 3.2,
+              "cacheRead": 0.2,
+              "cacheWrite": 0
+            },
+            "contextWindow": 204800,
+            "maxTokens": 131072
+          }
+        ]
+      }
+    }
+  ],
+  "modelOverrides still apply when provider also defines models": [
+    {
+      "openrouter": {
+        "baseUrl": "https://my-proxy.example.com/v1",
+        "apiKey": "OPENROUTER_API_KEY",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "custom/openrouter-model",
+            "name": "Custom OpenRouter Model",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 128000,
+            "maxTokens": 16384
+          }
+        ],
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "name": "Overridden Built-in Sonnet"
+          }
+        }
+      }
+    }
+  ],
+  "refresh() reloads merged custom models from disk": [
+    {
+      "anthropic": {
+        "baseUrl": "https://first-proxy.example.com/v1",
+        "apiKey": "test-key",
+        "api": "anthropic-messages",
+        "models": [
+          {
+            "id": "claude-custom",
+            "name": "claude-custom",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 100000,
+            "maxTokens": 8000
+          }
+        ]
+      }
+    },
+    {
+      "anthropic": {
+        "baseUrl": "https://second-proxy.example.com/v1",
+        "apiKey": "test-key",
+        "api": "anthropic-messages",
+        "models": [
+          {
+            "id": "claude-custom-2",
+            "name": "claude-custom-2",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 100000,
+            "maxTokens": 8000
+          }
+        ]
+      }
+    }
+  ],
+  "removing custom models from models.json keeps built-in provider models": [
+    {
+      "anthropic": {
+        "baseUrl": "https://proxy.example.com/v1",
+        "apiKey": "test-key",
+        "api": "anthropic-messages",
+        "models": [
+          {
+            "id": "claude-custom",
+            "name": "claude-custom",
+            "reasoning": false,
+            "input": [
+              "text"
+            ],
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            },
+            "contextWindow": 100000,
+            "maxTokens": 8000
+          }
+        ]
+      }
+    },
+    {}
+  ],
+  "model override applies to a single built-in model": [
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "name": "Custom Sonnet Name"
+          }
+        }
+      }
+    }
+  ],
+  "Anthropic model override replaces allowed fallback metadata": [
+    {
+      "anthropic": {
+        "modelOverrides": {
+          "claude-fable-5": {
+            "compat": {
+              "allowedFallbackModels": [
+                {
+                  "provider": "anthropic",
+                  "model": "claude-opus-5",
+                  "cost": {
+                    "input": 5,
+                    "output": 25,
+                    "cacheRead": 0.5,
+                    "cacheWrite": 6.25
+                  }
+                },
+                {
+                  "provider": "anthropic",
+                  "model": "claude-opus-4-8",
+                  "cost": {
+                    "input": 4,
+                    "output": 20,
+                    "cacheRead": 0.4,
+                    "cacheWrite": 5
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "empty allowed fallback model override disables server-side fallback": [
+    {
+      "anthropic": {
+        "modelOverrides": {
+          "claude-fable-5": {
+            "compat": {
+              "allowedFallbackModels": []
+            }
+          }
+        }
+      }
+    }
+  ],
+  "custom models and model overrides carry sampling params": [
+    {
+      "openrouter": {
+        "baseUrl": "https://my-proxy.example.com/v1",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "custom/sampling-model",
+            "samplingParams": {
+              "temperature": 1,
+              "top_p": 0.95,
+              "top_k": 0
+            },
+            "samplingParamsByThinkingLevel": {
+              "low": {
+                "temperature": 0.6,
+                "top_p": 0.95
+              },
+              "high": {
+                "temperature": 0.8
+              }
+            }
+          }
+        ],
+        "modelOverrides": {
+          "custom/sampling-model": {
+            "samplingParamsByThinkingLevel": {
+              "low": {
+                "temperature": 0.5,
+                "top_k": 20
+              },
+              "max": {
+                "temperature": 1
+              }
+            }
+          },
+          "anthropic/claude-sonnet-4.5": {
+            "samplingParams": {
+              "top_p": 0.9
+            },
+            "samplingParamsByThinkingLevel": {
+              "high": {
+                "temperature": 0.8
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "custom model and model override carry prompt cache lifetimes": [
+    {
+      "openrouter": {
+        "baseUrl": "https://my-proxy.example.com/v1",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "custom/cached-model",
+            "promptCache": {
+              "short": 120
+            }
+          }
+        ],
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "promptCache": {
+              "short": 300
+            }
+          }
+        }
+      },
+      "anthropic": {
+        "modelOverrides": {
+          "claude-sonnet-4-6": {
+            "promptCache": {
+              "long": 1800
+            }
+          }
+        }
+      }
+    }
+  ],
+  "model override deep-merges image resize limits": [
+    {
+      "test": {
+        "baseUrl": "https://example.com",
+        "apiKey": "test-key",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "vision-model",
+            "input": [
+              "text",
+              "image"
+            ],
+            "inputLimits": {
+              "maxRequestBytes": 33554432,
+              "images": {
+                "maxPerRequest": 100,
+                "resize": {
+                  "maxWidth": 2000,
+                  "maxHeight": 2000,
+                  "maxBytes": 4718592,
+                  "jpegQuality": 80
+                }
+              }
+            }
+          }
+        ],
+        "modelOverrides": {
+          "vision-model": {
+            "inputLimits": {
+              "images": {
+                "resize": {
+                  "maxWidth": 1568,
+                  "maxBytes": 524288,
+                  "jpegQuality": 75
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "model override with compat.openRouterRouting": [
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "compat": {
+              "openRouterRouting": {
+                "only": [
+                  "amazon-bedrock"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "supportsFinishReason can be configured at provider and model levels": [
+    {
+      "openrouter": {
+        "compat": {
+          "supportsFinishReason": true
+        },
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "compat": {
+              "supportsFinishReason": false
+            }
+          }
+        }
+      }
+    }
+  ],
+  "built-in models inherit prompt cache key support unless overridden": [
+    {
+      "openai": {
+        "baseUrl": "https://proxy.example.com/v1",
+        "compat": {
+          "promptCacheKeyMode": "enabled"
+        },
+        "modelOverrides": {
+          "gpt-4o-mini": {
+            "compat": {
+              "promptCacheKeyMode": "disabled"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "model override deep merges compat settings": [
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "compat": {
+              "openRouterRouting": {
+                "order": [
+                  "anthropic",
+                  "together"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "multiple model overrides on same provider": [
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "compat": {
+              "openRouterRouting": {
+                "only": [
+                  "amazon-bedrock"
+                ]
+              }
+            }
+          },
+          "anthropic/claude-opus-4.1": {
+            "compat": {
+              "openRouterRouting": {
+                "only": [
+                  "anthropic"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "model override combined with baseUrl override": [
+    {
+      "openrouter": {
+        "baseUrl": "https://my-proxy.example.com/v1",
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "name": "Proxied Sonnet"
+          }
+        }
+      }
+    }
+  ],
+  "model override for non-existent model ID is ignored": [
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "nonexistent/model-id": {
+            "name": "This should not appear"
+          }
+        }
+      }
+    }
+  ],
+  "model override can change cost fields partially": [
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "cost": {
+              "input": 99,
+              "imageOutput": 60
+            }
+          }
+        }
+      }
+    }
+  ],
+  "model override can add headers at request time": [
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "headers": {
+              "X-Custom-Model-Header": "value"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "refresh() picks up model override changes": [
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "name": "First Name"
+          }
+        }
+      }
+    },
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "name": "Second Name"
+          }
+        }
+      }
+    }
+  ],
+  "removing model override restores built-in values": [
+    {
+      "openrouter": {
+        "modelOverrides": {
+          "anthropic/claude-sonnet-4.5": {
+            "name": "Custom Name"
+          }
+        }
+      }
+    },
+    {}
+  ]
+}

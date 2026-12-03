@@ -1,0 +1,27 @@
+use std::sync::Arc;
+
+use crate::{
+    auth::{helpers::env_api_key_auth, types::ProviderAuth},
+    models::{CreateProviderOptions, Provider, ProviderApis},
+    models_generated::provider_catalog,
+    providers::{api_streams::openai_completions_api, builtin},
+};
+
+pub fn ant_ling_provider() -> Arc<dyn Provider> {
+    let catalog = provider_catalog("ant-ling");
+    let mut options = CreateProviderOptions::new(
+        "ant-ling",
+        ProviderAuth {
+            api_key: Some(Arc::new(env_api_key_auth(
+                "Ant Ling API key",
+                &["ANT_LING_API_KEY"],
+            ))),
+            oauth: None,
+        },
+    );
+    options.name = Some("Ant Ling".into());
+    options.base_url = Some("https://api.ant-ling.com/v1".into());
+    options.models = catalog.map(|catalog| catalog.chat()).unwrap_or_default();
+    options.api = Some(ProviderApis::Single(openai_completions_api()));
+    builtin(options)
+}

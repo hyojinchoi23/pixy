@@ -1,0 +1,134 @@
+{
+  "name": "sequential-tool-mode",
+  "source": "agent-loop.test.ts — should force sequential execution when a tool has executionMode=sequential even with default parallel config",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": [
+      {
+        "name": "echo",
+        "label": "Echo",
+        "description": "Echo tool",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "executionMode": "sequential"
+      }
+    ]
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {
+    "toolExecution": "parallel"
+  },
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "toolUse"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "tool-1",
+            "name": "echo",
+            "arguments": {
+              "value": "first"
+            }
+          },
+          {
+            "type": "toolCall",
+            "id": "tool-2",
+            "name": "echo",
+            "arguments": {
+              "value": "second"
+            }
+          }
+        ],
+        "stopReason": "toolUse"
+      }
+    },
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "stop"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    }
+  ],
+  "toolActions": {
+    "tool-1": {
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "echoed: first"
+          }
+        ],
+        "details": {
+          "value": "first"
+        }
+      },
+      "completionOrder": 2
+    },
+    "tool-2": {
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "echoed: second"
+          }
+        ],
+        "details": {
+          "value": "second"
+        }
+      },
+      "completionOrder": 1
+    }
+  }
+}

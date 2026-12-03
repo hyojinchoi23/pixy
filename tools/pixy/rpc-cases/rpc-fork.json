@@ -1,0 +1,20 @@
+{
+  "name": "rpc-fork",
+  "llmScenario": "rpc-fork",
+  "steps": [
+    { "send": { "type": "prompt", "message": "First RPC fork prompt." } },
+    { "waitFor": { "type": "response", "command": "prompt", "match": { "success": true, "data.disposition": "started" } } },
+    { "waitFor": { "type": "message_end", "match": { "message.role": "assistant", "message.stopReason": "stop", "message.content.0.type": "text" } } },
+    { "waitFor": { "type": "agent_settled", "match": { "aborted": false } } },
+    { "send": { "type": "prompt", "message": "Second RPC fork prompt." } },
+    { "waitFor": { "type": "response", "command": "prompt", "match": { "success": true, "data.disposition": "started" } } },
+    { "waitFor": { "type": "message_end", "match": { "message.role": "assistant", "message.stopReason": "stop", "message.content.0.type": "text" } } },
+    { "waitFor": { "type": "agent_settled", "match": { "aborted": false } } },
+    { "send": { "type": "get_fork_messages" } },
+    { "waitFor": { "type": "response", "command": "get_fork_messages", "match": { "success": true, "data.messages.1.text": "Second RPC fork prompt." }, "saveAs": { "forkEntry": "data.messages.1.entryId" } } },
+    { "send": { "type": "fork", "entryId": "{{forkEntry}}" } },
+    { "waitFor": { "type": "response", "command": "fork", "match": { "success": true, "data.cancelled": false, "data.text": "Second RPC fork prompt." } } },
+    { "send": { "type": "get_state" } },
+    { "waitFor": { "type": "response", "command": "get_state", "match": { "success": true } } }
+  ]
+}

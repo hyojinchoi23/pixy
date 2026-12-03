@@ -1,0 +1,278 @@
+{
+  "requests": [
+    {
+      "method": "POST",
+      "url": "http://mock.test/v1beta/models/mock-1:streamGenerateContent?alt=sse",
+      "headers": {
+        "content-type": "application/json",
+        "x-goog-api-key": "test-key"
+      },
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "run the check"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "generationConfig": {}
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "start",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "google-generative-ai",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "STOP",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "toolcall_start",
+      "contentIndex": 0,
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "google-generative-ai",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "STOP",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "toolcall_delta",
+      "contentIndex": 0,
+      "delta": "{\"command\":\"echo hi\"}",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "google-generative-ai",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "STOP",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "toolcall_end",
+      "contentIndex": 0,
+      "toolCall": {
+        "type": "toolCall",
+        "id": "call_0_0",
+        "name": "bash",
+        "arguments": {
+          "command": "echo hi"
+        }
+      },
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "google-generative-ai",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "STOP",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "done",
+      "reason": "toolUse",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_0_0",
+            "name": "bash",
+            "arguments": {
+              "command": "echo hi"
+            }
+          }
+        ],
+        "api": "google-generative-ai",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "STOP",
+        "durationMs": "<DUR>"
+      }
+    }
+  ],
+  "result": {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "toolCall",
+        "id": "call_0_0",
+        "name": "bash",
+        "arguments": {
+          "command": "echo hi"
+        }
+      }
+    ],
+    "api": "google-generative-ai",
+    "provider": "mock",
+    "model": "mock-1",
+    "usage": {
+      "input": 120,
+      "output": 8,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 128,
+      "cost": {
+        "input": 0.00011999999999999999,
+        "output": 0.000016,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.000136,
+        "totalFromProvider": false
+      }
+    },
+    "stopReason": "toolUse",
+    "timestamp": "<EPOCH>",
+    "responseId": "resp_mock",
+    "rawStopReason": "STOP",
+    "durationMs": "<DUR>"
+  },
+  "error": null
+}

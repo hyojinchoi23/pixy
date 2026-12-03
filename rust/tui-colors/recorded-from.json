@@ -1,0 +1,32 @@
+{
+  "unit": "packages/tui/src/colors.ts",
+  "files": 2,
+  "fingerprint": "e7164febb0136f57",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false
+  },
+  "cases": 3005,
+  "cases_hash": "3fa3a124609bd527",
+  "coverage": {
+    "lines": 538,
+    "reached": 534,
+    "files": [
+      {
+        "file": "packages/tui/src/colors.ts",
+        "lines": 325,
+        "reached": 321,
+        "missed": "246-249"
+      },
+      {
+        "file": "packages/tui/src/oklab.ts",
+        "lines": 213,
+        "reached": 213,
+        "missed": ""
+      }
+    ]
+  },
+  "generated": 3005,
+  "dropped": 0,
+  "inapplicable": 0
+}

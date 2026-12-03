@@ -1,0 +1,8 @@
+{
+  "trace": [],
+  "messages": null,
+  "error": {
+    "name": "Error",
+    "message": "Cannot continue: no messages in context"
+  }
+}

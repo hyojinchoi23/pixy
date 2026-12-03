@@ -1,0 +1,31 @@
+[package]
+name = "pixy-tui-os"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Operating system terminal host for pixy-tui"
+
+[dependencies]
+pixy-tui = { path = "../tui" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+signal-hook = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Console",
+    "Win32_System_Pipes",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+tempfile = "3"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

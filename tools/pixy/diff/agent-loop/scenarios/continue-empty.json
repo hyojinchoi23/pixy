@@ -1,0 +1,30 @@
+{
+  "name": "continue-empty",
+  "source": "agent-loop.test.ts — should throw when context has no messages",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": []
+  },
+  "config": {},
+  "continue": true,
+  "streams": []
+}

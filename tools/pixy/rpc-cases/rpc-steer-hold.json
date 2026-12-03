@@ -1,0 +1,15 @@
+{
+  "name": "rpc-steer-hold",
+  "llmScenario": "rpc-steer-hold",
+  "steps": [
+    { "send": { "type": "prompt", "message": "Start the RPC steering check." } },
+    { "waitFor": { "type": "response", "command": "prompt", "match": { "success": true, "data.disposition": "started" } } },
+    { "waitFor": { "type": "message_end", "match": { "message.role": "user" } } },
+    { "send": { "type": "steer", "message": "Apply the steering instruction." } },
+    { "waitFor": { "type": "response", "command": "steer", "match": { "success": true, "data.disposition": "queued" } } },
+    { "release": "first-reply" },
+    { "waitFor": { "type": "message_end", "match": { "message.role": "user", "message.content.0.text": "Apply the steering instruction." } } },
+    { "waitFor": { "type": "message_end", "match": { "message.role": "assistant", "message.stopReason": "stop", "message.content.0.type": "text" } } },
+    { "waitFor": { "type": "agent_settled", "match": { "aborted": false } } }
+  ]
+}

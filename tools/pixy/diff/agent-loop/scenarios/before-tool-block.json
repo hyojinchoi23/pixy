@@ -1,0 +1,85 @@
+{
+  "name": "before-tool-block",
+  "source": "agent-loop.test.ts — should stop after a blocked tool call when beforeToolCall sets terminate=true",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": [
+      {
+        "name": "echo",
+        "label": "Echo",
+        "description": "Echo tool",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {},
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "toolUse"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "tool-1",
+            "name": "echo",
+            "arguments": {
+              "value": "hello"
+            }
+          }
+        ],
+        "stopReason": "toolUse"
+      }
+    }
+  ],
+  "hooks": {
+    "beforeToolCall": {
+      "tool-1": {
+        "block": true,
+        "reason": "Blocked by policy",
+        "terminate": true
+      }
+    }
+  }
+}

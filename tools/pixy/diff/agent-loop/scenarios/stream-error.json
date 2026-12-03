@@ -1,0 +1,80 @@
+{
+  "name": "stream-error",
+  "source": "agent.test.ts — keeps queues on a %s response even when finishTurn requests continuation",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": []
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {},
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "error",
+          "reason": "error"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "error"
+          }
+        ],
+        "stopReason": "error",
+        "errorMessage": "error"
+      }
+    }
+  ],
+  "hooks": {
+    "finishTurn": {
+      "1": {
+        "action": "continue"
+      }
+    },
+    "getSteeringMessages": {
+      "2": [
+        {
+          "role": "user",
+          "content": "steering",
+          "timestamp": 1700000000000
+        }
+      ]
+    },
+    "getFollowUpMessages": {
+      "1": [
+        {
+          "role": "user",
+          "content": "follow-up",
+          "timestamp": 1700000000000
+        }
+      ]
+    }
+  }
+}

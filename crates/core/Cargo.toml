@@ -1,0 +1,62 @@
+[package]
+name = "pixy-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Rust port of packages/coding-agent"
+
+[dependencies]
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+crc32fast = "1"
+flate2 = "1"
+futures = "0.3"
+globset = "0.4"
+hex = "0.4"
+grep-matcher = "0.1"
+grep-regex = "0.1"
+grep-searcher = "0.1"
+icu_collator = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
+icu_locale_core = { version = "=2.4.0", default-features = false }
+icu_segmenter = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+ignore = "0.4"
+indexmap = { version = "2", features = ["serde"] }
+notify = "8"
+parking_lot = "0.12"
+pixy-agent = { path = "../agent" }
+pixy-ai = { path = "../ai" }
+pixy-codemode = { path = "../codemode" }
+pixy-mcp = { path = "../mcp" }
+rand = "0.9"
+regex = "1"
+regress = { version = "=0.12.0", features = ["utf16"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+ryu-js = "1"
+semver = "1"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "process", "rt", "sync", "time"] }
+yaml-rust2 = "0.8"
+tokio-util = "0.7"
+thiserror = "2"
+tempfile = "3"
+unicode-normalization = "=0.1.25"
+uuid = { version = "1", features = ["v4", "v7"] }
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+dirs = "6"
+tokio = { version = "1", features = ["net", "test-util"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+disallowed_methods = "deny"

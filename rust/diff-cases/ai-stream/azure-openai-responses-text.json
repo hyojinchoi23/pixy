@@ -1,0 +1,297 @@
+{
+  "requests": [
+    {
+      "method": "POST",
+      "url": "http://mock.test/openai/v1/responses?api-version=v1",
+      "headers": {
+        "accept": "application/json",
+        "api-key": "test-key",
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "mock-1",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "run the check"
+              }
+            ]
+          }
+        ],
+        "stream": true,
+        "prompt_cache_key": "id#1",
+        "store": false
+      }
+    }
+  ],
+  "events": [
+    {
+      "type": "start",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock.",
+            "textSignature": "{\"v\":1,\"id\":\"msg_mock_0\"}"
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_start",
+      "contentIndex": 0,
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock.",
+            "textSignature": "{\"v\":1,\"id\":\"msg_mock_0\"}"
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_delta",
+      "contentIndex": 0,
+      "delta": "Hello",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock.",
+            "textSignature": "{\"v\":1,\"id\":\"msg_mock_0\"}"
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_delta",
+      "contentIndex": 0,
+      "delta": " from mock.",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock.",
+            "textSignature": "{\"v\":1,\"id\":\"msg_mock_0\"}"
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "text_end",
+      "contentIndex": 0,
+      "content": "Hello from mock.",
+      "partial": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock.",
+            "textSignature": "{\"v\":1,\"id\":\"msg_mock_0\"}"
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "type": "done",
+      "reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello from mock.",
+            "textSignature": "{\"v\":1,\"id\":\"msg_mock_0\"}"
+          }
+        ],
+        "api": "azure-openai-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 120,
+          "output": 8,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 128,
+          "cost": {
+            "input": 0.00011999999999999999,
+            "output": 0.000016,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0.000136,
+            "totalFromProvider": false
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": "<EPOCH>",
+        "responseId": "resp_mock",
+        "rawStopReason": "completed",
+        "durationMs": "<DUR>"
+      }
+    }
+  ],
+  "result": {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Hello from mock.",
+        "textSignature": "{\"v\":1,\"id\":\"msg_mock_0\"}"
+      }
+    ],
+    "api": "azure-openai-responses",
+    "provider": "mock",
+    "model": "mock-1",
+    "usage": {
+      "input": 120,
+      "output": 8,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 128,
+      "cost": {
+        "input": 0.00011999999999999999,
+        "output": 0.000016,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.000136,
+        "totalFromProvider": false
+      }
+    },
+    "stopReason": "stop",
+    "timestamp": "<EPOCH>",
+    "responseId": "resp_mock",
+    "rawStopReason": "completed",
+    "durationMs": "<DUR>"
+  },
+  "error": null
+}

@@ -1,0 +1,547 @@
+{
+  "trace": [
+    {
+      "kind": "event",
+      "event": {
+        "type": "agent_start"
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "turn_start"
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "role": "user",
+          "content": "hello",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_end",
+        "message": {
+          "role": "user",
+          "content": "hello",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "hook",
+      "name": "convertToLlm",
+      "args": [
+        [
+          {
+            "role": "user",
+            "content": "hello",
+            "timestamp": "<EPOCH>"
+          }
+        ]
+      ]
+    },
+    {
+      "kind": "stream",
+      "model": {
+        "id": "mock",
+        "name": "mock",
+        "api": "openai-responses",
+        "provider": "openai",
+        "baseUrl": "https://example.invalid",
+        "reasoning": false,
+        "input": [
+          "text"
+        ],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "contextWindow": 8192,
+        "maxTokens": 2048
+      },
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "hello",
+            "timestamp": "<EPOCH>"
+          }
+        ]
+      },
+      "options": {
+        "model": {
+          "id": "mock",
+          "name": "mock",
+          "api": "openai-responses",
+          "provider": "openai",
+          "baseUrl": "https://example.invalid",
+          "reasoning": false,
+          "input": [
+            "text"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 8192,
+          "maxTokens": 2048
+        },
+        "identity": {
+          "attribution": {
+            "name": "pi",
+            "url": "https://pi.dev",
+            "categories": [
+              "cli-agent"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "role": "assistant",
+          "content": [],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "stop",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_update",
+        "assistantMessageEvent": {
+          "type": "text_start",
+          "contentIndex": 0,
+          "partial": {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": ""
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "stop",
+            "timestamp": "<EPOCH>"
+          }
+        },
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": ""
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "stop",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_update",
+        "assistantMessageEvent": {
+          "type": "text_delta",
+          "contentIndex": 0,
+          "delta": "Working",
+          "partial": {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Working"
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "stop",
+            "timestamp": "<EPOCH>"
+          }
+        },
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Working"
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "stop",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_end",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Working"
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "aborted",
+          "timestamp": "<EPOCH>",
+          "errorMessage": "Aborted",
+          "thinkingLevel": "off"
+        }
+      }
+    },
+    {
+      "kind": "hook",
+      "name": "finishTurn",
+      "args": [
+        {
+          "message": {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Working"
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "aborted",
+            "timestamp": "<EPOCH>",
+            "errorMessage": "Aborted",
+            "thinkingLevel": "off"
+          },
+          "toolResults": [],
+          "context": {
+            "messages": [
+              {
+                "role": "user",
+                "content": "hello",
+                "timestamp": "<EPOCH>"
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Working"
+                  }
+                ],
+                "api": "openai-responses",
+                "provider": "openai",
+                "model": "mock",
+                "usage": {
+                  "input": 0,
+                  "output": 0,
+                  "cacheRead": 0,
+                  "cacheWrite": 0,
+                  "totalTokens": 0,
+                  "cost": {
+                    "input": 0,
+                    "output": 0,
+                    "cacheRead": 0,
+                    "cacheWrite": 0,
+                    "total": 0
+                  }
+                },
+                "stopReason": "aborted",
+                "timestamp": "<EPOCH>",
+                "errorMessage": "Aborted",
+                "thinkingLevel": "off"
+              }
+            ],
+            "tools": []
+          },
+          "newMessages": [
+            {
+              "role": "user",
+              "content": "hello",
+              "timestamp": "<EPOCH>"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Working"
+                }
+              ],
+              "api": "openai-responses",
+              "provider": "openai",
+              "model": "mock",
+              "usage": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "totalTokens": 0,
+                "cost": {
+                  "input": 0,
+                  "output": 0,
+                  "cacheRead": 0,
+                  "cacheWrite": 0,
+                  "total": 0
+                }
+              },
+              "stopReason": "aborted",
+              "timestamp": "<EPOCH>",
+              "errorMessage": "Aborted",
+              "thinkingLevel": "off"
+            }
+          ]
+        },
+        {
+          "aborted": true
+        }
+      ]
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "turn_end",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Working"
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "aborted",
+          "timestamp": "<EPOCH>",
+          "errorMessage": "Aborted",
+          "thinkingLevel": "off"
+        },
+        "toolResults": []
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "agent_end",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hello",
+            "timestamp": "<EPOCH>"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "Working"
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "aborted",
+            "timestamp": "<EPOCH>",
+            "errorMessage": "Aborted",
+            "thinkingLevel": "off"
+          }
+        ]
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": "hello",
+      "timestamp": "<EPOCH>"
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Working"
+        }
+      ],
+      "api": "openai-responses",
+      "provider": "openai",
+      "model": "mock",
+      "usage": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "totalTokens": 0,
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "total": 0
+        }
+      },
+      "stopReason": "aborted",
+      "timestamp": "<EPOCH>",
+      "errorMessage": "Aborted",
+      "thinkingLevel": "off"
+    }
+  ],
+  "error": null
+}

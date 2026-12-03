@@ -1,0 +1,51 @@
+{
+  "packages": {
+    "agent": {
+      "dir": "crates/agent",
+      "crate": "pixy-agent",
+      "npm": "@earendil-works/pi-agent-core"
+    },
+    "ai": {
+      "dir": "crates/ai",
+      "crate": "pixy-ai",
+      "npm": "@earendil-works/pi-ai"
+    },
+    "tui": {
+      "dir": "crates/tui",
+      "crate": "pixy-tui",
+      "npm": "@earendil-works/pi-tui"
+    },
+    "schema": {
+      "dir": "crates/schema",
+      "crate": "pixy-schema",
+      "npm": "@earendil-works/pi-schema"
+    },
+    "telemetry": {
+      "dir": "crates/telemetry",
+      "crate": "pixy-telemetry",
+      "npm": "@earendil-works/pi-telemetry"
+    },
+    "coding-agent": {
+      "dir": "crates/core",
+      "crate": "pixy-core",
+      "npm": "@earendil-works/pi-coding-agent"
+    },
+    "mcp": {
+      "dir": "crates/mcp",
+      "crate": "pixy-mcp",
+      "npm": "@earendil-works/pi-mcp"
+    },
+    "codemode": {
+      "dir": "crates/codemode",
+      "crate": "pixy-codemode",
+      "npm": "@earendil-works/pi-codemode"
+    }
+  },
+  "crates": {
+    "tui-os": {
+      "dir": "crates/tui-os",
+      "crate": "pixy-tui-os"
+    }
+  },
+  "names": {}
+}

@@ -1,0 +1,15 @@
+{
+  "name": "rpc-prompt-tool",
+  "llmScenario": "rpc-prompt-tool",
+  "steps": [
+    { "send": { "type": "prompt", "message": "Run the RPC tool check." } },
+    { "waitFor": { "type": "response", "command": "prompt", "match": { "success": true, "data.disposition": "started" } } },
+    { "waitFor": { "type": "tool_execution_end", "match": { "toolName": "bash", "isError": false } } },
+    { "waitFor": { "type": "message_end", "match": { "message.role": "assistant", "message.stopReason": "stop", "message.content.0.type": "text" } } },
+    { "waitFor": { "type": "agent_settled", "match": { "aborted": false } } },
+    { "send": { "type": "get_state" } },
+    { "waitFor": { "type": "response", "command": "get_state", "match": { "success": true } } },
+    { "send": { "type": "get_messages" } },
+    { "waitFor": { "type": "response", "command": "get_messages", "match": { "success": true } } }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "name": "finish-turn-end",
+  "source": "agent-loop.test.ts — action:end skips queue polling and next-turn preparation",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": [
+      {
+        "name": "noop",
+        "label": "Noop",
+        "description": "Noop tool",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {},
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "toolUse"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "tool-1",
+            "name": "noop",
+            "arguments": {}
+          }
+        ],
+        "stopReason": "toolUse"
+      }
+    }
+  ],
+  "toolActions": {
+    "tool-1": {
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "done"
+          }
+        ]
+      },
+      "completionOrder": 1
+    }
+  },
+  "hooks": {
+    "finishTurn": {
+      "1": {
+        "action": "end"
+      }
+    },
+    "getSteeringMessages": {
+      "2": [
+        {
+          "role": "user",
+          "content": "steering should stay queued",
+          "timestamp": 1700000000000
+        }
+      ]
+    },
+    "getFollowUpMessages": {
+      "1": [
+        {
+          "role": "user",
+          "content": "follow-up should stay queued",
+          "timestamp": 1700000000000
+        }
+      ]
+    },
+    "prepareNextTurn": {}
+  }
+}

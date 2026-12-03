@@ -1,0 +1,16 @@
+.npmrc
+biome.json
+package.json
+tsconfig.base.json
+tsconfig.json
+vitest.base.ts
+scripts
+packages/agent
+packages/ai
+packages/codemode
+packages/coding-agent
+packages/evals
+packages/mcp
+packages/schema
+packages/telemetry
+packages/tui

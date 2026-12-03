@@ -1,0 +1,64 @@
+{
+  "name": "bedrock-converse-stream-tool-call",
+  "api": "bedrock-converse-stream",
+  "model": {
+    "id": "mock-1",
+    "name": "Mock 1",
+    "api": "bedrock-converse-stream",
+    "provider": "mock",
+    "baseUrl": "http://mock.test",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 1,
+      "output": 2,
+      "cacheRead": 0.1,
+      "cacheWrite": 1.25
+    },
+    "contextWindow": 128000,
+    "maxTokens": 4096
+  },
+  "context": {
+    "systemPrompt": "You are a test agent. cwd: /work",
+    "messages": [
+      {
+        "role": "user",
+        "content": "run the check",
+        "timestamp": 1700000000000
+      }
+    ],
+    "tools": [
+      {
+        "name": "bash",
+        "description": "Run a shell command",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      }
+    ]
+  },
+  "options": {
+    "apiKey": "test-key",
+    "sessionId": "00000000-0000-4000-8000-000000000001"
+  },
+  "responses": [
+    {
+      "status": 200,
+      "headers": {
+        "content-type": "application/vnd.amazon.eventstream",
+        "x-amzn-requestid": "req-mock"
+      },
+      "bodyBase64": "AAAAdgAAAFKW1freCzpldmVudC10eXBlBwAMbWVzc2FnZVN0YXJ0DTpjb250ZW50LXR5cGUHABBhcHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsicm9sZSI6ImFzc2lzdGFudCJ9b6jFmQAAAL8AAABXArqE+ws6ZXZlbnQtdHlwZQcAEWNvbnRlbnRCbG9ja1N0YXJ0DTpjb250ZW50LXR5cGUHABBhcHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsiY29udGVudEJsb2NrSW5kZXgiOjAsInN0YXJ0Ijp7InRvb2xVc2UiOnsidG9vbFVzZUlkIjoidG9vbHVzZV9tb2NrXzAiLCJuYW1lIjoiYmFzaCJ9fX0kZnbAAAAApgAAAFdvSnEICzpldmVudC10eXBlBwARY29udGVudEJsb2NrRGVsdGENOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJjb250ZW50QmxvY2tJbmRleCI6MCwiZGVsdGEiOnsidG9vbFVzZSI6eyJpbnB1dCI6IntcImNvbW0ifX19dpFsMwAAALEAAABXvYo6mgs6ZXZlbnQtdHlwZQcAEWNvbnRlbnRCbG9ja0RlbHRhDTpjb250ZW50LXR5cGUHABBhcHBsaWNhdGlvbi9qc29uDTptZXNzYWdlLXR5cGUHAAVldmVudHsiY29udGVudEJsb2NrSW5kZXgiOjAsImRlbHRhIjp7InRvb2xVc2UiOnsiaW5wdXQiOiJhbmRcIjpcImVjaG8gaGlcIn0ifX19yULZzgAAAH0AAABW5mgP1gs6ZXZlbnQtdHlwZQcAEGNvbnRlbnRCbG9ja1N0b3ANOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJjb250ZW50QmxvY2tJbmRleCI6MH2zLk00AAAAegAAAFHKLEZlCzpldmVudC10eXBlBwALbWVzc2FnZVN0b3ANOmNvbnRlbnQtdHlwZQcAEGFwcGxpY2F0aW9uL2pzb24NOm1lc3NhZ2UtdHlwZQcABWV2ZW50eyJzdG9wUmVhc29uIjoidG9vbF91c2UifZ3LKYEAAAC4AAAATtTx8CsLOmV2ZW50LXR5cGUHAAhtZXRhZGF0YQ06Y29udGVudC10eXBlBwAQYXBwbGljYXRpb24vanNvbg06bWVzc2FnZS10eXBlBwAFZXZlbnR7InVzYWdlIjp7ImlucHV0VG9rZW5zIjoxMjAsIm91dHB1dFRva2VucyI6OCwidG90YWxUb2tlbnMiOjEyOH0sIm1ldHJpY3MiOnsibGF0ZW5jeU1zIjoxfX3MpwHW"
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "test/conformance.test.ts": {
+    "InMemoryTelemetryContext conformance > returns detached snapshots without exposing mutable recording state": "it::conformance::detaches_snapshots_from_mutable_recording_state",
+    "InMemoryTelemetryContext conformance > capabilities > carries adapter capabilities through contexts and spans": "it::conformance::capabilities",
+    "InMemoryTelemetryContext conformance > metrics > records ordered measurements and optional histogram exemplars": "it::conformance::ordered_measurements",
+    "InMemoryTelemetryContext conformance > metrics > copies instrument metadata and measurement attributes": "it::conformance::copies_instrument_metadata",
+    "InMemoryTelemetryContext conformance > links > records initial and late links without changing parents": "it::conformance::initial_and_late_links",
+    "InMemoryTelemetryContext conformance > links > ignores links added after source settlement": "it::conformance::ignores_post_settlement_links",
+    "InMemoryTelemetryContext conformance > propagation > roundtrips parent identity through JSON without retaining the carrier": "it::conformance::json_parent_identity",
+    "InMemoryTelemetryContext conformance > propagation > absent and unknown carriers produce recorded roots": "it::conformance::unknown_carriers",
+    "InMemoryTelemetryContext conformance > propagation > propagates across fresh adapters and multiple hops": "it::conformance::multiple_hops",
+    "InMemoryTelemetryContext conformance > callback lifecycle > admits once synchronously and preserves the result": "it::conformance::synchronous_admission",
+    "InMemoryTelemetryContext conformance > callback lifecycle > preserves synchronous and asynchronous rejection values": "it::conformance::rejection_values",
+    "InMemoryTelemetryContext conformance > status > uses last explicit status without automatic overwrite": "it::conformance::explicit_status",
+    "InMemoryTelemetryContext conformance > recording > merges attributes and records ordered events": "it::conformance::merges_attributes",
+    "InMemoryTelemetryContext conformance > recording > makes calls after settlement inert": "it::conformance::inert_after_settlement",
+    "InMemoryTelemetryContext conformance > parentage > records nested and concurrent child relationships": "it::conformance::nested_and_concurrent_children"
+  },
+  "test/metrics.test.ts": {
+    "metrics > binds schema names, kinds, metadata, and exact measurement attributes": "it::metrics::binds_schema_names_kinds_metadata_and_measurement_attributes",
+    "metrics > requires histogram attributes when the schema declares them": "it::metrics::records_histogram_with_declared_required_attributes",
+    "metrics > returns detached measurement snapshots including exemplars and boundaries": "it::metrics::detaches_measurement_snapshots",
+    "metrics > shares frozen no-op instruments": "it::metrics::shares_immutable_noop_instruments"
+  },
+  "test/propagation-worker.ts": {},
+  "test/propagation.test.ts": {
+    "propagation and links > continues a parent in another Node process without shared recorder state": "it::propagation::continues_a_parent_in_another_process",
+    "propagation and links > isolates crossed concurrent remote parents and links shared roots": "it::propagation::isolates_crossed_concurrent_remote_parents_and_links_shared_roots",
+    "propagation and links > detaches carrier and link snapshots and retains settled target identities": "it::propagation::detaches_carriers_and_links_for_settled_targets",
+    "propagation and links > links a new root to an extracted remote target": "it::propagation::links_a_new_root_to_an_extracted_remote_target",
+    "propagation and links > uses the root for absent and unknown carriers": "it::propagation::uses_the_root_for_absent_and_unknown_carriers",
+    "propagation and links > treats recognized carrier identifiers as opaque strings": "it::propagation::treats_recognized_identifiers_as_opaque_strings"
+  },
+  "test/render.test.ts": {
+    "renderTrace > renders an unordered trace with attributes, durations, errors, events, and links": "it::render::renders_unordered_trace",
+    "renderTrace > treats missing parents as roots and orders roots and children by start time": "it::render::treats_missing_parents_as_roots_and_sorts_by_start",
+    "renderTrace > prints cross-trace links without following them, including cycles": "it::render::prints_cross_trace_link_cycles_without_following_them",
+    "renderTrace > deduplicates spans merged from stores by global ID": "it::render::deduplicates_spans_by_global_id",
+    "renderTrace > preserves input order for equal start times without mutating the input": "it::render::preserves_input_order_at_equal_times",
+    "renderTrace > escapes string attribute values without hiding their contents": "it::render::escapes_string_attribute_values",
+    "renderTrace > renders deep trees without recursive calls": "it::render::renders_deep_trees_iteratively",
+    "renderTrace > renders lengths of time to the microsecond, as the adapters record them": "it::render::renders_microsecond_duration_and_event_time",
+    "renderTrace > renders an empty input as an empty string": "it::render::renders_empty_input_as_empty_string",
+    "renderTrace > escapes control characters in ids, names, attribute keys and error messages": "it::render::escapes_control_characters_in_trace_text"
+  },
+  "test/store.test.ts": {
+    "in-memory telemetry store conformance > returns only settled traces, complete span snapshots, and detached results": "it::store_conformance::returns_only_settled_complete_detached_traces",
+    "in-memory telemetry store conformance > filters by first-span name and start, any error, and all attributes on one span": "it::store_conformance::filters_by_first_span_any_error_and_equalities_on_one_span",
+    "in-memory telemetry store conformance > pages complete traces without duplicates when trace starts tie": "it::store_conformance::pages_complete_traces_without_duplicates_at_tied_starts",
+    "in-memory telemetry store conformance > inherits remote trace IDs and preserves remote parents and cross-trace links": "it::store_conformance::inherits_remote_trace_ids_and_keeps_parents_and_cross_trace_links",
+    "in-memory telemetry store conformance > accepts external string identities without imposing an ID format": "it::store_conformance::accepts_opaque_external_identifiers",
+    "in-memory telemetry store conformance > queries metric names, inclusive interval bounds, typed attribute equality, and detached values": "it::store_conformance::filters_metrics_by_name_inclusive_interval_and_typed_equalities",
+    "in-memory store snapshots > records wall-clock boundaries and relative event times without changing normalized event snapshots": "it::store::records_wall_clock_boundaries_and_relative_event_times",
+    "in-memory store snapshots > stamps starts with telemetryNow: spans of one millisecond apart to the microsecond, in their order": "it::store::stamps_span_starts_in_microsecond_order",
+    "in-memory store snapshots > maps raw metric measurements to count-one rows without exposing private timing in getMetrics": "it::store::maps_measurements_to_count_one_rows_without_exposing_private_timing",
+    "in-memory store snapshots > detaches link attributes and error details": "it::store::detaches_link_attributes_and_error_details",
+    "telemetryNow > counts sub-millisecond steps of the monotonic clock while the wall clock stays in its millisecond": "it::store::counts_submillisecond_monotonic_steps",
+    "telemetryNow > follows a step of the wall clock (set, or a sleep the monotonic clock did not count) past 10 ms": "it::store::follows_wall_clock_steps_past_ten_milliseconds"
+  },
+  "test/telemetry.test.ts": {
+    "telemetry schemas > preserves serializable definitions and infers exact attributes": "it::telemetry::preserves_serializable_definitions",
+    "telemetry schemas > combines schema vocabularies and binds child starters to their parent spans": "it::telemetry::binds_child_span_starters_to_parents_across_schemas",
+    "NOOP_TELEMETRY_CONTEXT > admits callbacks synchronously and reuses one inert span": "it::telemetry::noop_admits_synchronously_and_reuses_inert_span",
+    "NOOP_TELEMETRY_CONTEXT > preserves synchronous and asynchronous rejection values": "it::telemetry::noop_preserves_sync_and_async_rejection_values",
+    "NOOP_TELEMETRY_CONTEXT > ignores typed recording payloads": "it::telemetry::noop_ignores_recording_payloads"
+  }
+}

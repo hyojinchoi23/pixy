@@ -1,0 +1,84 @@
+{
+  "schema": "rust-anything-cases/1",
+  "original": {
+    "runtime": "node v24.22.0"
+  },
+  "cases": {
+    "json-anthropic-messages-hello": {
+      "digest": "c3d1339cc43f3ad925178813d3fd7bdc0f37ca7d23b0c7218b149c85d1e7d3a0",
+      "wild": []
+    },
+    "json-anthropic-messages-tool-bash": {
+      "digest": "92eb7c997b7c0aaefb5ee86feeed0991e19502b581d4e1da57d5c5bcc6403b75",
+      "wild": []
+    },
+    "json-openai-codex-responses-hello": {
+      "digest": "ee21eb70f0aa98b53b81526c2910160afc9c76d45f8001cb8903e1099cf9c7a4",
+      "wild": []
+    },
+    "json-openai-codex-responses-tool-bash": {
+      "digest": "0835a542ce7ee4e8c5d7fb0ea0ef815193d4d5b290061736c9c870b10344056b",
+      "wild": []
+    },
+    "json-openai-completions-hello": {
+      "digest": "f5c06b436934808a128c85ea2422ed35e908753433af71e5d38ce994b7d75d50",
+      "wild": []
+    },
+    "json-openai-completions-tool-bash": {
+      "digest": "ea54a72ab87d96e1509db82a88e26bac703c2a6c329ded71dafdeea949c440a5",
+      "wild": []
+    },
+    "json-openai-responses-hello": {
+      "digest": "6f5b5b1c405ef285d0cf4115fdcf664b8514b15472da2872cd8bfd0cf13be6a5",
+      "wild": []
+    },
+    "json-openai-responses-tool-bash": {
+      "digest": "e25694dd237fc8e4b50e2b8b75b05eb1661daad152c2ad5b5668dde0e12f5f4d",
+      "wild": []
+    },
+    "json-session-openai-completions-hello": {
+      "digest": "ac9406ecde398a655a74405b339aba4b33b5f36e51a245381a241a4fd10fb8af",
+      "wild": [
+        "file home/session.jsonl"
+      ]
+    },
+    "print-anthropic-messages-hello": {
+      "digest": "777d433ca12c76ee2be4df72d3fe6106c435e2cb818a9cb8eb8c49fcd2539ed6",
+      "wild": []
+    },
+    "print-anthropic-messages-tool-bash": {
+      "digest": "026c8c49b8aba1f089e0301d45e2f9bf5eaa7ace181bea91883af153998dbba3",
+      "wild": []
+    },
+    "print-openai-codex-responses-hello": {
+      "digest": "8db01ece0568f8391063b419aeab9eb08c19108c33d811fb7445aa305866e233",
+      "wild": []
+    },
+    "print-openai-codex-responses-tool-bash": {
+      "digest": "3047fc696654a8768da3062ce725d4a8a274c096d1a24c570e6ee11fe3bcdad2",
+      "wild": []
+    },
+    "print-openai-completions-hello": {
+      "digest": "2876de9094565ae77ad1c1ea5f678600240636ccebee4fe83955f067b65bdc1a",
+      "wild": []
+    },
+    "print-openai-completions-tool-bash": {
+      "digest": "ad6421c893129f00e57d5810ca7509d601cac3940251ca8600c13b2234864fa1",
+      "wild": []
+    },
+    "print-openai-responses-hello": {
+      "digest": "b2f1fd2ce15444624c77c4edcf23196825249b2681d9cda054a0e1e8853156f4",
+      "wild": []
+    },
+    "print-openai-responses-tool-bash": {
+      "digest": "a00383cc4b231015d6f1ca9b2a26dcf5d6f59ced3699efe3ba1ea3d8511caaf1",
+      "wild": []
+    },
+    "print-session-openai-completions-hello": {
+      "digest": "b6d515591826576d7cfc2c29cf743867f0cffb4d543de8301a26eb91997b99b5",
+      "wild": [
+        "file home/session.jsonl"
+      ]
+    }
+  }
+}

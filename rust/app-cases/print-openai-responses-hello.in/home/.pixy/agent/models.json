@@ -1,0 +1,17 @@
+{
+  "providers": {
+    "mock": {
+      "baseUrl": "http://127.0.0.1:47431/s/hello",
+      "api": "openai-responses",
+      "apiKey": "test-key",
+      "models": [
+        {
+          "id": "mock-1",
+          "name": "Mock 1",
+          "contextWindow": 128000,
+          "maxTokens": 4096
+        }
+      ]
+    }
+  }
+}

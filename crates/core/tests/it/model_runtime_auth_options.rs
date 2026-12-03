@@ -1,0 +1,436 @@
+use crate::support;
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
+
+use parking_lot::Mutex;
+use pixy_ai::{
+    auth::{
+        resolve::AuthResolutionOverrides,
+        types::{
+            ApiKeyCredential, AuthError, AuthErrorKind, AuthFuture, AuthOperationOptions,
+            Credential, CredentialInfo, CredentialStore, CredentialUpdate,
+        },
+    },
+    types::{ProviderHeaders, SimpleStreamOptions, StreamError, TranscriptContext},
+};
+use pixy_core::core::{
+    model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath},
+    provider_composer::ProviderConfigInput,
+};
+use serde_json::json;
+use support::{TestOAuth, environment, model, model_value, provider_config, runtime, storage};
+use tempfile::tempdir;
+use tokio_util::sync::CancellationToken;
+
+#[tokio::test]
+async fn accepts_a_pixy_ai_credential_store() {
+    let dir = tempdir().unwrap();
+    let credentials = storage([]);
+    credentials
+        .modify(
+            "anthropic",
+            Box::new(|_| {
+                Box::pin(async {
+                    Ok(Some(Credential::ApiKey(ApiKeyCredential {
+                        key: Some("stored-key".into()),
+                        env: None,
+                    })))
+                })
+            }),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    let runtime = ModelRuntime::create(
+        &environment(dir.path(), []),
+        CreateModelRuntimeOptions {
+            credentials: Some(credentials),
+            models_path: ModelsPath::Disabled,
+            builtin_models: Some(vec![model(model_value("anthropic", "test-model"))]),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        runtime
+            .get_auth("anthropic", Default::default())
+            .await
+            .unwrap()
+            .unwrap()
+            .auth
+            .api_key
+            .as_deref(),
+        Some("stored-key")
+    );
+}
+
+struct ReadMeter {
+    base: Arc<dyn CredentialStore>,
+    reads: Mutex<Vec<String>>,
+    fail: AtomicBool,
+}
+
+impl CredentialStore for ReadMeter {
+    fn read<'a>(
+        &'a self,
+        id: &'a str,
+        options: AuthOperationOptions,
+    ) -> AuthFuture<'a, Option<Credential>> {
+        Box::pin(async move {
+            self.reads.lock().push(id.to_owned());
+            if self.fail.load(Ordering::Relaxed) {
+                return Err(AuthError::new(
+                    AuthErrorKind::Io,
+                    format!("read failed for {id}"),
+                ));
+            }
+            self.base.read(id, options).await
+        })
+    }
+
+    fn list(&self, options: AuthOperationOptions) -> AuthFuture<'_, Vec<CredentialInfo>> {
+        self.base.list(options)
+    }
+
+    fn modify<'a>(
+        &'a self,
+        id: &'a str,
+        update: CredentialUpdate,
+        options: AuthOperationOptions,
+    ) -> AuthFuture<'a, Option<Credential>> {
+        self.base.modify(id, update, options)
+    }
+
+    fn delete<'a>(&'a self, id: &'a str, options: AuthOperationOptions) -> AuthFuture<'a, ()> {
+        self.base.delete(id, options)
+    }
+}
+
+#[tokio::test]
+async fn scopes_provider_availability_reads_and_records_refresh_failures() {
+    let dir = tempdir().unwrap();
+    let credentials = Arc::new(ReadMeter {
+        base: storage([]),
+        reads: Mutex::default(),
+        fail: AtomicBool::new(false),
+    });
+    let mut runtime = ModelRuntime::create(
+        &environment(dir.path(), []),
+        CreateModelRuntimeOptions {
+            credentials: Some(credentials.clone()),
+            models_path: ModelsPath::Disabled,
+            builtin_models: Some(
+                [("anthropic", "test-model"), ("openai", "test-openai")]
+                    .into_iter()
+                    .map(|(provider, id)| model(model_value(provider, id)))
+                    .collect(),
+            ),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    credentials.reads.lock().clear();
+    runtime
+        .get_available(Some("anthropic"), Default::default())
+        .await
+        .unwrap();
+    let providers: std::collections::HashSet<_> =
+        credentials.reads.lock().iter().cloned().collect();
+    assert_eq!(providers, ["anthropic".to_owned()].into());
+
+    credentials.fail.store(true, Ordering::Relaxed);
+    let error = runtime
+        .get_available(Some("anthropic"), Default::default())
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("Credential store read failed for anthropic")
+    );
+    assert!(
+        runtime
+            .get_error()
+            .unwrap()
+            .contains("Availability refresh: Credential store read failed for anthropic")
+    );
+    credentials.fail.store(false, Ordering::Relaxed);
+    runtime
+        .get_available(None, Default::default())
+        .await
+        .unwrap();
+    assert!(runtime.get_error().is_none());
+}
+
+#[tokio::test]
+async fn constructs_api_key_method_for_extension_provider() {
+    let dir = tempdir().unwrap();
+    let mut runtime = runtime(&environment(dir.path(), []), None, Some(Vec::new())).await;
+    let mut config = provider_config(
+        "https://example.test/v1",
+        "openai-completions",
+        &["extension-model"],
+    );
+    config.name = Some("Extension API Key".into());
+    config.api_key = Some("$EXTENSION_TEST_API_KEY".into());
+    runtime
+        .register_provider("extension-api-key", config)
+        .unwrap();
+    let provider = runtime.get_provider("extension-api-key").unwrap();
+    assert_eq!(provider.id, "extension-api-key");
+    assert_eq!(provider.name, "Extension API Key");
+    assert_eq!(provider.auth.api_key.as_ref().unwrap().name(), "API key");
+    assert!(provider.auth.oauth.is_none());
+}
+
+#[tokio::test]
+async fn resolves_configured_auth_from_request_scoped_environment() {
+    let dir = tempdir().unwrap();
+    let mut runtime = runtime(&environment(dir.path(), []), None, Some(Vec::new())).await;
+    let mut config = provider_config(
+        "https://example.test/v1",
+        "openai-completions",
+        &["request-env-model"],
+    );
+    config.api_key = Some("$REQUEST_SCOPED_API_KEY".into());
+    config.headers = Some([("x-request-value".into(), "$REQUEST_SCOPED_HEADER".into())].into());
+    runtime
+        .register_provider("request-env-provider", config)
+        .unwrap();
+    let env = [
+        ("REQUEST_SCOPED_API_KEY".into(), "request-key".into()),
+        ("REQUEST_SCOPED_HEADER".into(), "request-header".into()),
+    ]
+    .into();
+    let auth = runtime
+        .get_auth(
+            "request-env-provider",
+            AuthResolutionOverrides {
+                env: Some(&env),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(auth.auth.api_key.as_deref(), Some("request-key"));
+    assert_eq!(
+        json!(auth.auth.headers),
+        json!({"x-request-value":"request-header"})
+    );
+    assert!(auth.auth.base_url.is_none());
+}
+
+fn capture(
+    headers: &Arc<Mutex<Option<ProviderHeaders>>>,
+) -> Arc<pixy_core::core::provider_composer::ProviderStream> {
+    let captured = headers.clone();
+    Arc::new(move |_, _, options| {
+        *captured.lock() = Some(options.stream.headers);
+        Err(StreamError::new("captured"))
+    })
+}
+
+#[tokio::test]
+async fn explicit_authorization_overrides_auth_header_case_insensitively() {
+    let dir = tempdir().unwrap();
+    let mut runtime = runtime(&environment(dir.path(), []), None, Some(Vec::new())).await;
+    let headers = Arc::new(Mutex::new(None));
+    let mut config = provider_config(
+        "https://example.test/v1",
+        "openai-completions",
+        &["auth-header-model"],
+    );
+    config.api_key = Some("generated-key".into());
+    config.auth_header = Some(true);
+    config.stream_simple = Some(capture(&headers));
+    runtime
+        .register_provider("auth-header-provider", config)
+        .unwrap();
+    let model = runtime
+        .get_model("auth-header-provider", "auth-header-model")
+        .unwrap();
+    let mut options = SimpleStreamOptions::default();
+    options
+        .stream
+        .headers
+        .insert("authorization".into(), Some("Explicit token".into()));
+    runtime
+        .stream_simple(
+            model,
+            TranscriptContext {
+                messages: Vec::new(),
+            },
+            options,
+            None,
+            None,
+        )
+        .await
+        .result()
+        .await
+        .unwrap();
+    assert_eq!(
+        json!(*headers.lock()),
+        json!({"authorization":"Explicit token"})
+    );
+}
+
+#[tokio::test]
+async fn transforms_fully_assembled_headers_once() {
+    let dir = tempdir().unwrap();
+    let mut runtime = runtime(&environment(dir.path(), []), None, Some(Vec::new())).await;
+    let headers = Arc::new(Mutex::new(None));
+    let mut config = provider_config(
+        "https://example.test/v1",
+        "openai-completions",
+        &["header-model"],
+    );
+    config.api_key = Some("generated-key".into());
+    config.auth_header = Some(true);
+    config.headers = Some([("x-provider".into(), "provider".into())].into());
+    config.models.as_mut().unwrap()[0].fields.headers =
+        Some([("x-model".into(), "model".into())].into());
+    config.stream_simple = Some(capture(&headers));
+    runtime
+        .register_provider("header-provider", config)
+        .unwrap();
+    let model = runtime
+        .get_model("header-provider", "header-model")
+        .unwrap();
+    let mut options = SimpleStreamOptions::default();
+    options
+        .stream
+        .headers
+        .insert("x-explicit".into(), Some("explicit".into()));
+    let transforms = Arc::new(AtomicUsize::new(0));
+    let transform_count = transforms.clone();
+    let transform = move |mut headers: ProviderHeaders| -> futures::future::BoxFuture<
+        'static,
+        Result<ProviderHeaders, StreamError>,
+    > {
+        transform_count.fetch_add(1, Ordering::Relaxed);
+        Box::pin(async move {
+            assert_eq!(
+                json!(headers),
+                json!({
+                    "Authorization":"Bearer generated-key", "x-provider":"provider",
+                    "x-model":"model", "x-explicit":"explicit"
+                })
+            );
+            headers.insert("x-transformed".into(), Some("yes".into()));
+            Ok(headers)
+        })
+    };
+    runtime
+        .stream_simple(
+            model,
+            TranscriptContext {
+                messages: Vec::new(),
+            },
+            options,
+            None,
+            Some(&transform),
+        )
+        .await
+        .result()
+        .await
+        .unwrap();
+    assert_eq!(transforms.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        json!(*headers.lock()),
+        json!({
+            "Authorization":"Bearer generated-key", "x-provider":"provider", "x-model":"model",
+            "x-explicit":"explicit", "x-transformed":"yes"
+        })
+    );
+}
+
+#[tokio::test]
+async fn request_cancellation_does_not_cancel_started_extension_oauth_refresh() {
+    let dir = tempdir().unwrap();
+    let credentials = storage([(
+        "extension-oauth".into(),
+        serde_json::from_value(json!({
+            "type":"oauth","access":"expired","refresh":"refresh","expires":0
+        }))
+        .unwrap(),
+    )]);
+    let mut runtime = ModelRuntime::create(
+        &environment(dir.path(), []),
+        CreateModelRuntimeOptions {
+            credentials: Some(credentials),
+            models_path: ModelsPath::Disabled,
+            builtin_models: Some(Vec::new()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let refresh_signal = Arc::new(Mutex::new(None));
+    let mut config = provider_config(
+        "https://example.test/v1",
+        "openai-completions",
+        &["extension-model"],
+    );
+    config.name = Some("Extension OAuth".into());
+    config.api_key = None;
+    config.oauth = Some(Arc::new(TestOAuth {
+        name: "Extension subscription",
+        subscription: false,
+        refresh_signal: Some(refresh_signal.clone()),
+    }));
+    runtime
+        .register_provider("extension-oauth", config)
+        .unwrap();
+    let signal = CancellationToken::new();
+    runtime
+        .get_auth(
+            "extension-oauth",
+            AuthResolutionOverrides {
+                signal: Some(&signal),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let forwarded = refresh_signal.lock().clone().unwrap();
+    signal.cancel();
+    assert!(!forwarded.is_cancelled());
+}
+
+#[tokio::test]
+async fn oauth_only_extension_does_not_fabricate_api_key_method() {
+    let dir = tempdir().unwrap();
+    let mut runtime = runtime(&environment(dir.path(), []), None, Some(Vec::new())).await;
+    let config = ProviderConfigInput {
+        name: Some("Extension OAuth".into()),
+        api_key: None,
+        oauth: Some(Arc::new(TestOAuth {
+            name: "Extension subscription",
+            subscription: true,
+            refresh_signal: None,
+        })),
+        ..provider_config(
+            "https://example.test/v1",
+            "openai-completions",
+            &["extension-model"],
+        )
+    };
+    runtime
+        .register_provider("extension-oauth", config)
+        .unwrap();
+    let provider = runtime.get_provider("extension-oauth").unwrap();
+    assert_eq!(provider.id, "extension-oauth");
+    assert_eq!(provider.name, "Extension OAuth");
+    assert!(provider.auth.api_key.is_none());
+    let oauth = provider.auth.oauth.as_ref().unwrap();
+    assert_eq!(oauth.name(), "Extension subscription");
+    assert!(oauth.is_subscription());
+}

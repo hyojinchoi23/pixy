@@ -1,0 +1,49 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "packages/tui/src/terminal-colors.ts",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "tui-terminal-colors",
+  "exports": [
+    {
+      "name": "parseOscColorResponse",
+      "file": "packages/tui/src/terminal-colors.ts",
+      "line": 48,
+      "params": [
+        {
+          "name": "data",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "{ target: (\"foreground\" | \"background\" | number); rgb: RgbColor | undefined } | undefined",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "parseTerminalColorSchemeReport",
+      "file": "packages/tui/src/terminal-colors.ts",
+      "line": 85,
+      "params": [
+        {
+          "name": "data",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "(\"dark\" | \"light\") | undefined",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "scaffold"
+}

@@ -1,0 +1,6 @@
+{
+  "turns": [
+    { "toolCalls": [{ "name": "bash", "arguments": { "command": "echo pixy-rpc-tool-ok" } }] },
+    { "text": "The RPC tool check passed. digest={{digest}}" }
+  ]
+}

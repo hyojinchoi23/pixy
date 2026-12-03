@@ -1,0 +1,22 @@
+{
+  "sharedStatics": [],
+  "envAccess": [
+    "rust/app/src/units/entry.rs",
+    "rust/app/src/original.rs"
+  ],
+  "quickjsCrates": [
+    "crates/codemode"
+  ],
+  "unsafeFiles": [
+    "crates/codemode/src/runtime/engine.rs",
+    "crates/core/src/modes/rpc/rpc_client.rs",
+    "crates/core/src/utils/paths.rs",
+    "crates/core/src/utils/shell.rs",
+    "crates/core/src/utils/zip.rs",
+    "crates/core/tests/it/review_fx_tools.rs",
+    "crates/mcp/src/transports/stdio.rs",
+    "crates/tui-os/src/unix.rs",
+    "crates/tui-os/src/windows.rs",
+    "crates/tui-os/tests/it/unix_host.rs"
+  ]
+}

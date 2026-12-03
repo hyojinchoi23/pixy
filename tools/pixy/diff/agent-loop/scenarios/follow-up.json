@@ -1,0 +1,82 @@
+{
+  "name": "follow-up",
+  "source": "agent.test.ts — defers follow-up input on the first continuation request from a $name tail",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "existing user",
+        "timestamp": 1700000000000
+      }
+    ],
+    "tools": []
+  },
+  "config": {},
+  "continue": true,
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "stop"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Initial reply"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    },
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "stop"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Follow-up reply"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    }
+  ],
+  "hooks": {
+    "getFollowUpMessages": {
+      "1": [
+        {
+          "role": "user",
+          "content": "follow-up",
+          "timestamp": 1700000000000
+        }
+      ]
+    }
+  }
+}

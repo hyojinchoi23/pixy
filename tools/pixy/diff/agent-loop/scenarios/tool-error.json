@@ -1,0 +1,105 @@
+{
+  "name": "tool-error",
+  "source": "agent-loop.test.ts — validates, runs the hooks, and reports failures as error outcomes",
+  "model": {
+    "id": "mock",
+    "name": "mock",
+    "api": "openai-responses",
+    "provider": "openai",
+    "baseUrl": "https://example.invalid",
+    "reasoning": false,
+    "input": [
+      "text"
+    ],
+    "cost": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "contextWindow": 8192,
+    "maxTokens": 2048
+  },
+  "context": {
+    "messages": [],
+    "tools": [
+      {
+        "name": "failing",
+        "label": "Failing",
+        "description": "Returns an error result",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        }
+      }
+    ]
+  },
+  "prompts": [
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": 1700000000000
+    }
+  ],
+  "config": {},
+  "streams": [
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "toolUse"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "tool-1",
+            "name": "failing",
+            "arguments": {}
+          }
+        ],
+        "stopReason": "toolUse"
+      }
+    },
+    {
+      "events": [
+        {
+          "type": "done",
+          "reason": "stop"
+        }
+      ],
+      "final": {
+        "content": [
+          {
+            "type": "text",
+            "text": "The tool failed."
+          }
+        ],
+        "stopReason": "stop"
+      }
+    }
+  ],
+  "toolActions": {
+    "tool-1": {
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "bad"
+          }
+        ],
+        "details": {
+          "partial": true
+        },
+        "isError": true
+      },
+      "completionOrder": 1
+    }
+  },
+  "hooks": {
+    "beforeToolCall": {},
+    "afterToolCall": {}
+  }
+}

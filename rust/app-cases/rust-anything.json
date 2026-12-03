@@ -1,0 +1,39 @@
+{
+  "schema": "rust-anything/app-cases@1",
+  "name": "pixy",
+  "run": [
+    "node",
+    "packages/coding-agent/dist/bundle/cli.js"
+  ],
+  "normalize": [
+    "timestamps",
+    "uuids"
+  ],
+  "normalizers": {
+    "duration-ms": "nMs\":[0-9]+",
+    "epoch-ms": "p\":[0-9]{10,}",
+    "pkg-root": "([A-Za-z]:)?([/\\\\]+[^/\\\\\":<>\\r\\n]+)*[/\\\\]+packages[/\\\\]+coding-agent",
+    "wall-time": "ds\":[0-9.]+"
+  },
+  "timeout_secs": 60,
+  "recorded": [
+    "print-openai-completions-hello",
+    "json-openai-completions-hello",
+    "print-openai-completions-tool-bash",
+    "json-openai-completions-tool-bash",
+    "print-openai-responses-hello",
+    "json-openai-responses-hello",
+    "print-openai-responses-tool-bash",
+    "json-openai-responses-tool-bash",
+    "print-anthropic-messages-hello",
+    "json-anthropic-messages-hello",
+    "print-anthropic-messages-tool-bash",
+    "json-anthropic-messages-tool-bash",
+    "print-openai-codex-responses-hello",
+    "json-openai-codex-responses-hello",
+    "print-openai-codex-responses-tool-bash",
+    "json-openai-codex-responses-tool-bash",
+    "print-session-openai-completions-hello",
+    "json-session-openai-completions-hello"
+  ]
+}

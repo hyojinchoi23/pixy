@@ -1,0 +1,426 @@
+{
+  "trace": [
+    {
+      "kind": "event",
+      "event": {
+        "type": "agent_start"
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "turn_start"
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "role": "user",
+          "content": "start",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_end",
+        "message": {
+          "role": "user",
+          "content": "start",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "hook",
+      "name": "getSteeringMessages",
+      "args": []
+    },
+    {
+      "kind": "hook",
+      "name": "convertToLlm",
+      "args": [
+        [
+          {
+            "role": "user",
+            "content": "start",
+            "timestamp": "<EPOCH>"
+          }
+        ]
+      ]
+    },
+    {
+      "kind": "stream",
+      "model": {
+        "id": "mock",
+        "name": "mock",
+        "api": "openai-responses",
+        "provider": "openai",
+        "baseUrl": "https://example.invalid",
+        "reasoning": false,
+        "input": [
+          "text"
+        ],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "contextWindow": 8192,
+        "maxTokens": 2048
+      },
+      "context": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "start",
+            "timestamp": "<EPOCH>"
+          }
+        ]
+      },
+      "options": {
+        "model": {
+          "id": "mock",
+          "name": "mock",
+          "api": "openai-responses",
+          "provider": "openai",
+          "baseUrl": "https://example.invalid",
+          "reasoning": false,
+          "input": [
+            "text"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 8192,
+          "maxTokens": 2048
+        },
+        "identity": {
+          "attribution": {
+            "name": "pi",
+            "url": "https://pi.dev",
+            "categories": [
+              "cli-agent"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "error"
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "error",
+          "timestamp": "<EPOCH>",
+          "errorMessage": "error",
+          "thinkingLevel": "off"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_end",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "error"
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "error",
+          "timestamp": "<EPOCH>",
+          "errorMessage": "error",
+          "thinkingLevel": "off"
+        }
+      }
+    },
+    {
+      "kind": "hook",
+      "name": "finishTurn",
+      "args": [
+        {
+          "message": {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "error"
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "error",
+            "timestamp": "<EPOCH>",
+            "errorMessage": "error",
+            "thinkingLevel": "off"
+          },
+          "toolResults": [],
+          "context": {
+            "messages": [
+              {
+                "role": "user",
+                "content": "start",
+                "timestamp": "<EPOCH>"
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "error"
+                  }
+                ],
+                "api": "openai-responses",
+                "provider": "openai",
+                "model": "mock",
+                "usage": {
+                  "input": 0,
+                  "output": 0,
+                  "cacheRead": 0,
+                  "cacheWrite": 0,
+                  "totalTokens": 0,
+                  "cost": {
+                    "input": 0,
+                    "output": 0,
+                    "cacheRead": 0,
+                    "cacheWrite": 0,
+                    "total": 0
+                  }
+                },
+                "stopReason": "error",
+                "timestamp": "<EPOCH>",
+                "errorMessage": "error",
+                "thinkingLevel": "off"
+              }
+            ],
+            "tools": []
+          },
+          "newMessages": [
+            {
+              "role": "user",
+              "content": "start",
+              "timestamp": "<EPOCH>"
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "error"
+                }
+              ],
+              "api": "openai-responses",
+              "provider": "openai",
+              "model": "mock",
+              "usage": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "totalTokens": 0,
+                "cost": {
+                  "input": 0,
+                  "output": 0,
+                  "cacheRead": 0,
+                  "cacheWrite": 0,
+                  "total": 0
+                }
+              },
+              "stopReason": "error",
+              "timestamp": "<EPOCH>",
+              "errorMessage": "error",
+              "thinkingLevel": "off"
+            }
+          ]
+        },
+        {
+          "aborted": false
+        }
+      ]
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "turn_end",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "error"
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "error",
+          "timestamp": "<EPOCH>",
+          "errorMessage": "error",
+          "thinkingLevel": "off"
+        },
+        "toolResults": []
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "agent_end",
+        "messages": [
+          {
+            "role": "user",
+            "content": "start",
+            "timestamp": "<EPOCH>"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "error"
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "error",
+            "timestamp": "<EPOCH>",
+            "errorMessage": "error",
+            "thinkingLevel": "off"
+          }
+        ]
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": "<EPOCH>"
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "error"
+        }
+      ],
+      "api": "openai-responses",
+      "provider": "openai",
+      "model": "mock",
+      "usage": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "totalTokens": 0,
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "total": 0
+        }
+      },
+      "stopReason": "error",
+      "timestamp": "<EPOCH>",
+      "errorMessage": "error",
+      "thinkingLevel": "off"
+    }
+  ],
+  "error": null
+}

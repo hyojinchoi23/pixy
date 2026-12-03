@@ -1,0 +1,107 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  replay:
+    name: replay (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: fetch pinned Pi sources
+        run: bash tools/pixy/upstream/fetch.sh
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/rust-anything*
+          key: rust-anything-5.1.0-${{ runner.os }}
+
+      - name: install rust-anything
+        run: command -v rust-anything || cargo install rust-anything --version 5.1.0 --locked
+
+      - name: build original
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build:offline
+
+      - name: codebase checks
+        run: node tools/pixy/checks/codebase.mjs
+
+      - name: push guard hook cases
+        if: runner.os != 'Windows'
+        run: bash .claude/hooks/guard-push.test.sh
+
+      - name: rust crates (clippy, test)
+        timeout-minutes: 45
+        run: |
+          failed=()
+          cargo clippy --workspace --all-targets -- -D warnings || failed+=("clippy workspace")
+          cargo test --workspace --no-fail-fast || failed+=("test workspace")
+          for manifest in rust/*/Cargo.toml; do
+            cargo clippy --all-targets --manifest-path "$manifest" -- -D warnings || failed+=("clippy $manifest")
+            cargo test --no-fail-fast --manifest-path "$manifest" || failed+=("test $manifest")
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            printf 'failed: %s\n' "${failed[@]}"
+            exit 1
+          fi
+
+      - name: replay original against recorded cases
+        run: tools/pixy/with-mock.sh rust-anything app replay .
+
+      - name: replay Rust build against recorded cases
+        run: |
+          set -o pipefail
+          cargo build --manifest-path rust/app/Cargo.toml
+          bin="$PWD/rust/app/target/debug/pixy"
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          log="$RUNNER_TEMP/app-replay.log"
+          tools/pixy/with-mock.sh rust-anything app replay . --build "$bin" 2>&1 | tee "$log"
+          grep -q '^Fallback rate: 0.0%' "$log" || { echo "원본 위임 측정값이 없거나 0.0%가 아님"; exit 1; }
+
+      - name: replay original against recorded RPC cases
+        run: tools/pixy/with-mock.sh tools/pixy/rpc/replay.sh check -- node packages/coding-agent/dist/bundle/cli.js
+
+      - name: replay Rust build against recorded RPC cases
+        run: |
+          bin="$PWD/rust/app/target/debug/pixy"
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          fallback_log="$RUNNER_TEMP/rpc-fallback.log"
+          rm -f "$fallback_log"
+          native_bin="$bin"
+          native_log="$fallback_log"
+          if command -v cygpath >/dev/null; then
+            native_bin="$(cygpath -m "$bin")"
+            native_log="$(cygpath -m "$fallback_log")"
+          fi
+          RUST_ANYTHING_FALLBACK_LOG="$native_log" tools/pixy/with-mock.sh tools/pixy/rpc/replay.sh check -- "$native_bin"
+          [ -f "$fallback_log" ] || { echo "원본 위임 측정값이 없음(빌드가 위임 기록을 만들지 않음)"; exit 1; }
+          if [ -s "$fallback_log" ]; then
+            echo "RPC 재생이 원본에 위임함:"
+            cat "$fallback_log"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay-report-${{ matrix.os }}
+          path: rust/app-cases/replay-report.md
+          if-no-files-found: ignore

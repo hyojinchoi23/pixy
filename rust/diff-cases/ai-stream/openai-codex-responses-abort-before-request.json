@@ -1,0 +1,60 @@
+{
+  "requests": [],
+  "events": [
+    {
+      "type": "error",
+      "reason": "aborted",
+      "error": {
+        "role": "assistant",
+        "content": [],
+        "api": "openai-codex-responses",
+        "provider": "mock",
+        "model": "mock-1",
+        "usage": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 0,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "aborted",
+        "timestamp": "<EPOCH>",
+        "errorMessage": "Request was aborted",
+        "durationMs": "<DUR>"
+      }
+    }
+  ],
+  "result": {
+    "role": "assistant",
+    "content": [],
+    "api": "openai-codex-responses",
+    "provider": "mock",
+    "model": "mock-1",
+    "usage": {
+      "input": 0,
+      "output": 0,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "totalTokens": 0,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+      }
+    },
+    "stopReason": "aborted",
+    "timestamp": "<EPOCH>",
+    "errorMessage": "Request was aborted",
+    "durationMs": "<DUR>"
+  },
+  "error": null
+}

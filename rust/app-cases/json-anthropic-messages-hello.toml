@@ -1,0 +1,8 @@
+bin.name = "pixy"
+args = ["--model", "mock/mock-1", "--no-session", "--mode", "json", "run the check"]
+env.add.HOME = "home"
+env.add.PIXY_CODING_AGENT_DIR = "home/.pixy/agent"
+env.add.USERPROFILE = "home"
+status.code = 0
+fs.sandbox = true
+fs.base = "json-anthropic-messages-hello.in"

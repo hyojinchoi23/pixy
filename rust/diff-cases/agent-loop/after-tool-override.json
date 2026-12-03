@@ -1,0 +1,1141 @@
+{
+  "trace": [
+    {
+      "kind": "event",
+      "event": {
+        "type": "agent_start"
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "turn_start"
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "role": "system",
+          "content": "",
+          "timestamp": "<EPOCH>",
+          "toolsAdded": [
+            {
+              "name": "echo",
+              "description": "Echo tool",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_end",
+        "message": {
+          "role": "system",
+          "content": "",
+          "timestamp": "<EPOCH>",
+          "toolsAdded": [
+            {
+              "name": "echo",
+              "description": "Echo tool",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "role": "user",
+          "content": "start",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_end",
+        "message": {
+          "role": "user",
+          "content": "start",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "hook",
+      "name": "convertToLlm",
+      "args": [
+        [
+          {
+            "role": "system",
+            "content": "",
+            "timestamp": "<EPOCH>",
+            "toolsAdded": [
+              {
+                "name": "echo",
+                "description": "Echo tool",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": "start",
+            "timestamp": "<EPOCH>"
+          }
+        ]
+      ]
+    },
+    {
+      "kind": "stream",
+      "model": {
+        "id": "mock",
+        "name": "mock",
+        "api": "openai-responses",
+        "provider": "openai",
+        "baseUrl": "https://example.invalid",
+        "reasoning": false,
+        "input": [
+          "text"
+        ],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "contextWindow": 8192,
+        "maxTokens": 2048
+      },
+      "context": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "",
+            "timestamp": "<EPOCH>",
+            "toolsAdded": [
+              {
+                "name": "echo",
+                "description": "Echo tool",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": "start",
+            "timestamp": "<EPOCH>"
+          }
+        ]
+      },
+      "options": {
+        "model": {
+          "id": "mock",
+          "name": "mock",
+          "api": "openai-responses",
+          "provider": "openai",
+          "baseUrl": "https://example.invalid",
+          "reasoning": false,
+          "input": [
+            "text"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 8192,
+          "maxTokens": 2048
+        },
+        "identity": {
+          "attribution": {
+            "name": "pi",
+            "url": "https://pi.dev",
+            "categories": [
+              "cli-agent"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "toolCall",
+              "id": "tool-1",
+              "name": "echo",
+              "arguments": {
+                "value": "original"
+              }
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "toolUse",
+          "timestamp": "<EPOCH>",
+          "thinkingLevel": "off"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_end",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "toolCall",
+              "id": "tool-1",
+              "name": "echo",
+              "arguments": {
+                "value": "original"
+              }
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "toolUse",
+          "timestamp": "<EPOCH>",
+          "thinkingLevel": "off"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "tool_execution_start",
+        "toolCallId": "tool-1",
+        "toolName": "echo",
+        "args": {
+          "value": "original"
+        }
+      }
+    },
+    {
+      "kind": "hook",
+      "name": "afterToolCall",
+      "args": [
+        {
+          "assistantMessage": {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "toolCall",
+                "id": "tool-1",
+                "name": "echo",
+                "arguments": {
+                  "value": "original"
+                }
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "toolUse",
+            "timestamp": "<EPOCH>",
+            "thinkingLevel": "off"
+          },
+          "toolCall": {
+            "type": "toolCall",
+            "id": "tool-1",
+            "name": "echo",
+            "arguments": {
+              "value": "original"
+            }
+          },
+          "args": {
+            "value": "original"
+          },
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "echoed: original"
+              }
+            ],
+            "details": {
+              "value": "original"
+            },
+            "structuredContent": {
+              "value": "original"
+            }
+          },
+          "isError": false,
+          "context": {
+            "messages": [
+              {
+                "role": "system",
+                "content": "",
+                "timestamp": "<EPOCH>",
+                "toolsAdded": [
+                  {
+                    "name": "echo",
+                    "description": "Echo tool",
+                    "parameters": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": "start",
+                "timestamp": "<EPOCH>"
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "toolCall",
+                    "id": "tool-1",
+                    "name": "echo",
+                    "arguments": {
+                      "value": "original"
+                    }
+                  }
+                ],
+                "api": "openai-responses",
+                "provider": "openai",
+                "model": "mock",
+                "usage": {
+                  "input": 0,
+                  "output": 0,
+                  "cacheRead": 0,
+                  "cacheWrite": 0,
+                  "totalTokens": 0,
+                  "cost": {
+                    "input": 0,
+                    "output": 0,
+                    "cacheRead": 0,
+                    "cacheWrite": 0,
+                    "total": 0
+                  }
+                },
+                "stopReason": "toolUse",
+                "timestamp": "<EPOCH>",
+                "thinkingLevel": "off"
+              }
+            ],
+            "tools": [
+              {
+                "name": "echo",
+                "label": "Echo",
+                "description": "Echo tool",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          }
+        },
+        {
+          "aborted": false
+        }
+      ]
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "tool_execution_end",
+        "toolCallId": "tool-1",
+        "toolName": "echo",
+        "result": {
+          "content": [
+            {
+              "type": "text",
+              "text": "redacted"
+            }
+          ],
+          "details": {
+            "value": "original"
+          }
+        },
+        "isError": false,
+        "durationMs": "<DUR>"
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "role": "toolResult",
+          "toolCallId": "tool-1",
+          "toolName": "echo",
+          "content": [
+            {
+              "type": "text",
+              "text": "redacted"
+            }
+          ],
+          "details": {
+            "value": "original"
+          },
+          "isError": false,
+          "durationMs": "<DUR>",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_end",
+        "message": {
+          "role": "toolResult",
+          "toolCallId": "tool-1",
+          "toolName": "echo",
+          "content": [
+            {
+              "type": "text",
+              "text": "redacted"
+            }
+          ],
+          "details": {
+            "value": "original"
+          },
+          "isError": false,
+          "durationMs": "<DUR>",
+          "timestamp": "<EPOCH>"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "turn_end",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "toolCall",
+              "id": "tool-1",
+              "name": "echo",
+              "arguments": {
+                "value": "original"
+              }
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "toolUse",
+          "timestamp": "<EPOCH>",
+          "thinkingLevel": "off"
+        },
+        "toolResults": [
+          {
+            "role": "toolResult",
+            "toolCallId": "tool-1",
+            "toolName": "echo",
+            "content": [
+              {
+                "type": "text",
+                "text": "redacted"
+              }
+            ],
+            "details": {
+              "value": "original"
+            },
+            "isError": false,
+            "durationMs": "<DUR>",
+            "timestamp": "<EPOCH>"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "turn_start"
+      }
+    },
+    {
+      "kind": "hook",
+      "name": "convertToLlm",
+      "args": [
+        [
+          {
+            "role": "system",
+            "content": "",
+            "timestamp": "<EPOCH>",
+            "toolsAdded": [
+              {
+                "name": "echo",
+                "description": "Echo tool",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": "start",
+            "timestamp": "<EPOCH>"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "toolCall",
+                "id": "tool-1",
+                "name": "echo",
+                "arguments": {
+                  "value": "original"
+                }
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "toolUse",
+            "timestamp": "<EPOCH>",
+            "thinkingLevel": "off"
+          },
+          {
+            "role": "toolResult",
+            "toolCallId": "tool-1",
+            "toolName": "echo",
+            "content": [
+              {
+                "type": "text",
+                "text": "redacted"
+              }
+            ],
+            "details": {
+              "value": "original"
+            },
+            "isError": false,
+            "durationMs": "<DUR>",
+            "timestamp": "<EPOCH>"
+          }
+        ]
+      ]
+    },
+    {
+      "kind": "stream",
+      "model": {
+        "id": "mock",
+        "name": "mock",
+        "api": "openai-responses",
+        "provider": "openai",
+        "baseUrl": "https://example.invalid",
+        "reasoning": false,
+        "input": [
+          "text"
+        ],
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "contextWindow": 8192,
+        "maxTokens": 2048
+      },
+      "context": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "",
+            "timestamp": "<EPOCH>",
+            "toolsAdded": [
+              {
+                "name": "echo",
+                "description": "Echo tool",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": "start",
+            "timestamp": "<EPOCH>"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "toolCall",
+                "id": "tool-1",
+                "name": "echo",
+                "arguments": {
+                  "value": "original"
+                }
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "toolUse",
+            "timestamp": "<EPOCH>",
+            "thinkingLevel": "off"
+          },
+          {
+            "role": "toolResult",
+            "toolCallId": "tool-1",
+            "toolName": "echo",
+            "content": [
+              {
+                "type": "text",
+                "text": "redacted"
+              }
+            ],
+            "details": {
+              "value": "original"
+            },
+            "isError": false,
+            "durationMs": "<DUR>",
+            "timestamp": "<EPOCH>"
+          }
+        ]
+      },
+      "options": {
+        "model": {
+          "id": "mock",
+          "name": "mock",
+          "api": "openai-responses",
+          "provider": "openai",
+          "baseUrl": "https://example.invalid",
+          "reasoning": false,
+          "input": [
+            "text"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 8192,
+          "maxTokens": 2048
+        },
+        "identity": {
+          "attribution": {
+            "name": "pi",
+            "url": "https://pi.dev",
+            "categories": [
+              "cli-agent"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_start",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "done"
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "stop",
+          "timestamp": "<EPOCH>",
+          "thinkingLevel": "off"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "message_end",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "done"
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "stop",
+          "timestamp": "<EPOCH>",
+          "thinkingLevel": "off"
+        }
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "turn_end",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "done"
+            }
+          ],
+          "api": "openai-responses",
+          "provider": "openai",
+          "model": "mock",
+          "usage": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 0,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "stop",
+          "timestamp": "<EPOCH>",
+          "thinkingLevel": "off"
+        },
+        "toolResults": []
+      }
+    },
+    {
+      "kind": "event",
+      "event": {
+        "type": "agent_end",
+        "messages": [
+          {
+            "role": "system",
+            "content": "",
+            "timestamp": "<EPOCH>",
+            "toolsAdded": [
+              {
+                "name": "echo",
+                "description": "Echo tool",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "content": "start",
+            "timestamp": "<EPOCH>"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "toolCall",
+                "id": "tool-1",
+                "name": "echo",
+                "arguments": {
+                  "value": "original"
+                }
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "toolUse",
+            "timestamp": "<EPOCH>",
+            "thinkingLevel": "off"
+          },
+          {
+            "role": "toolResult",
+            "toolCallId": "tool-1",
+            "toolName": "echo",
+            "content": [
+              {
+                "type": "text",
+                "text": "redacted"
+              }
+            ],
+            "details": {
+              "value": "original"
+            },
+            "isError": false,
+            "durationMs": "<DUR>",
+            "timestamp": "<EPOCH>"
+          },
+          {
+            "role": "assistant",
+            "content": [
+              {
+                "type": "text",
+                "text": "done"
+              }
+            ],
+            "api": "openai-responses",
+            "provider": "openai",
+            "model": "mock",
+            "usage": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "totalTokens": 0,
+              "cost": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "total": 0
+              }
+            },
+            "stopReason": "stop",
+            "timestamp": "<EPOCH>",
+            "thinkingLevel": "off"
+          }
+        ]
+      }
+    }
+  ],
+  "messages": [
+    {
+      "role": "system",
+      "content": "",
+      "timestamp": "<EPOCH>",
+      "toolsAdded": [
+        {
+          "name": "echo",
+          "description": "Echo tool",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": "start",
+      "timestamp": "<EPOCH>"
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "toolCall",
+          "id": "tool-1",
+          "name": "echo",
+          "arguments": {
+            "value": "original"
+          }
+        }
+      ],
+      "api": "openai-responses",
+      "provider": "openai",
+      "model": "mock",
+      "usage": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "totalTokens": 0,
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "total": 0
+        }
+      },
+      "stopReason": "toolUse",
+      "timestamp": "<EPOCH>",
+      "thinkingLevel": "off"
+    },
+    {
+      "role": "toolResult",
+      "toolCallId": "tool-1",
+      "toolName": "echo",
+      "content": [
+        {
+          "type": "text",
+          "text": "redacted"
+        }
+      ],
+      "details": {
+        "value": "original"
+      },
+      "isError": false,
+      "durationMs": "<DUR>",
+      "timestamp": "<EPOCH>"
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "done"
+        }
+      ],
+      "api": "openai-responses",
+      "provider": "openai",
+      "model": "mock",
+      "usage": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "totalTokens": 0,
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "total": 0
+        }
+      },
+      "stopReason": "stop",
+      "timestamp": "<EPOCH>",
+      "thinkingLevel": "off"
+    }
+  ],
+  "error": null
+}

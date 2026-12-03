@@ -1,0 +1,80 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "packages/schema/src/resolver.ts",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "schema-resolver",
+  "exports": [
+    {
+      "name": "isSchemaObject",
+      "file": "packages/schema/src/resolver.ts",
+      "line": 192,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "value is { readonly [keyword: string]: unknown }",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "resolveUri",
+      "file": "packages/schema/src/resolver.ts",
+      "line": 197,
+      "params": [
+        {
+          "name": "ref",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "base",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "documentOf",
+      "file": "packages/schema/src/resolver.ts",
+      "line": 206,
+      "params": [
+        {
+          "name": "uri",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "Resolver",
+      "file": "packages/schema/src/resolver.ts",
+      "line": 19,
+      "reason": "class: public field `draft`, public field `rootBase`, public field `baseOf`, public field `dynamicAnchors`"
+    }
+  ],
+  "end_state": "scaffold"
+}
