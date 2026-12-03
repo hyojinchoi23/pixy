@@ -60,6 +60,10 @@ impl ApiKeyAuth for BedrockAuth {
         "AWS credentials or bearer token"
     }
 
+    fn has_login(&self) -> bool {
+        true
+    }
+
     fn login<'a>(
         &'a self,
         interaction: &'a dyn AuthInteraction,

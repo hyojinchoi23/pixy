@@ -1,52 +1,27 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
-use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use pixy_ai::auth::types::{
     AuthError, AuthErrorKind, AuthEvent, AuthFuture, AuthInteraction, AuthPrompt, AuthPromptOption,
     AuthType, LoginOptions,
 };
-use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    cli::auth_terminal::LoginTerminal,
     core::{
-        mcp_servers::validate_mcp_server_config,
         model_runtime::{
-            CatalogRefreshOptions, CredentialOperationError, ModelRuntime, login_shared,
-            refresh_shared_catalogs,
+            CatalogRefreshOptions, CredentialOperationError, ModelRuntime, SharedRefreshOptions,
+            login_shared, refresh_shared, refresh_shared_catalogs,
         },
+        radius::RADIUS_PROVIDER_ID,
+        radius_mcp::plan_radius_mcp_server,
     },
-    extensions::mcp::config::{
-        LoadMcpConfigOptions, add_mcp_server_config, config_to_value, load_mcp_config,
-    },
+    extensions::mcp::config::add_mcp_server_config,
     utils::web_url::{display_url, web_url},
 };
 
-const RADIUS_PROVIDER_ID: &str = "radius";
 const LOGIN_CANCELLED: &str = "Login cancelled";
-
-/// Line-based terminal input and output for `auth login`.
-pub trait LoginTerminal: Send + Sync {
-    fn interactive(&self) -> bool;
-    fn write(&self, line: &str);
-    fn error(&self, line: &str);
-    fn question<'a>(
-        &'a self,
-        message: &'a str,
-        signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>>;
-    fn secret<'a>(
-        &'a self,
-        message: &'a str,
-        signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>>;
-    fn open_url(&self, url: &str);
-}
 
 pub struct AuthLoginOptions<'a> {
     pub runtime: &'a parking_lot::Mutex<ModelRuntime>,
@@ -107,7 +82,7 @@ struct ProviderInfo {
     id: String,
     name: String,
     has_oauth: bool,
-    has_api_key: bool,
+    has_api_key_login: bool,
     api_key_name: Option<String>,
 }
 
@@ -125,7 +100,11 @@ fn find_providers(runtime: &ModelRuntime, reference: &str) -> Vec<ProviderInfo> 
             id: provider.id.clone(),
             name: provider.name.clone(),
             has_oauth: provider.auth.oauth.is_some(),
-            has_api_key: provider.auth.api_key.is_some(),
+            has_api_key_login: provider
+                .auth
+                .api_key
+                .as_ref()
+                .is_some_and(|auth| auth.has_login()),
             api_key_name: provider
                 .auth
                 .api_key
@@ -139,7 +118,7 @@ fn select_auth_type(provider: &ProviderInfo, api_key: bool, app: &str) -> Result
     if !api_key && provider.has_oauth {
         return Ok(AuthType::OAuth);
     }
-    if provider.has_api_key {
+    if provider.has_api_key_login {
         return Ok(AuthType::ApiKey);
     }
     if api_key && provider.has_oauth {
@@ -166,6 +145,7 @@ enum MethodChoice {
 }
 
 struct LoginInteraction {
+    signal: CancellationToken,
     provider_id: String,
     app: String,
     browser: bool,
@@ -246,47 +226,73 @@ impl LoginInteraction {
             }
         }
     }
+
+    async fn answer(
+        &self,
+        prompt: AuthPrompt,
+        signal: &CancellationToken,
+    ) -> Result<String, AuthError> {
+        let field = |message: &str, placeholder: &str| {
+            if placeholder.is_empty() {
+                format!("{message}: ")
+            } else {
+                format!("{message} ({placeholder}): ")
+            }
+        };
+        match prompt {
+            AuthPrompt::Select { message, options } => {
+                self.select_method(&message, &options, signal).await
+            }
+            AuthPrompt::Secret {
+                message,
+                placeholder,
+            } => self
+                .terminal
+                .secret(&field(&message, &placeholder.unwrap_or_default()), signal)
+                .await
+                .map_err(terminal_error),
+            AuthPrompt::Text {
+                message,
+                placeholder,
+            } => self
+                .terminal
+                .question(&field(&message, &placeholder.unwrap_or_default()), signal)
+                .await
+                .map_err(terminal_error),
+            AuthPrompt::ManualCode {
+                message,
+                placeholder,
+            } => self
+                .terminal
+                .question(&field(&message, &placeholder), signal)
+                .await
+                .map_err(terminal_error),
+        }
+    }
 }
 
 impl AuthInteraction for LoginInteraction {
-    fn prompt(&self, prompt: AuthPrompt, signal: CancellationToken) -> AuthFuture<'_, String> {
+    fn prompt(
+        &self,
+        prompt: AuthPrompt,
+        prompt_signal: CancellationToken,
+    ) -> AuthFuture<'_, String> {
         Box::pin(async move {
-            let field = |message: &str, placeholder: &str| {
-                if placeholder.is_empty() {
-                    format!("{message}: ")
-                } else {
-                    format!("{message} ({placeholder}): ")
-                }
+            let signal = CancellationToken::new();
+            let watcher = {
+                let signal = signal.clone();
+                let outer = self.signal.clone();
+                tokio::spawn(async move {
+                    tokio::select! {
+                        () = outer.cancelled() => {}
+                        () = prompt_signal.cancelled() => {}
+                    }
+                    signal.cancel();
+                })
             };
-            match prompt {
-                AuthPrompt::Select { message, options } => {
-                    self.select_method(&message, &options, &signal).await
-                }
-                AuthPrompt::Secret {
-                    message,
-                    placeholder,
-                } => self
-                    .terminal
-                    .secret(&field(&message, &placeholder.unwrap_or_default()), &signal)
-                    .await
-                    .map_err(terminal_error),
-                AuthPrompt::Text {
-                    message,
-                    placeholder,
-                } => self
-                    .terminal
-                    .question(&field(&message, &placeholder.unwrap_or_default()), &signal)
-                    .await
-                    .map_err(terminal_error),
-                AuthPrompt::ManualCode {
-                    message,
-                    placeholder,
-                } => self
-                    .terminal
-                    .question(&field(&message, &placeholder), &signal)
-                    .await
-                    .map_err(terminal_error),
-            }
+            let answer = self.answer(prompt, &signal).await;
+            watcher.abort();
+            answer
         })
     }
 
@@ -361,78 +367,6 @@ impl AuthInteraction for LoginInteraction {
     }
 }
 
-fn normalize_url(url: &str) -> &str {
-    url.trim_end_matches('/')
-}
-
-struct RadiusMcpPlan {
-    path: PathBuf,
-    name: String,
-    config: pixy_mcp::config::McpServerConfig,
-}
-
-fn plan_radius_mcp_server(
-    provider_id: &str,
-    agent_dir: &Path,
-    cwd: &Path,
-    config_dir_name: &str,
-    gateway: &str,
-) -> Option<RadiusMcpPlan> {
-    let mcp_url = format!("{}/mcp", normalize_url(gateway));
-    let loaded = load_mcp_config(&LoadMcpConfigOptions {
-        agent_dir: agent_dir.to_owned(),
-        cwd: cwd.to_owned(),
-        project_trusted: false,
-        config_dir_name: config_dir_name.to_owned(),
-    });
-    let existing = loaded.servers.iter().find(|server| {
-        config_to_value(&server.config)
-            .get("url")
-            .and_then(Value::as_str)
-            .is_some_and(|url| normalize_url(url) == normalize_url(&mcp_url))
-    });
-    if let Some(existing) = existing
-        && crate::extensions::mcp::config::config_auth_provider(&existing.config).as_deref()
-            == Some(provider_id)
-    {
-        return None;
-    }
-    let mut name = existing
-        .map(|server| server.name.clone())
-        .unwrap_or_else(|| "radius".to_owned());
-    if existing.is_none() {
-        let namespaces: Vec<String> = loaded
-            .servers
-            .iter()
-            .map(|server| pixy_mcp::naming::mcp_namespace(&server.name))
-            .collect();
-        let mut suffix = 1;
-        while namespaces.contains(&pixy_mcp::naming::mcp_namespace(&name)) {
-            name = if suffix == 1 {
-                "radius-mcp".to_owned()
-            } else {
-                format!("radius-mcp-{suffix}")
-            };
-            suffix += 1;
-        }
-    }
-    let mut value = existing
-        .map(|server| config_to_value(&server.config))
-        .unwrap_or_else(|| serde_json::json!({ "url": mcp_url }));
-    let object = value.as_object_mut()?;
-    object.insert(
-        "auth".into(),
-        serde_json::json!({ "provider": provider_id }),
-    );
-    object.remove("oauth");
-    let config = validate_mcp_server_config(&name, &value).ok()?;
-    Some(RadiusMcpPlan {
-        path: agent_dir.join("mcp.json"),
-        name,
-        config,
-    })
-}
-
 fn configure_radius_mcp_server(
     provider_name: &str,
     provider_id: &str,
@@ -491,26 +425,38 @@ async fn refresh_provider_catalog(
             combined.cancel();
         })
     };
-    let result = refresh_shared_catalogs(
+    let catalogs = refresh_shared_catalogs(
         options.runtime,
         CatalogRefreshOptions {
-            signal: combined,
+            signal: combined.clone(),
             providers: Some(vec![provider_id.to_owned()]),
+            ..Default::default()
+        },
+    )
+    .await;
+    let models = refresh_shared(
+        options.runtime,
+        SharedRefreshOptions {
+            providers: Some(vec![provider_id.to_owned()]),
+            allow_network: true,
+            signal: combined.clone(),
             ..Default::default()
         },
     )
     .await;
     timer.abort();
     watcher.abort();
+    let aborted = catalogs.aborted || models.aborted || combined.is_cancelled();
+    let failed = !catalogs.errors.is_empty() || !models.errors.is_empty();
     if outer.is_cancelled() {
         terminal.write(&format!(
             "Skipped the {provider_name} model catalog refresh; {app} refreshes it on next start."
         ));
-    } else if result.aborted {
+    } else if aborted {
         terminal.write(&format!(
             "The {provider_name} model catalog refresh timed out; {app} refreshes it on next start."
         ));
-    } else if !result.errors.is_empty() {
+    } else if failed {
         terminal.write(&format!(
             "The {provider_name} model catalog could not be refreshed; {app} retries on next start."
         ));
@@ -550,7 +496,14 @@ async fn login_flow(args: &[String], mut options: AuthLoginOptions<'_>) -> i32 {
             .runtime
             .lock()
             .get_providers()
-            .filter(|candidate| candidate.auth.oauth.is_some() || candidate.auth.api_key.is_some())
+            .filter(|candidate| {
+                candidate.auth.oauth.is_some()
+                    || candidate
+                        .auth
+                        .api_key
+                        .as_ref()
+                        .is_some_and(|auth| auth.has_login())
+            })
             .map(|candidate| candidate.id.clone())
             .collect();
         ids.sort();
@@ -576,6 +529,7 @@ async fn login_flow(args: &[String], mut options: AuthLoginOptions<'_>) -> i32 {
         }
     };
     let interaction = LoginInteraction {
+        signal: options.signal.clone(),
         provider_id: provider.id.clone(),
         app: app.clone(),
         browser: request.browser,

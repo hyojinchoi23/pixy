@@ -195,6 +195,12 @@ pub trait AuthInteraction: Send + Sync {
 pub trait ApiKeyAuth: Send + Sync {
     fn name(&self) -> &str;
 
+    /// Whether `login` asks for a credential. Providers resolved only from the
+    /// environment (AWS profiles, ambient files) leave it `false`.
+    fn has_login(&self) -> bool {
+        false
+    }
+
     fn login<'a>(
         &'a self,
         _interaction: &'a dyn AuthInteraction,

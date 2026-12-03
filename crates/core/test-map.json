@@ -639,9 +639,7 @@
     "ModelRegistry > modelOverrides (per-model customization) > removing model override restores built-in values": "tests/it/model_registry.rs::removing_model_override_restores_built_in_values",
     "ModelRegistry > dynamic provider lifecycle > getProviderDisplayName resolves registered, OAuth, built-in, and fallback names": "tests/it/model_registry.rs::provider_display_name_resolves_registered_oauth_builtin_and_fallback_names",
     "ModelRegistry > dynamic provider lifecycle > modelOverrides apply to dynamically registered provider models": "tests/it/model_registry.rs::model_overrides_apply_to_dynamically_registered_models",
-    "ModelRegistry > dynamic provider lifecycle > stored API key env propagates to request auth and resolves headers": {
-      "deferred": "Cloudflare AI Gateway의 전용 토큰 헤더와 계정·게이트웨이 환경 자격 증명 조립은 녹화에 없는 provider 경로다."
-    },
+    "ModelRegistry > dynamic provider lifecycle > stored API key env propagates to request auth and resolves headers": "tests/it/model_registry.rs::stored_api_key_env_propagates_to_request_auth_and_resolves_headers",
     "ModelRegistry > dynamic provider lifecycle > registerProvider treats uppercase apiKey and headers as literals": "tests/it/model_registry.rs::registration_treats_uppercase_key_and_headers_as_literals",
     "ModelRegistry > dynamic provider lifecycle > failed registerProvider does not persist invalid streamSimple config": "tests/it/model_registry.rs::failed_registration_does_not_persist_invalid_stream_config",
     "ModelRegistry > dynamic provider lifecycle > failed registerProvider does not remove existing provider models": "tests/it/model_registry.rs::failed_registration_keeps_existing_provider_models",
@@ -678,9 +676,7 @@
     "ModelRegistry > API key resolution > request-time resolution > provider auth status reports command apiKey values from models.json without executing them": "tests/it/model_registry.rs::provider_status_reports_command_without_executing_it",
     "ModelRegistry > API key resolution > request-time resolution > environment variables are not cached (changes are picked up)": "tests/it/model_registry.rs::changed_environment_values_are_read_on_each_request",
     "ModelRegistry > API key resolution > request-time resolution > getAvailable does not execute command-backed apiKey resolution": "tests/it/model_registry.rs::availability_does_not_execute_command_backed_keys",
-    "ModelRegistry > API key resolution > request-time resolution > getAvailable filters GitHub Copilot OAuth models to account picker availability": {
-      "deferred": "GitHub Copilot OAuth 계정 선택기의 모델 목록 필터와 전용 인증은 이번 로컬 모델·네 전송 형식 범위 밖이다."
-    },
+    "ModelRegistry > API key resolution > request-time resolution > getAvailable filters GitHub Copilot OAuth models to account picker availability": "tests/it/model_registry.rs::get_available_filters_github_copilot_oauth_models_to_account_picker_availability",
     "ModelRegistry > API key resolution > request-time resolution > getApiKeyAndHeaders resolves authHeader on every request": "tests/it/model_registry.rs::auth_header_resolves_on_every_request",
     "ModelRegistry > API key resolution > request-time resolution > getApiKeyAndHeaders resolves configured auth exactly once": "tests/it/model_registry.rs::configured_auth_resolves_exactly_once_per_request",
     "ModelRegistry > API key resolution > request-time resolution > stored credentials bypass lower-priority configured auth commands": "tests/it/model_registry.rs::stored_credentials_bypass_configured_auth_commands",
@@ -756,15 +752,9 @@
   "test/model-runtime-auth-options.test.ts": {
     "ModelRuntime auth options > accepts a pi-ai CredentialStore": "tests/it/model_runtime_auth_options.rs::accepts_a_pixy_ai_credential_store",
     "ModelRuntime auth options > scopes provider availability reads and records refresh failures": "tests/it/model_runtime_auth_options.rs::scopes_provider_availability_reads_and_records_refresh_failures",
-    "ModelRuntime auth options > projects provider-owned methods, names, and status": {
-      "deferred": "Amazon Bedrock·Google Vertex·Cloudflare 전용 자격 증명 및 Anthropic OAuth 로그인 등록은 녹화가 쓰지 않는다."
-    },
-    "ModelRuntime auth options > attaches the provider's active auth status to every method option": {
-      "deferred": "Anthropic 내장 OAuth 로그인과 API 키 메서드에 붙는 인증 상태 표시는 이번 네 전송 경로의 인증 범위 밖이다."
-    },
-    "ModelRuntime auth options > distinguishes subscription OAuth from generic OAuth sign-in": {
-      "deferred": "Anthropic·OpenRouter·Radius의 내장 OAuth 로그인과 구독 분류는 전용 provider 인증 이식에 의존한다."
-    },
+    "ModelRuntime auth options > projects provider-owned methods, names, and status": "tests/it/model_runtime_auth_options.rs::projects_provider_owned_methods_names_and_status",
+    "ModelRuntime auth options > attaches the provider's active auth status to every method option": "tests/it/model_runtime_auth_options.rs::attaches_the_providers_active_auth_status_to_every_method_option",
+    "ModelRuntime auth options > distinguishes subscription OAuth from generic OAuth sign-in": "tests/it/model_runtime_auth_options.rs::distinguishes_subscription_oauth_from_generic_oauth_sign_in",
     "ModelRuntime auth options > constructs an API key method for an extension API-key provider": "tests/it/model_runtime_auth_options.rs::constructs_api_key_method_for_extension_provider",
     "ModelRuntime auth options > resolves configured auth from request-scoped environment overrides": "tests/it/model_runtime_auth_options.rs::resolves_configured_auth_from_request_scoped_environment",
     "ModelRuntime auth options > lets an explicit Authorization header override authHeader case-insensitively": "tests/it/model_runtime_auth_options.rs::explicit_authorization_overrides_auth_header_case_insensitively",
@@ -2228,12 +2218,8 @@
   "test/trust-manager.test.ts": {
     "ProjectTrustStore > stores decisions and inherits from parent directories": "tests/it/trust_manager.rs::stores_decisions_and_inherits_from_parent_directories",
     "ProjectTrustStore > detects trust-requiring project resources": "tests/it/trust_manager.rs::detects_trust_requiring_project_resources",
-    "ProjectTrustStore > ignores the user .agents/skills dir when HOME differs only by case on Windows": {
-      "deferred": "process.platform을 win32로 바꿔 대소문자 비교를 검증하는 시험이다. Rust는 cfg(windows)가 컴파일 시점에 갈려 이 OS에서 흉내낼 수 없다. 세 OS CI(ADR-012)에서 이식한다."
-    },
-    "ProjectTrustStore > matches saved decisions regardless of casing on Windows": {
-      "deferred": "process.platform을 win32로 바꿔 대소문자 비교를 검증하는 시험이다. Rust는 cfg(windows)가 컴파일 시점에 갈려 이 OS에서 흉내낼 수 없다. 세 OS CI(ADR-012)에서 이식한다."
-    }
+    "ProjectTrustStore > ignores the user .agents/skills dir when HOME differs only by case on Windows": "tests/it/trust_manager.rs::ignores_the_user_agents_skills_dir_when_home_differs_only_by_case_on_windows",
+    "ProjectTrustStore > matches saved decisions regardless of casing on Windows": "tests/it/trust_manager.rs::matches_saved_decisions_regardless_of_casing_on_windows"
   },
   "test/trust-selector.test.ts": {
     "TrustSelectorComponent > keeps the saved trusted decision marked while browsing": {
@@ -2485,9 +2471,7 @@
   },
   "test/suite/agent-session-tool-orchestration.test.ts": {
     "AgentSession tool orchestration > supports tools that call other tools under any name through the extension API": "tests/it/agent_session_tool_orchestration.rs::supports_tools_that_call_other_tools_under_any_name_through_the_extension_api",
-    "AgentSession tool orchestration > registers codemode and tool_search inactive until they are named": {
-      "deferred": "codemode·tool_search 확장은 다른 작업자가 src/extensions/codemode를 이식 중이라 그 단위가 합쳐진 뒤 이식한다."
-    },
+    "AgentSession tool orchestration > registers codemode and tool_search inactive until they are named": "tests/it/agent_session_tool_orchestration.rs::registers_codemode_and_tool_search_inactive_until_they_are_named",
     "AgentSession tool orchestration > leaves results without nested calls unchanged": "tests/it/agent_session_tool_orchestration.rs::leaves_results_without_nested_calls_unchanged"
   },
   "test/agent-session-dynamic-tools.test.ts": {
@@ -3068,13 +3052,11 @@
       "excluded": "JSON Schema 산출물 생성기(renderConfigSchemas)와 TypeBox Compile로 산출물을 검사하는 시험이라 ADR-003에 따라 이식하지 않음. Rust는 런타임 검증만 가짐"
     },
     "generated configuration schemas > names exactly the fields the loader lets project override entries set": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "JSON Schema 산출물 생성기(renderConfigSchemas)가 만든 mcp.schema.json을 읽는 시험이라 ADR-003에 따라 이식하지 않음. 덮어쓰기 필드 목록은 extensions/mcp/config.rs의 OVERRIDE_KEYS가 가짐"
     },
-    "generated configuration schemas > accepts $schema in mcp.json and keeps it when /mcp saves a change": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
+    "generated configuration schemas > accepts $schema in mcp.json and keeps it when /mcp saves a change": "tests/it/config_schemas.rs::accepts_schema_in_mcp_json_and_keeps_it_when_mcp_saves_a_change",
     "generated configuration schemas > agrees with the mcp.json runtime validator": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "JSON Schema 산출물 생성기(renderConfigSchemas)와 TypeBox Compile로 만든 검사기를 런타임 검사기와 대조하는 시험이라 ADR-003에 따라 이식하지 않음. Rust는 런타임 검증만 가짐"
     },
     "generated configuration schemas > rejects non-positive model token limits": "tests/it/config_schemas.rs::rejects_non_positive_model_token_limits",
     "generated configuration schemas > validates keybinding syntax": {
@@ -3928,141 +3910,101 @@
     }
   },
   "test/package-command-paths.test.ts": {
-    "package commands > should persist global relative local package paths relative to settings.json": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > should remove local packages using a path with a trailing slash": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > skips untrusted project package settings": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > uses remembered project trust for list": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > overrides remembered trust for list with --no-approve": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > approves project trust for list with --approve": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > uses default project trust for list": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > uses project_trust extensions for package commands": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
+    "package commands > should persist global relative local package paths relative to settings.json": "tests/it/package_command_paths.rs::persists_global_relative_local_package_paths_relative_to_settings_json",
+    "package commands > should remove local packages using a path with a trailing slash": "tests/it/package_command_paths.rs::removes_local_packages_using_a_path_with_a_trailing_slash",
+    "package commands > skips untrusted project package settings": "tests/it/package_command_paths.rs::skips_untrusted_project_package_settings",
+    "package commands > uses remembered project trust for list": "tests/it/package_command_paths.rs::uses_remembered_project_trust_for_list",
+    "package commands > overrides remembered trust for list with --no-approve": "tests/it/package_command_paths.rs::overrides_remembered_trust_for_list_with_no_approve",
+    "package commands > approves project trust for list with --approve": "tests/it/package_command_paths.rs::approves_project_trust_for_list_with_approve",
+    "package commands > uses default project trust for list": "tests/it/package_command_paths.rs::uses_default_project_trust_for_list",
+    "package commands > uses project_trust extensions for package commands": "tests/it/package_command_paths.rs::uses_project_trust_extensions_for_package_commands",
     "package commands > does not prompt or ask extensions for project trust during update": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-027·030: npm 패키지의 `update --extensions`(npm 실행·레지스트리 버전 비교)를 시험한다. Pixy는 npm·git 원격 소스를 갱신하지 않고 \"not supported yet\"으로 알린다(tests/it/management_commands.rs::reports_remote_package_sources_as_unsupported)."
     },
     "package commands > does not report packages as up to date when npm left an older version installed": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-027·030: npm 패키지의 `update --extensions`(npm 실행·레지스트리 버전 비교)를 시험한다. Pixy는 npm·git 원격 소스를 갱신하지 않고 \"not supported yet\"으로 알린다(tests/it/management_commands.rs::reports_remote_package_sources_as_unsupported)."
     },
-    "package commands > does not report packages as up to date in offline mode": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
+    "package commands > does not report packages as up to date in offline mode": "tests/it/package_command_paths.rs::does_not_report_packages_as_up_to_date_in_offline_mode",
     "package commands > uses saved project trust during update": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-027·030: npm 패키지의 `update --extensions`(npm 실행·레지스트리 버전 비교)를 시험한다. Pixy는 npm·git 원격 소스를 갱신하지 않고 \"not supported yet\"으로 알린다(tests/it/management_commands.rs::reports_remote_package_sources_as_unsupported)."
     },
-    "package commands > lets trust.json override default project trust": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > blocks local package changes when project is untrusted": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > allows local package install to initialize fresh project settings": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > shows install subcommand help": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > refreshes only model catalogs with update --models": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > warns about a stale provider login during update --models and keeps the refresh successful": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > fails update --models when a catalog refresh fails for a reason other than a stale login": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > rejects update --models combined with another update target": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
+    "package commands > lets trust.json override default project trust": "tests/it/package_command_paths.rs::lets_trust_json_override_default_project_trust",
+    "package commands > blocks local package changes when project is untrusted": "tests/it/package_command_paths.rs::blocks_local_package_changes_when_project_is_untrusted",
+    "package commands > allows local package install to initialize fresh project settings": "tests/it/package_command_paths.rs::allows_local_package_install_to_initialize_fresh_project_settings",
+    "package commands > shows install subcommand help": "tests/it/package_command_paths.rs::shows_install_subcommand_help",
+    "package commands > refreshes only model catalogs with update --models": "tests/it/management_commands.rs::refreshes_model_catalogs",
+    "package commands > warns about a stale provider login during update --models and keeps the refresh successful": "tests/it/package_command_paths.rs::warns_about_a_stale_provider_login_during_update_models_and_keeps_the_refresh_successful",
+    "package commands > fails update --models when a catalog refresh fails for a reason other than a stale login": "tests/it/package_command_paths.rs::fails_update_models_when_a_catalog_refresh_fails_for_a_reason_other_than_a_stale_login",
+    "package commands > rejects update --models combined with another update target": "tests/it/package_command_paths.rs::rejects_update_models_combined_with_another_update_target",
     "package commands > cycles project package overrides in config local mode": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "대화형 모드, ADR-051·053: `pi config`의 자원 선택기 화면(ConfigSelectorComponent) 입력을 시험한다."
     },
     "package commands > toggles built-in extensions in config global mode": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "대화형 모드, ADR-051·053: `pi config`의 자원 선택기 화면(ConfigSelectorComponent) 입력을 시험한다."
     },
     "package commands > cycles project built-in extension overrides in config local mode": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "대화형 모드, ADR-051·053: `pi config`의 자원 선택기 화면(ConfigSelectorComponent) 입력을 시험한다."
     },
-    "package commands > shows a friendly error for unknown install options": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
-    "package commands > shows a friendly error for missing install source": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    },
+    "package commands > shows a friendly error for unknown install options": "tests/it/package_command_paths.rs::shows_a_friendly_error_for_unknown_install_options",
+    "package commands > shows a friendly error for missing install source": "tests/it/package_command_paths.rs::shows_a_friendly_error_for_missing_install_source",
     "package commands > allows explicit self-update checks when automatic version checks are disabled": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > retries a transient self-update version check": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > updates installer-managed Pi through a staged immutable release": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > accepts a managed install marker with a UTF-8 BOM": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > removes older managed releases after an update": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > verifies a managed update with the running Node when an older node is first on PATH": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > rejects a concurrent managed update": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > rejects forced managed reinstalls": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > rejects updating the Windows managed install from WSL": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > runs PI_SELF_UPDATE_COMMAND instead of the managed update and the selfUpdateCommand setting": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > runs the global selfUpdateCommand setting only when a newer release exists": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > warns when the pi on PATH does not report the new version": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > fails when the configured self-update command fails": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > keeps the managed release active when its update fails": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > keeps npm self-updates non-managed when the managed environment is inherited": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > uses the current package name when the update check omits packageName": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > installs the active package name from the update check during self-update": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > prints a pnpm metadata hint when self-update fails": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > fails self-update when renamed npm package installation fails": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
-    "package commands > suggests the configured source when update input omits the npm prefix": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
-    }
+    "package commands > suggests the configured source when update input omits the npm prefix": "tests/it/package_command_paths.rs::suggests_the_configured_source_when_update_input_omits_the_npm_prefix"
   },
   "test/program-resume-reporter.test.ts": {
     "ProgramResumeReporter > reports the resume command with an authenticated pid and time": {
@@ -5197,90 +5139,38 @@
   "test/auth-check.test.ts": {
     "auth check command > reports a configured provider as ready": "tests/it/auth_check.rs::reports_a_configured_provider_as_ready",
     "auth check command > resolves the provider from --model": "tests/it/auth_check.rs::resolves_the_provider_from_model",
-    "auth check command > reads credentials without refreshing OAuth when requested": {
-      "deferred": "OAuth 갱신 함수를 목으로 바꿔 호출 횟수를 센다. Rust 진입점에서는 공급자의 OAuth 객체를 가로챌 수 없다."
-    },
-    "auth check command > refreshes OAuth by default": {
-      "deferred": "OAuth 갱신 함수를 목으로 바꿔 호출 횟수를 센다. Rust 진입점에서는 공급자의 OAuth 객체를 가로챌 수 없다."
-    },
+    "auth check command > reads credentials without refreshing OAuth when requested": "tests/it/auth_check.rs::reads_credentials_without_refreshing_oauth_when_requested",
+    "auth check command > refreshes OAuth by default": "tests/it/auth_check.rs::refreshes_oauth_by_default",
     "auth check command > reports an unknown provider as not ready": "tests/it/auth_check.rs::reports_an_unknown_provider_as_not_ready",
     "auth check command > does not treat an unresolved stored environment reference as configured": "tests/it/auth_check.rs::does_not_treat_an_unresolved_stored_environment_reference_as_configured",
     "auth check command > reports malformed auth state as invalid": "tests/it/auth_check.rs::reports_malformed_auth_state_as_invalid",
     "auth check command > does not create an auth file or its parent directory": "tests/it/auth_check.rs::does_not_create_an_auth_file_when_it_does_not_refresh",
-    "auth check command > accepts optional JSON output, credential output, and --no-refresh": {
-      "deferred": "parseAuthCommand의 반환 객체를 직접 비교하는 시험이다. Rust의 명령 해석은 비공개이고 JSON·--no-refresh 동작은 auth_check.rs와 녹화 사례 edge-auth-check-ready가 확인한다."
-    },
-    "auth check command > creates an auth-check runtime without catalog storage": {
-      "deferred": "createAuthCheckModelRuntime을 직접 부르는 시험이다. Rust는 같은 구성을 run_check 안에서 만들며 auth_check.rs의 모든 시험이 그 경로를 거친다."
-    }
+    "auth check command > accepts optional JSON output, credential output, and --no-refresh": "tests/it/auth_check.rs::accepts_optional_json_output_credential_output_and_no_refresh",
+    "auth check command > creates an auth-check runtime without catalog storage": "tests/it/auth_check.rs::creates_an_auth_check_runtime_without_catalog_storage"
   },
   "test/auth-login.test.ts": {
-    "pi auth login > requires exactly one provider and known options": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > rejects --no-browser with --api-key": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > rejects an unknown provider and lists the providers with a login flow": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > requires an interactive terminal after checking the arguments": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > signs in with an account in the browser without asking for a method": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > lists several other sign-in methods": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > offers no other sign-in methods when the provider has no method choice": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > --no-browser takes the only other sign-in method and opens nothing": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > --no-browser asks among several other sign-in methods and re-asks on an invalid selection": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > --no-browser keeps a provider's only sign-in method without opening the browser": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > asks for selections during API key setup": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > cancels a pending prompt without cancelling the login when the browser callback wins": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > reports a committed login separately from a failed login": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > --api-key saves an API key": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > uses the API key login of providers without account sign-in": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > --api-key fails for providers without API key login": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > reports providers configured outside pi": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > Ctrl+C during the catalog refresh skips it and keeps the login": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > reports cancellation": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > keeps unrelated MCP servers when radius-mcp is occupied": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > keeps unrelated MCP servers when radius_mcp is occupied": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "pi auth login > configures the Radius MCP server without asking, once": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    }
+    "pi auth login > requires exactly one provider and known options": "tests/it/auth_login.rs::requires_exactly_one_provider_and_known_options",
+    "pi auth login > rejects --no-browser with --api-key": "tests/it/auth_login.rs::rejects_no_browser_with_api_key",
+    "pi auth login > rejects an unknown provider and lists the providers with a login flow": "tests/it/auth_login.rs::rejects_an_unknown_provider_and_lists_the_providers_with_a_login_flow",
+    "pi auth login > requires an interactive terminal after checking the arguments": "tests/it/auth_login.rs::requires_an_interactive_terminal_after_checking_the_arguments",
+    "pi auth login > signs in with an account in the browser without asking for a method": "tests/it/auth_login.rs::signs_in_with_an_account_in_the_browser_without_asking_for_a_method",
+    "pi auth login > lists several other sign-in methods": "tests/it/auth_login.rs::lists_several_other_sign_in_methods",
+    "pi auth login > offers no other sign-in methods when the provider has no method choice": "tests/it/auth_login.rs::offers_no_other_sign_in_methods_when_the_provider_has_no_method_choice",
+    "pi auth login > --no-browser takes the only other sign-in method and opens nothing": "tests/it/auth_login.rs::no_browser_takes_the_only_other_sign_in_method_and_opens_nothing",
+    "pi auth login > --no-browser asks among several other sign-in methods and re-asks on an invalid selection": "tests/it/auth_login.rs::no_browser_asks_among_several_other_sign_in_methods_and_re_asks_on_an_invalid_selection",
+    "pi auth login > --no-browser keeps a provider's only sign-in method without opening the browser": "tests/it/auth_login.rs::no_browser_keeps_a_providers_only_sign_in_method_without_opening_the_browser",
+    "pi auth login > asks for selections during API key setup": "tests/it/auth_login.rs::asks_for_selections_during_api_key_setup",
+    "pi auth login > cancels a pending prompt without cancelling the login when the browser callback wins": "tests/it/auth_login.rs::cancels_a_pending_prompt_without_cancelling_the_login_when_the_browser_callback_wins",
+    "pi auth login > reports a committed login separately from a failed login": "tests/it/auth_login.rs::reports_a_committed_login_whose_local_synchronization_failed_without_the_key",
+    "pi auth login > --api-key saves an API key": "tests/it/auth_login.rs::api_key_saves_an_api_key",
+    "pi auth login > uses the API key login of providers without account sign-in": "tests/it/auth_login.rs::uses_the_api_key_login_of_providers_without_account_sign_in",
+    "pi auth login > --api-key fails for providers without API key login": "tests/it/auth_login.rs::api_key_fails_for_providers_without_api_key_login",
+    "pi auth login > reports providers configured outside pi": "tests/it/auth_login.rs::reports_providers_configured_outside_pi",
+    "pi auth login > Ctrl+C during the catalog refresh skips it and keeps the login": "tests/it/auth_login.rs::ctrl_c_during_the_catalog_refresh_skips_it_and_keeps_the_login",
+    "pi auth login > reports cancellation": "tests/it/auth_login.rs::reports_cancellation",
+    "pi auth login > keeps unrelated MCP servers when radius-mcp is occupied": "tests/it/auth_login.rs::keeps_unrelated_mcp_servers_when_radius_dash_mcp_is_occupied",
+    "pi auth login > keeps unrelated MCP servers when radius_mcp is occupied": "tests/it/auth_login.rs::keeps_unrelated_mcp_servers_when_radius_underscore_mcp_is_occupied",
+    "pi auth login > configures the Radius MCP server without asking, once": "tests/it/auth_login.rs::configures_the_radius_mcp_server_without_asking_once"
   },
   "test/auth-logout.test.ts": {
     "pi auth logout > requires exactly one provider": "tests/it/auth_logout.rs::requires_exactly_one_provider",
@@ -5288,111 +5178,69 @@
     "pi auth logout > removes a stored API key by provider name and keeps other credentials": "tests/it/auth_logout.rs::removes_a_stored_api_key_by_provider_name_and_keeps_other_credentials",
     "pi auth logout > succeeds when nothing is stored, so it can be repeated": "tests/it/auth_logout.rs::succeeds_when_nothing_is_stored_so_it_can_be_repeated",
     "pi auth logout > removes credentials of providers that are not loaded, matched by id": "tests/it/auth_logout.rs::removes_credentials_of_providers_that_are_not_loaded_matched_by_id",
-    "pi auth logout > reports credential removal failures": {
-      "deferred": "원본은 ModelRuntime.logout을 목으로 실패시킨다. Rust 진입점은 런타임을 밖에서 주입받지 않아 저장소 실패를 끼워 넣을 자리가 없다."
-    },
-    "pi auth logout > reports committed credential removal separately from a failed logout": {
-      "deferred": "CredentialSynchronizationError를 주입하는 시험이다. Rust ModelRuntime::logout은 삭제 뒤 가용성 갱신 실패를 구분하는 오류 형식이 아직 없다."
-    },
+    "pi auth logout > reports credential removal failures": "tests/it/auth_logout.rs::reports_credential_removal_failures",
+    "pi auth logout > reports committed credential removal separately from a failed logout": "tests/it/auth_logout.rs::reports_committed_credential_removal_separately_from_a_failed_logout",
     "pi auth logout > rejects an unknown provider and lists the stored credentials": "tests/it/auth_logout.rs::rejects_an_unknown_provider_and_lists_the_stored_credentials"
   },
   "test/auth-terminal.test.ts": {
-    "auth terminal questions > rejects and cancels the login when stdin closes before an answer": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "auth terminal questions > normal cleanup does not cancel the login after an answer": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "auth terminal questions > keeps an answer delivered immediately before EOF": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "auth terminal questions > prompt cancellation does not cancel the whole login": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    }
+    "auth terminal questions > rejects and cancels the login when stdin closes before an answer": "tests/it/auth_terminal.rs::rejects_and_cancels_the_login_when_stdin_closes_before_an_answer",
+    "auth terminal questions > normal cleanup does not cancel the login after an answer": "tests/it/auth_terminal.rs::normal_cleanup_does_not_cancel_the_login_after_an_answer",
+    "auth terminal questions > keeps an answer delivered immediately before EOF": "tests/it/auth_terminal.rs::keeps_an_answer_delivered_immediately_before_eof",
+    "auth terminal questions > prompt cancellation does not cancel the whole login": "tests/it/auth_terminal.rs::prompt_cancellation_does_not_cancel_the_whole_login"
   },
   "test/credential-print.test.ts": {
-    "credential print commands > prints a resolved API key": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "credential print commands > resolves --model without --provider only among catalog models of configured providers": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "credential print commands > prints bearer tokens resolved from an Authorization header": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "credential print commands > refreshes an expired OAuth token before printing it": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "credential print commands > reports unknown auth options like package commands": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "credential print commands > parses credential commands and rejects invalid arguments or credential types": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    }
+    "credential print commands > prints a resolved API key": "tests/it/credential_print.rs::prints_a_resolved_api_key",
+    "credential print commands > resolves --model without --provider only among catalog models of configured providers": "tests/it/credential_print.rs::resolves_model_without_provider_only_among_catalog_models_of_configured_providers",
+    "credential print commands > prints bearer tokens resolved from an Authorization header": "tests/it/credential_print.rs::prints_bearer_tokens_resolved_from_an_authorization_header",
+    "credential print commands > refreshes an expired OAuth token before printing it": "tests/it/credential_print.rs::refreshes_an_expired_oauth_token_before_printing_it",
+    "credential print commands > reports unknown auth options like package commands": "tests/it/credential_print.rs::reports_unknown_auth_options_like_package_commands",
+    "credential print commands > parses credential commands and rejects invalid arguments or credential types": "tests/it/credential_print.rs::parses_credential_commands_and_rejects_invalid_arguments_or_credential_types"
   },
   "test/deleted-cwd.test.ts": {
-    "startup in a deleted working directory > prints an actionable error and exits 1 instead of throwing": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "startup in a deleted working directory > rethrows unrelated cwd errors": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    }
+    "startup in a deleted working directory > prints an actionable error and exits 1 instead of throwing": "tests/it/deleted_cwd.rs::prints_an_actionable_error_and_exits_1_instead_of_throwing",
+    "startup in a deleted working directory > rethrows unrelated cwd errors": "tests/it/deleted_cwd.rs::rethrows_unrelated_cwd_errors"
   },
   "test/first-time-setup-fork.test.ts": {
     "shouldRunFirstTimeSetup in forked distributions > returns false for a forked package": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
+      "excluded": "대화형 모드, ADR-051·053: shouldRunFirstTimeSetup은 대화형 첫 실행 설정 화면(cli/startup-ui.ts)을 띄울지 정하는 판정이다."
     }
   },
   "test/startup-ui-program-status.test.ts": {
     "startup dialog program status > reports a selector as blocked on the first line of its title until it is answered": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
+      "excluded": "대화형 모드, ADR-051·053: cli/startup-ui.ts의 시작 대화 화면(선택기·입력·첫 실행 설정)과 그 화면의 프로그램 상태 보고를 시험한다."
     },
     "startup dialog program status > reports a project trust confirm as a permission request": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
+      "excluded": "대화형 모드, ADR-051·053: cli/startup-ui.ts의 시작 대화 화면(선택기·입력·첫 실행 설정)과 그 화면의 프로그램 상태 보고를 시험한다."
     },
     "startup dialog program status > reports the project trust prompt as a permission request": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
+      "excluded": "대화형 모드, ADR-051·053: cli/startup-ui.ts의 시작 대화 화면(선택기·입력·첫 실행 설정)과 그 화면의 프로그램 상태 보고를 시험한다."
     },
     "startup dialog program status > reports the kind an extension passes to a project trust select": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
+      "excluded": "대화형 모드, ADR-051·053: cli/startup-ui.ts의 시작 대화 화면(선택기·입력·첫 실행 설정)과 그 화면의 프로그램 상태 보고를 시험한다."
     },
     "startup dialog program status > reports first-time setup as a permission request": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
+      "excluded": "대화형 모드, ADR-051·053: cli/startup-ui.ts의 시작 대화 화면(선택기·입력·첫 실행 설정)과 그 화면의 프로그램 상태 보고를 시험한다."
     },
     "startup dialog program status > reports an input as blocked on its title": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
+      "excluded": "대화형 모드, ADR-051·053: cli/startup-ui.ts의 시작 대화 화면(선택기·입력·첫 실행 설정)과 그 화면의 프로그램 상태 보고를 시험한다."
     }
   },
   "test/stdout-cleanliness.test.ts": {
-    "stdout cleanliness in non-interactive modes > prints plain --help to stdout when stdout is redirected": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
+    "stdout cleanliness in non-interactive modes > prints plain --help to stdout when stdout is redirected": "tests/it/stdout_cleanliness.rs::prints_plain_help_to_stdout_when_stdout_is_redirected",
     "stdout cleanliness in non-interactive modes > keeps stdout empty for --mode json --help while routing trusted startup chatter to stderr": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
+      "excluded": "ADR-027·030: 신뢰한 프로젝트의 npm 패키지를 시작할 때 설치하는 원격 설치 경로(npm 출력이 stderr로 가는지)를 시험한다. Pixy는 npm·git 원격 설치를 하지 않는다."
     }
   },
   "test/startup-session-name.test.ts": {
     "startup session name > sets --name on the selected session before runtime model validation": "tests/it/startup_session_name.rs::sets_name_on_the_selected_session_before_runtime_model_validation"
   },
   "test/session-id-readonly.test.ts": {
-    "--session-id > does not persist a custom ID for metadata commands": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "--session-id > creates missing IDs and reopens existing IDs in process": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "--session-id > looks up exact IDs without building full session listings": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "--session-id > reopens an exact ID from a renamed session file": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "--session-id > filters exact IDs by cwd in a custom session directory": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    },
-    "--session-id > rejects an existing fork target in process": {
-      "deferred": "관리 명령·시작 UI·main 진입은 w-cli 단위가 이식함"
-    }
+    "--session-id > does not persist a custom ID for metadata commands": "tests/it/session_id_readonly.rs::does_not_persist_a_custom_id_for_metadata_commands",
+    "--session-id > creates missing IDs and reopens existing IDs in process": "tests/it/session_id_readonly.rs::creates_missing_ids_and_reopens_existing_ids_in_process",
+    "--session-id > looks up exact IDs without building full session listings": "tests/it/session_id_readonly.rs::looks_up_exact_ids_without_building_full_session_listings",
+    "--session-id > reopens an exact ID from a renamed session file": "tests/it/session_id_readonly.rs::reopens_an_exact_id_from_a_renamed_session_file",
+    "--session-id > filters exact IDs by cwd in a custom session directory": "tests/it/session_id_readonly.rs::filters_exact_ids_by_cwd_in_a_custom_session_directory",
+    "--session-id > rejects an existing fork target in process": "tests/it/session_id_readonly.rs::rejects_an_existing_fork_target_in_process"
   },
   "test/virtual-models.test.ts": {
     "getBranchSelection > looks up only the last model_change": "tests/it/virtual_models.rs::looks_up_only_the_last_model_change",
@@ -5500,9 +5348,7 @@
     }
   },
   "test/suite/regressions/12124-websocket-connection-limit-retry.test.ts": {
-    "issue #12124 websocket connection lifetime retry > retries the turn without the failed partial response or re-running completed tools": {
-      "deferred": "Rust Codex는 WebSocket 전송이 없어 연결 수명 제한 재시도 경로가 없음. WebSocket 이식 때 옮김"
-    }
+    "issue #12124 websocket connection lifetime retry > retries the turn without the failed partial response or re-running completed tools": "tests/it/agent_session_retry.rs::retries_the_turn_without_the_failed_partial_response_or_re_running_completed_tools"
   },
   "test/settings-manager-compaction.test.ts": {
     "compaction model overrides > uses defaults without compaction settings": "tests/it/settings_manager_compaction.rs::uses_defaults_without_compaction_settings",
@@ -5602,237 +5448,147 @@
     "lax message content handling > keeps valid message content untouched when loading session entries": "tests/it/lax_message_content.rs::keeps_valid_message_content_untouched_when_loading_session_entries"
   },
   "test/usage-totals.test.ts": {
-    "combineUsage > marks the combined total as provider-reported only when both totals are": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "combineUsage > sums image output tokens when either side reports them": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    }
+    "combineUsage > marks the combined total as provider-reported only when both totals are": "tests/it/usage_totals.rs::marks_the_combined_total_as_provider_reported_only_when_both_totals_are",
+    "combineUsage > sums image output tokens when either side reports them": "tests/it/usage_totals.rs::sums_image_output_tokens_when_either_side_reports_them"
   },
   "test/cache-stats.test.ts": {
-    "computeCacheWaste > accumulates missed tokens and cost across turns": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "computeCacheWaste > counts nothing for healthy sessions": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "computeCacheWaste > skips the turn after a compaction reset": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "computeCacheWaste > counts misses caused by model switches": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "computeCacheWaste > skips providers that report no cache activity": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "collectCacheMisses > maps counted misses to their assistant messages by reference": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "detectCacheMiss > detects a miss on a just-completed message with idle time": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "detectCacheMiss > flags model switches on detected misses": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "detectCacheMiss > uses only cache-warm usage entries as cache refreshes": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "detectCacheMiss > returns undefined for healthy turns": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "detectCacheMiss > returns undefined for the first turn of a session": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    }
+    "computeCacheWaste > accumulates missed tokens and cost across turns": "tests/it/cache_stats.rs::accumulates_missed_tokens_and_cost_across_turns",
+    "computeCacheWaste > counts nothing for healthy sessions": "tests/it/cache_stats.rs::counts_nothing_for_healthy_sessions",
+    "computeCacheWaste > skips the turn after a compaction reset": "tests/it/cache_stats.rs::skips_the_turn_after_a_compaction_reset",
+    "computeCacheWaste > counts misses caused by model switches": "tests/it/cache_stats.rs::counts_misses_caused_by_model_switches",
+    "computeCacheWaste > skips providers that report no cache activity": "tests/it/cache_stats.rs::skips_providers_that_report_no_cache_activity",
+    "collectCacheMisses > maps counted misses to their assistant messages by reference": "tests/it/cache_stats.rs::maps_counted_misses_to_their_assistant_messages",
+    "detectCacheMiss > detects a miss on a just-completed message with idle time": "tests/it/cache_stats.rs::detects_a_miss_on_a_just_completed_message_with_idle_time",
+    "detectCacheMiss > flags model switches on detected misses": "tests/it/cache_stats.rs::flags_model_switches_on_detected_misses",
+    "detectCacheMiss > uses only cache-warm usage entries as cache refreshes": "tests/it/cache_stats.rs::uses_only_cache_warm_usage_entries_as_cache_refreshes",
+    "detectCacheMiss > returns undefined for healthy turns": "tests/it/cache_stats.rs::returns_nothing_for_healthy_turns",
+    "detectCacheMiss > returns undefined for the first turn of a session": "tests/it/cache_stats.rs::returns_nothing_for_the_first_turn_of_a_session"
   },
   "test/crash-log.test.ts": {
-    "extension crash attribution > matches stack frames beneath loaded package roots": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "extension crash attribution > normalizes Windows paths and deduplicates package extensions": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "extension crash attribution > does not attribute sibling single-file packages": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "extension crash attribution > ignores extension paths in the error message": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "extension crash attribution > decodes frame paths independently from malformed error text": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "crash log records > keeps the kind so the next start can tell a lost terminal from a crash (#12317)": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    }
+    "extension crash attribution > matches stack frames beneath loaded package roots": "tests/it/crash_log.rs::matches_stack_frames_beneath_loaded_package_roots",
+    "extension crash attribution > normalizes Windows paths and deduplicates package extensions": "tests/it/crash_log.rs::normalizes_windows_paths_and_deduplicates_package_extensions",
+    "extension crash attribution > does not attribute sibling single-file packages": "tests/it/crash_log.rs::does_not_attribute_sibling_single_file_packages",
+    "extension crash attribution > ignores extension paths in the error message": "tests/it/crash_log.rs::ignores_extension_paths_in_the_error_message",
+    "extension crash attribution > decodes frame paths independently from malformed error text": "tests/it/crash_log.rs::decodes_frame_paths_independently_from_malformed_error_text",
+    "crash log records > keeps the kind so the next start can tell a lost terminal from a crash (#12317)": "tests/it/crash_log.rs::keeps_the_kind_so_the_next_start_can_tell_a_lost_terminal_from_a_crash"
   },
   "test/experimental.test.ts": {
-    "areExperimentalFeaturesEnabled > returns false when PI_EXPERIMENTAL is unset": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "areExperimentalFeaturesEnabled > returns false when PI_EXPERIMENTAL is empty": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "areExperimentalFeaturesEnabled > returns true when PI_EXPERIMENTAL is set to 1": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "areExperimentalFeaturesEnabled > returns false when PI_EXPERIMENTAL is set to 0": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "areExperimentalFeaturesEnabled > returns false when PI_EXPERIMENTAL is set to a non-1 value": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    }
+    "areExperimentalFeaturesEnabled > returns false when PI_EXPERIMENTAL is unset": "tests/it/experimental.rs::returns_false_when_pi_experimental_is_unset",
+    "areExperimentalFeaturesEnabled > returns false when PI_EXPERIMENTAL is empty": "tests/it/experimental.rs::returns_false_when_pi_experimental_is_empty",
+    "areExperimentalFeaturesEnabled > returns true when PI_EXPERIMENTAL is set to 1": "tests/it/experimental.rs::returns_true_when_pi_experimental_is_set_to_1",
+    "areExperimentalFeaturesEnabled > returns false when PI_EXPERIMENTAL is set to 0": "tests/it/experimental.rs::returns_false_when_pi_experimental_is_set_to_0",
+    "areExperimentalFeaturesEnabled > returns false when PI_EXPERIMENTAL is set to a non-1 value": "tests/it/experimental.rs::returns_false_when_pi_experimental_is_set_to_a_non_1_value"
   },
   "test/footer-data-provider.test.ts": {
     "FooterDataProvider reftable branch detection > uses HEAD directly in a regular repo from a nested directory": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
+      "excluded": "대화형 모드, ADR-051·053: FooterDataProvider는 대화형 바닥줄과 확장 setFooter 화면에만 git 가지·확장 상태를 공급한다. 비대화형으로 쓰이는 findGitPaths는 core/footer_data_provider.rs로 옮겨 resource_loader가 쓴다."
     },
     "FooterDataProvider reftable branch detection > resolves the branch via git when HEAD is .invalid in a reftable repo": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
+      "excluded": "대화형 모드, ADR-051·053: FooterDataProvider는 대화형 바닥줄과 확장 setFooter 화면에만 git 가지·확장 상태를 공급한다. 비대화형으로 쓰이는 findGitPaths는 core/footer_data_provider.rs로 옮겨 resource_loader가 쓴다."
     },
     "FooterDataProvider reftable branch detection > resolves the branch via git in a reftable-backed worktree": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
+      "excluded": "대화형 모드, ADR-051·053: FooterDataProvider는 대화형 바닥줄과 확장 setFooter 화면에만 git 가지·확장 상태를 공급한다. 비대화형으로 쓰이는 findGitPaths는 core/footer_data_provider.rs로 옮겨 resource_loader가 쓴다."
     },
     "FooterDataProvider reftable branch detection > treats an unresolved .invalid reftable HEAD as detached": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
+      "excluded": "대화형 모드, ADR-051·053: FooterDataProvider는 대화형 바닥줄과 확장 setFooter 화면에만 git 가지·확장 상태를 공급한다. 비대화형으로 쓰이는 findGitPaths는 core/footer_data_provider.rs로 옮겨 resource_loader가 쓴다."
     },
     "FooterDataProvider reftable branch detection > does not notify listeners when reftable updates keep the same branch": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
+      "excluded": "대화형 모드, ADR-051·053: FooterDataProvider는 대화형 바닥줄과 확장 setFooter 화면에만 git 가지·확장 상태를 공급한다. 비대화형으로 쓰이는 findGitPaths는 core/footer_data_provider.rs로 옮겨 resource_loader가 쓴다."
     },
     "FooterDataProvider reftable branch detection > debounces rapid reftable updates into a single async refresh": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
+      "excluded": "대화형 모드, ADR-051·053: FooterDataProvider는 대화형 바닥줄과 확장 setFooter 화면에만 git 가지·확장 상태를 공급한다. 비대화형으로 쓰이는 findGitPaths는 core/footer_data_provider.rs로 옮겨 resource_loader가 쓴다."
     },
     "FooterDataProvider reftable branch detection > updates the cached branch when the reftable directory changes": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
+      "excluded": "대화형 모드, ADR-051·053: FooterDataProvider는 대화형 바닥줄과 확장 setFooter 화면에만 git 가지·확장 상태를 공급한다. 비대화형으로 쓰이는 findGitPaths는 core/footer_data_provider.rs로 옮겨 resource_loader가 쓴다."
     },
     "FooterDataProvider reftable branch detection > retries git watchers 5 seconds after an async fs.watch error": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
+      "excluded": "대화형 모드, ADR-051·053: FooterDataProvider는 대화형 바닥줄과 확장 setFooter 화면에만 git 가지·확장 상태를 공급한다. 비대화형으로 쓰이는 findGitPaths는 core/footer_data_provider.rs로 옮겨 resource_loader가 쓴다."
     }
   },
   "test/nested-tool-calls.test.ts": {
-    "NestedToolCallRunner > assigns ids below the caller, emits events with the parent id, and records the calls": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "NestedToolCallRunner > records calls of nested tools on the model-issued call": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "NestedToolCallRunner > sums the usage of nested results at every depth": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "NestedToolCallRunner > serializes concurrent calls to sequential tools": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "NestedCallRecorder > omits oversized arguments and drops calls beyond the limit": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "NestedCallRecorder > caps the total argument size and marks unfinished calls incomplete": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    }
+    "NestedToolCallRunner > assigns ids below the caller, emits events with the parent id, and records the calls": "tests/it/nested_tool_calls.rs::assigns_ids_below_the_caller_emits_events_with_the_parent_id_and_records_the_calls",
+    "NestedToolCallRunner > records calls of nested tools on the model-issued call": "tests/it/nested_tool_calls.rs::records_calls_of_nested_tools_on_the_model_issued_call",
+    "NestedToolCallRunner > sums the usage of nested results at every depth": "tests/it/nested_tool_calls.rs::sums_the_usage_of_nested_results_at_every_depth",
+    "NestedToolCallRunner > serializes concurrent calls to sequential tools": "tests/it/nested_tool_calls.rs::serializes_concurrent_calls_to_sequential_tools",
+    "NestedCallRecorder > omits oversized arguments and drops calls beyond the limit": "tests/it/nested_tool_calls.rs::omits_oversized_arguments_and_drops_calls_beyond_the_limit",
+    "NestedCallRecorder > caps the total argument size and marks unfinished calls incomplete": "tests/it/nested_tool_calls.rs::caps_the_total_argument_size_and_marks_unfinished_calls_incomplete"
   },
   "test/preferred-providers.test.ts": {
-    "compareProviders > orders preferred partners first, in their order, then the rest by name": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "isPreferredProvider > recognizes only the preferred partners": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    }
+    "compareProviders > orders preferred partners first, in their order, then the rest by name": "tests/it/preferred_providers.rs::orders_preferred_partners_first_in_their_order_then_the_rest_by_name",
+    "isPreferredProvider > recognizes only the preferred partners": "tests/it/preferred_providers.rs::recognizes_only_the_preferred_partners"
   },
   "test/provider-matching.test.ts": {
-    "provider reference matching > matches IDs and display names case-insensitively with surrounding whitespace": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "provider reference matching > keeps all matching providers and auth methods in input order": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "provider reference matching > does not fuzzy-match unknown or partial references": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "provider reference matching > never matches an empty reference, even against empty display names": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    }
+    "provider reference matching > matches IDs and display names case-insensitively with surrounding whitespace": "tests/it/provider_matching.rs::matches_ids_and_display_names_case_insensitively_with_surrounding_whitespace",
+    "provider reference matching > keeps all matching providers and auth methods in input order": "tests/it/provider_matching.rs::keeps_all_matching_providers_and_auth_methods_in_input_order",
+    "provider reference matching > does not fuzzy-match unknown or partial references": "tests/it/provider_matching.rs::does_not_fuzzy_match_unknown_or_partial_references",
+    "provider reference matching > never matches an empty reference, even against empty display names": "tests/it/provider_matching.rs::never_matches_an_empty_reference_even_against_empty_display_names"
   },
   "test/settings-diagnostics.test.ts": {
-    "settings diagnostics > includes the settings file path for file-backed storage": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "settings diagnostics > falls back to the settings scope for storage without file paths": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "settings diagnostics > deduplicates diagnostics by type and message": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    }
+    "settings diagnostics > includes the settings file path for file-backed storage": "tests/it/settings_diagnostics.rs::includes_the_settings_file_path_for_file_backed_storage",
+    "settings diagnostics > falls back to the settings scope for storage without file paths": "tests/it/settings_diagnostics.rs::falls_back_to_the_settings_scope_for_storage_without_file_paths",
+    "settings diagnostics > deduplicates diagnostics by type and message": "tests/it/settings_diagnostics.rs::deduplicates_diagnostics_by_type_and_message"
   },
   "test/radius.test.ts": {
-    "Radius provider > restores the legacy credential catalog without network access": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "Radius provider > fetches and stores the catalog for configured Radius auth": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "Radius provider > does not refresh catalogs over the network by default": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "Radius provider > does not fetch or make Radius models available without configured auth": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "Radius provider > supports custom Radius gateways from models.json": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    },
-    "Radius provider > requires baseUrl for custom Radius gateways": {
-      "deferred": "원본 core 모듈이 Rust core에 아직 없어(대응 코드 없음) 해당 모듈을 이식하는 단위에서 함께 옮김"
-    }
+    "Radius provider > restores the legacy credential catalog without network access": "tests/it/radius.rs::restores_the_legacy_credential_catalog_without_network_access",
+    "Radius provider > fetches and stores the catalog for configured Radius auth": "tests/it/radius.rs::fetches_and_stores_the_catalog_for_configured_radius_auth",
+    "Radius provider > does not refresh catalogs over the network by default": "tests/it/radius.rs::does_not_refresh_catalogs_over_the_network_by_default",
+    "Radius provider > does not fetch or make Radius models available without configured auth": "tests/it/radius.rs::does_not_fetch_or_make_radius_models_available_without_configured_auth",
+    "Radius provider > supports custom Radius gateways from models.json": "tests/it/radius.rs::supports_custom_radius_gateways_from_models_json",
+    "Radius provider > requires baseUrl for custom Radius gateways": "tests/it/radius.rs::requires_base_url_for_custom_radius_gateways"
   },
   "test/keybindings.test.ts": {
     "Windows keybinding defaults > uses Windows keybindings on native Windows": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "대화형 모드, ADR-051·053: core/keybindings.ts의 KEYBINDINGS 기본값·KeybindingsManager는 대화형 편집기·선택기 입력과 확장 단축키에만 쓰이고 print·JSON·RPC 경로에서는 쓰이지 않는다."
     },
     "Windows keybinding defaults > uses Windows keybindings in WSL, detected by the shared WSL check": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "대화형 모드, ADR-051·053: core/keybindings.ts의 KEYBINDINGS 기본값·KeybindingsManager는 대화형 편집기·선택기 입력과 확장 단축키에만 쓰이고 print·JSON·RPC 경로에서는 쓰이지 않는다."
     },
     "Windows keybinding defaults > does not use Windows keybindings from WT_SESSION alone": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "대화형 모드, ADR-051·053: core/keybindings.ts의 KEYBINDINGS 기본값·KeybindingsManager는 대화형 편집기·선택기 입력과 확장 단축키에만 쓰이고 print·JSON·RPC 경로에서는 쓰이지 않는다."
     },
     "Windows keybinding defaults > keeps non-Windows defaults on other platforms": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "대화형 모드, ADR-051·053: core/keybindings.ts의 KEYBINDINGS 기본값·KeybindingsManager는 대화형 편집기·선택기 입력과 확장 단축키에만 쓰이고 print·JSON·RPC 경로에서는 쓰이지 않는다."
     },
     "Windows keybinding defaults > keeps ctrl+v as a paste key on WSL": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "대화형 모드, ADR-051·053: core/keybindings.ts의 KEYBINDINGS 기본값·KeybindingsManager는 대화형 편집기·선택기 입력과 확장 단축키에만 쓰이고 print·JSON·RPC 경로에서는 쓰이지 않는다."
     },
     "Windows keybinding defaults > applies the detected defaults consistently": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "대화형 모드, ADR-051·053: core/keybindings.ts의 KEYBINDINGS 기본값·KeybindingsManager는 대화형 편집기·선택기 입력과 확장 단축키에만 쓰이고 print·JSON·RPC 경로에서는 쓰이지 않는다."
     }
   },
   "test/keybindings-migration.test.ts": {
     "keybindings migration > rewrites old key names to namespaced ids": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "ADR-004: 옛 데이터 이전(migrations.ts)은 기능 범위에서 제외했다. Pixy는 시작할 때 파일을 이전하지 않는다. keybindings.json 이름 이전도 runMigrations 안에 있다."
     },
     "keybindings migration > keeps the namespaced value when old and new names both exist": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "ADR-004: 옛 데이터 이전(migrations.ts)은 기능 범위에서 제외했다. Pixy는 시작할 때 파일을 이전하지 않는다. keybindings.json 이름 이전도 runMigrations 안에 있다."
     },
     "keybindings migration > loads old key names in memory before the file is rewritten": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "대화형 모드, ADR-051·053: core/keybindings.ts의 KEYBINDINGS 기본값·KeybindingsManager는 대화형 편집기·선택기 입력과 확장 단축키에만 쓰이고 print·JSON·RPC 경로에서는 쓰이지 않는다."
     }
   },
   "test/config-selector-keybindings.test.ts": {
     "selectConfig keybindings > uses the user's keybindings.json": {
-      "deferred": "키 바인딩 설정(core/keybindings.ts)은 대화형 TUI 입력과 함께 쓰여 Rust core에 이식되지 않음. 대화형 TUI를 공통 인터페이스 위에서 만들 때(ADR-051·053) 옮김"
+      "excluded": "대화형 모드, ADR-051·053: pi config 선택기 화면(cli/config-selector.ts)의 키 입력 시험이다."
     }
   },
   "test/config-value-migration.test.ts": {
     "config value env var syntax migration > leaves uppercase auth.json API key values unchanged": {
-      "deferred": "구성값 환경 변수 문법 이전(migrations.ts)은 Rust core에 대응 코드가 없음. 이전 도구의 이식 여부를 w-core가 정할 때 옮김"
+      "excluded": "ADR-004: 옛 데이터 이전(migrations.ts)은 기능 범위에서 제외했다. Pixy는 시작할 때 파일을 이전하지 않는다."
     },
     "config value env var syntax migration > does not throw on malformed models.json during migrations": {
-      "deferred": "구성값 환경 변수 문법 이전(migrations.ts)은 Rust core에 대응 코드가 없음. 이전 도구의 이식 여부를 w-core가 정할 때 옮김"
+      "excluded": "ADR-004: 옛 데이터 이전(migrations.ts)은 기능 범위에서 제외했다. Pixy는 시작할 때 파일을 이전하지 않는다."
     },
     "config value env var syntax migration > does not throw on blank models.json during migrations": {
-      "deferred": "구성값 환경 변수 문법 이전(migrations.ts)은 Rust core에 대응 코드가 없음. 이전 도구의 이식 여부를 w-core가 정할 때 옮김"
+      "excluded": "ADR-004: 옛 데이터 이전(migrations.ts)은 기능 범위에서 제외했다. Pixy는 시작할 때 파일을 이전하지 않는다."
     },
     "config value env var syntax migration > leaves uppercase models.json API key and header values unchanged": {
-      "deferred": "구성값 환경 변수 문법 이전(migrations.ts)은 Rust core에 대응 코드가 없음. 이전 도구의 이식 여부를 w-core가 정할 때 옮김"
+      "excluded": "ADR-004: 옛 데이터 이전(migrations.ts)은 기능 범위에서 제외했다. Pixy는 시작할 때 파일을 이전하지 않는다."
     }
   },
   "test/suite/regressions/5661-uppercase-header-values.test.ts": {
     "regression #5661: uppercase models.json header values > keeps uppercase header strings as literals during startup migrations": {
-      "deferred": "구성값 환경 변수 문법 이전(migrations.ts)은 Rust core에 대응 코드가 없음. 이전 도구의 이식 여부를 w-core가 정할 때 옮김"
+      "excluded": "ADR-004: 옛 데이터 이전(migrations.ts)은 기능 범위에서 제외했다. Pixy는 시작할 때 파일을 이전하지 않는다."
     }
   },
   "test/config.test.ts": {
@@ -6191,7 +5947,7 @@
   },
   "test/suite/regressions/2791-fswatch-error-crash.test.ts": {
     "issue #2791 fs.watch error event crashes process > process should survive an error event on the theme FSWatcher": {
-      "deferred": "대화형 TUI(ADR-051·053) 담당: 테마 파일 감시기(fs.watch)는 대화형 모드 테마 모듈의 기능이고 Rust에는 대응 모듈이 아직 없다."
+      "excluded": "대화형 모드, ADR-051·053: 테마 파일 감시기는 initTheme(…, appMode === \"interactive\")로 대화형 모드에서만 켜진다. print·JSON·RPC 경로에는 감시기가 없다."
     }
   },
   "test/suite/regressions/2860-replaced-session-context.test.ts": {

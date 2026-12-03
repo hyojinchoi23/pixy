@@ -21,6 +21,7 @@ use super::shared::{
 use super::truncate::{DEFAULT_MAX_BYTES, format_size, truncate_head};
 use crate::core::extensions::types::{ExtensionToolContext, ToolDefinition};
 use crate::utils::git_excludes::global_git_excludes;
+use crate::utils::paths::strip_verbatim_prefix;
 use crate::utils::platform::HostPlatform;
 
 pub const FIND_TOOL_SYSTEM_PROMPT_CONTRIBUTION: SystemPromptContribution =
@@ -212,7 +213,22 @@ fn strip_leading_dot_slash(pattern: &str) -> &str {
     rest
 }
 
+fn normalize_match_path(platform: HostPlatform, path: &str) -> String {
+    if !platform.is_windows() {
+        return path.to_owned();
+    }
+    let normalized = path.replace('\\', "/");
+    if !normalized.starts_with("//?/") {
+        return normalized;
+    }
+    let native = normalized.replace('/', "\\");
+    strip_verbatim_prefix(Path::new(&native))
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
 fn run_find(request: &FindRequest, signal: &CancellationToken) -> Result<FindOutcome, String> {
+    let platform = HostPlatform::current();
     let mut builder = WalkBuilder::new(&request.search_path);
     builder
         .hidden(false)
@@ -251,9 +267,10 @@ fn run_find(request: &FindRequest, signal: &CancellationToken) -> Result<FindOut
             Some(matcher) => match request.mode {
                 MatchMode::BaseName => matcher.is_match(entry.file_name()),
                 MatchMode::RelativePath => matcher.is_match(&relative),
-                MatchMode::AbsolutePath => {
-                    matcher.is_match(entry.path().to_string_lossy().replace('\\', "/"))
-                }
+                MatchMode::AbsolutePath => matcher.is_match(normalize_match_path(
+                    platform,
+                    &entry.path().to_string_lossy(),
+                )),
             },
         };
         if !matched {
@@ -396,11 +413,7 @@ pub async fn execute_find(
         throw_if_aborted(signal)?;
 
         let platform = HostPlatform::current();
-        let normalized = if platform.is_windows() {
-            pattern.replace('\\', "/")
-        } else {
-            pattern.to_owned()
-        };
+        let normalized = normalize_match_path(platform, pattern);
         let effective_pattern = strip_leading_dot_slash(&normalized);
         let is_path_pattern = effective_pattern.contains('/');
         let ignore_case = effective_pattern == effective_pattern.to_lowercase();
@@ -505,4 +518,31 @@ pub fn create_find_tool_definition(options: Option<&FindToolOptions>) -> ToolDef
         },
     );
     definition
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GlobBuilder, HostPlatform, normalize_match_path};
+
+    #[test]
+    fn absolute_globs_match_equivalent_windows_path_forms() {
+        for (pattern, candidate) in [
+            ("//?/C:/work/app/lib/*.ts", r"C:\work\app\lib\b.ts"),
+            ("C:/work/app/lib/*.ts", r"\\?\C:\work\app\lib\b.ts"),
+            (
+                "//?/UNC/server/share/app/lib/*.ts",
+                r"\\server\share\app\lib\b.ts",
+            ),
+        ] {
+            let matcher = GlobBuilder::new(&normalize_match_path(HostPlatform::Win32, pattern))
+                .literal_separator(true)
+                .build()
+                .unwrap()
+                .compile_matcher();
+            assert!(
+                matcher.is_match(normalize_match_path(HostPlatform::Win32, candidate)),
+                "{pattern} should match {candidate}"
+            );
+        }
+    }
 }

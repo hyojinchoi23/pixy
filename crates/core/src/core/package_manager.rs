@@ -729,6 +729,38 @@ impl DefaultPackageManager {
         Ok(path.filter(|path| path.exists()))
     }
 
+    pub fn build_no_matching_package_message(&self, source: &str, configured: &[String]) -> String {
+        match self.find_suggested_configured_source(source, configured) {
+            Some(suggestion) => {
+                format!("No matching package found for {source}. Did you mean {suggestion}?")
+            }
+            None => format!("No matching package found for {source}"),
+        }
+    }
+
+    fn find_suggested_configured_source(
+        &self,
+        source: &str,
+        configured: &[String],
+    ) -> Option<String> {
+        let trimmed = crate::utils::text::trim_js(source);
+        configured
+            .iter()
+            .find(|configured| match self.parse_source(configured) {
+                ParsedSource::Npm(npm) => trimmed == npm.name || trimmed == npm.spec,
+                ParsedSource::Git(git) => {
+                    let shorthand = format!("{}/{}", git.host, git.path);
+                    trimmed == shorthand
+                        || git
+                            .r#ref
+                            .as_ref()
+                            .is_some_and(|reference| trimmed == format!("{shorthand}@{reference}"))
+                }
+                ParsedSource::Local(_) => false,
+            })
+            .cloned()
+    }
+
     pub fn list_configured_packages(&self) -> Result<Vec<ConfiguredPackage>, PackageManagerError> {
         let (global, project) = {
             let settings = self.settings.lock();

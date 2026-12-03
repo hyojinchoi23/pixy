@@ -159,7 +159,15 @@ pub struct ModelProvider {
     pub fetch_deferred: Option<Arc<ProviderFetchDeferred>>,
     pub cancel_deferred: Option<Arc<ProviderCancelDeferred>>,
     pub refresh_models: Option<Arc<ProviderRefreshModels>>,
+    pub available_models: Option<Arc<ProviderAvailableModels>>,
 }
+
+/// Model ids a credential makes available, keyed by model type; `None` keeps every model.
+pub type ProviderAvailableModels = dyn Fn(
+        Option<&pixy_ai::auth::types::Credential>,
+    ) -> Option<std::collections::HashSet<(pixy_ai::types::ModelType, String)>>
+    + Send
+    + Sync;
 
 impl ModelProvider {
     pub fn new(id: &str, name: &str, auth: ProviderAuth) -> Self {
@@ -182,6 +190,7 @@ impl ModelProvider {
             fetch_deferred: None,
             cancel_deferred: None,
             refresh_models: None,
+            available_models: None,
         }
     }
 
@@ -708,12 +717,23 @@ impl ApiKeyAuth for ConfiguredApiKey {
         self.inherited.name()
     }
 
+    fn has_login(&self) -> bool {
+        true
+    }
+
     fn login<'a>(
         &'a self,
         interaction: &'a dyn AuthInteraction,
         signal: &'a CancellationToken,
     ) -> AuthFuture<'a, ApiKeyCredential> {
-        self.inherited.login(interaction, signal)
+        if self.inherited.has_login() {
+            return self.inherited.login(interaction, signal);
+        }
+        Box::pin(async move {
+            env_api_key_auth("API key", &[])
+                .login(interaction, signal)
+                .await
+        })
     }
 
     fn check<'a>(

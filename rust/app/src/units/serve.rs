@@ -12,11 +12,12 @@ pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
     if argv.get(1)?.to_str()? != "serve" {
         return None;
     }
-    if argv.len() > 2 {
+    let trace_timing = argv.len() == 3 && argv[2].to_str() == Some("--trace-timing");
+    if argv.len() > 2 && !trace_timing {
         eprintln!("Usage: pixy serve");
         return Some(ExitCode::from(2));
     }
-    Some(match run() {
+    Some(match run(trace_timing) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("pixy serve: {message}");
@@ -25,8 +26,11 @@ pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
     })
 }
 
-fn run() -> Result<(), String> {
-    let Snapshot { cwd, env } = snapshot().ok_or("The process environment is not readable")?;
+fn run(trace_timing: bool) -> Result<(), String> {
+    let Snapshot { cwd, env } = snapshot()
+        .ok()
+        .flatten()
+        .ok_or("The process environment is not readable")?;
     let home = env
         .get("HOME")
         .or_else(|| env.get("USERPROFILE"))
@@ -53,7 +57,9 @@ fn run() -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|error| error.to_string())?;
-    let host = Host::new(HostConfig::new(environment, package_dir));
+    let mut config = HostConfig::new(environment, package_dir);
+    config.trace_timing = trace_timing;
+    let host = Host::new(config);
     eprintln!("pixy serve: listening on {}", address.display());
     runtime
         .block_on(pixy_serve::run(host, shutdown_signal()))

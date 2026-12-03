@@ -11,7 +11,11 @@ use pixy_core::{
         output_guard::{OutputGuard, StdioOutputSink},
         session_environment::SessionEnvironment,
     },
-    main::entry::{EntryIo, EntryOutcome, EntryRequest, run_entry},
+    main::{
+        DELETED_CWD_MESSAGE,
+        entry::{EntryIo, EntryOutcome, EntryRequest, run_entry},
+        startup_cwd,
+    },
     utils::shell::DetachedChildTracker,
 };
 
@@ -26,12 +30,14 @@ pub(super) struct Snapshot {
 }
 
 #[allow(clippy::disallowed_methods)]
-pub(super) fn snapshot() -> Option<Snapshot> {
-    let cwd = std::env::current_dir().ok()?;
+pub(super) fn snapshot() -> std::io::Result<Option<Snapshot>> {
+    let Some(cwd) = startup_cwd(std::env::current_dir())? else {
+        return Ok(None);
+    };
     let env = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
         .collect();
-    Some(Snapshot { cwd, env })
+    Ok(Some(Snapshot { cwd, env }))
 }
 
 fn stderr_color(env: &HashMap<String, String>) -> bool {
@@ -78,10 +84,10 @@ pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    let Some(Snapshot { cwd, mut env }) = snapshot() else {
-        return fail(
-            "The current working directory no longer exists. Change to an existing directory and try again.",
-        );
+    let Snapshot { cwd, mut env } = match snapshot() {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => return fail(DELETED_CWD_MESSAGE),
+        Err(error) => return fail(&error.to_string()),
     };
     env.remove("OSC7577_TOKEN");
     if env

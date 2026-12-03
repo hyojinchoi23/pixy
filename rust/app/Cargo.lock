@@ -1842,6 +1842,7 @@ dependencies = [
  "indexmap",
  "percent-encoding",
  "pixy-schema",
+ "pixy-telemetry",
  "rand 0.9.5",
  "regex",
  "regress",
@@ -1988,6 +1989,7 @@ dependencies = [
  "parking_lot",
  "pixy-core",
  "pixy-serve-client",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -2001,6 +2003,18 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+]
+
+[[package]]
+name = "pixy-telemetry"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "indexmap",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

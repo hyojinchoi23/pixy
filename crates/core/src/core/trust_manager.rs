@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::utils::{
-    paths::{PathInputOptions, canonicalize_path, paths_equal},
+    paths::{PathInputOptions, canonicalize_path, paths_equal_for_platform},
     text::strip_bom,
 };
 
@@ -68,9 +68,10 @@ fn find_trust_file_keys(
     environment: &SessionEnvironment,
     data: &TrustFile,
     path: &Path,
+    windows: bool,
 ) -> Vec<String> {
     data.keys()
-        .filter(|key| paths_equal(Path::new(key), path, environment))
+        .filter(|key| paths_equal_for_platform(Path::new(key), path, environment, windows))
         .cloned()
         .collect()
 }
@@ -79,10 +80,11 @@ fn find_nearest_trust_entry(
     environment: &SessionEnvironment,
     data: &TrustFile,
     cwd: &Path,
+    windows: bool,
 ) -> Option<ProjectTrustStoreEntry> {
     let mut current = normalize_cwd(environment, cwd);
     loop {
-        for key in find_trust_file_keys(environment, data, &current) {
+        for key in find_trust_file_keys(environment, data, &current, windows) {
             if let Some(decision) = data.get(&key).and_then(Value::as_bool) {
                 return Some(ProjectTrustStoreEntry {
                     path: key,
@@ -224,6 +226,14 @@ fn with_trust_file_lock<T>(
 }
 
 pub fn has_trust_requiring_project_resources(environment: &SessionEnvironment, cwd: &Path) -> bool {
+    has_trust_requiring_project_resources_on(environment, cwd, cfg!(windows))
+}
+
+pub fn has_trust_requiring_project_resources_on(
+    environment: &SessionEnvironment,
+    cwd: &Path,
+    windows: bool,
+) -> bool {
     let home = environment
         .env("HOME")
         .filter(|value| !value.is_empty())
@@ -246,7 +256,8 @@ pub fn has_trust_requiring_project_resources(environment: &SessionEnvironment, c
     }
     loop {
         let agents_skills = current.join(".agents").join("skills");
-        if !paths_equal(&agents_skills, &user_agents_skills, environment) && agents_skills.exists()
+        if !paths_equal_for_platform(&agents_skills, &user_agents_skills, environment, windows)
+            && agents_skills.exists()
         {
             return true;
         }
@@ -260,13 +271,19 @@ pub fn has_trust_requiring_project_resources(environment: &SessionEnvironment, c
 pub struct ProjectTrustStore {
     environment: SessionEnvironment,
     trust_path: PathBuf,
+    windows: bool,
 }
 
 impl ProjectTrustStore {
     pub fn new(environment: &SessionEnvironment, agent_dir: &Path) -> Self {
+        Self::new_on(environment, agent_dir, cfg!(windows))
+    }
+
+    pub fn new_on(environment: &SessionEnvironment, agent_dir: &Path, windows: bool) -> Self {
         Self {
             environment: environment.clone(),
             trust_path: resolve_in(environment, agent_dir).join("trust.json"),
+            windows,
         }
     }
 
@@ -277,7 +294,12 @@ impl ProjectTrustStore {
     pub fn get_entry(&self, cwd: &Path) -> Result<Option<ProjectTrustStoreEntry>, TrustStoreError> {
         with_trust_file_lock(&self.trust_path, || {
             let data = read_trust_file(&self.trust_path)?;
-            Ok(find_nearest_trust_entry(&self.environment, &data, cwd))
+            Ok(find_nearest_trust_entry(
+                &self.environment,
+                &data,
+                cwd,
+                self.windows,
+            ))
         })
     }
 
@@ -293,7 +315,7 @@ impl ProjectTrustStore {
             let mut data = read_trust_file(&self.trust_path)?;
             for update in decisions {
                 let key = normalize_cwd(&self.environment, &update.path);
-                for existing in find_trust_file_keys(&self.environment, &data, &key) {
+                for existing in find_trust_file_keys(&self.environment, &data, &key, self.windows) {
                     data.remove(&existing);
                 }
                 if let Some(decision) = update.decision {

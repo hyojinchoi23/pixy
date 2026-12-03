@@ -69,6 +69,10 @@ impl ApiKeyAuth for AnthropicApiKeyAuth {
         "Anthropic API key"
     }
 
+    fn has_login(&self) -> bool {
+        true
+    }
+
     fn login<'a>(
         &'a self,
         interaction: &'a dyn AuthInteraction,

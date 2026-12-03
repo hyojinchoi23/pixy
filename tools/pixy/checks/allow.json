@@ -5,7 +5,8 @@
   "envAccess": [
     "rust/app/src/units/entry.rs",
     "rust/app/src/original.rs",
-    "crates/core/tests/it/common/host.rs"
+    "crates/core/tests/it/common/host.rs",
+    "crates/ai/src/bin/pixy-ai.rs"
   ],
   "quickjsCrates": [
     "crates/codemode",

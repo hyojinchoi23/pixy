@@ -171,13 +171,16 @@ impl Client {
             .unwrap();
     }
 
-    async fn recv(&mut self) -> Value {
-        let line = tokio::time::timeout(WAIT, self.reader.next_line())
+    async fn recv_line(&mut self) -> String {
+        tokio::time::timeout(WAIT, self.reader.next_line())
             .await
             .expect("timed out waiting for a message")
             .unwrap()
-            .expect("connection closed");
-        serde_json::from_str(&line).unwrap()
+            .expect("connection closed")
+    }
+
+    async fn recv(&mut self) -> Value {
+        serde_json::from_str(&self.recv_line().await).unwrap()
     }
 
     async fn request(&mut self, value: Value) -> Value {
@@ -293,6 +296,37 @@ async fn two_clients_use_two_sessions_at_once() {
 
     let listed = one.request(json!({"id": "l", "type": "host.list"})).await;
     assert_eq!(listed["data"]["sessions"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn event_lines_are_the_rpc_line_with_session_and_seq_appended() {
+    let dir = TempDir::new().unwrap();
+    let host = host_with(dir.path(), mock_llm(Duration::ZERO), 4096);
+    let mut client = Client::connect(&host).await;
+    let session = client.create(&project(dir.path(), "a"), json!({})).await;
+    client
+        .send(json!({"id": "1", "type": "prompt", "session": session, "message": "alpha-prompt"}))
+        .await;
+    let mut checked = 0;
+    loop {
+        let line = client.recv_line().await;
+        let mut wire: serde_json::Map<String, Value> = serde_json::from_str(&line).unwrap();
+        if wire["type"] == "response" {
+            continue;
+        }
+        let keys: Vec<&String> = wire.keys().collect();
+        assert_eq!(&keys[keys.len() - 2..], ["session", "seq"], "{line}");
+        let seq = wire.remove("seq").unwrap();
+        let session = wire.remove("session").unwrap();
+        wire.insert("session".into(), session);
+        wire.insert("seq".into(), seq);
+        assert_eq!(pixy_serve::protocol::encode(&Value::Object(wire)), line);
+        checked += 1;
+        if line.starts_with("{\"type\":\"agent_end\"") {
+            break;
+        }
+    }
+    assert!(checked > 3);
 }
 
 #[tokio::test]

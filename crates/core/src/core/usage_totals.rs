@@ -1,6 +1,7 @@
 use std::borrow::Borrow;
 
 use indexmap::IndexMap;
+use pixy_ai::types::Usage;
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -92,4 +93,34 @@ pub fn get_usage_cost_breakdown<E: Borrow<Value>>(entries: &[E]) -> Vec<UsageCos
         .collect();
     breakdown.sort_by(|a, b| b.cost.total_cmp(&a.cost));
     breakdown
+}
+
+/// Sum of two usages, keeping the optional token splits when either side reports them.
+pub fn combine_usage(first: &Usage, second: &Usage) -> Usage {
+    let sum = |left: Option<i64>, right: Option<i64>| {
+        (left.is_some() || right.is_some()).then(|| left.unwrap_or(0) + right.unwrap_or(0))
+    };
+    let mut cost = pixy_ai::types::UsageCost {
+        input: first.cost.input + second.cost.input,
+        output: first.cost.output + second.cost.output,
+        cache_read: first.cost.cache_read + second.cost.cache_read,
+        cache_write: first.cost.cache_write + second.cost.cache_write,
+        total: first.cost.total + second.cost.total,
+        total_from_provider: None,
+    };
+    cost.total_from_provider = Some(
+        first.cost.total_from_provider == Some(true)
+            && second.cost.total_from_provider == Some(true),
+    );
+    Usage {
+        input: first.input + second.input,
+        output: first.output + second.output,
+        cache_read: first.cache_read + second.cache_read,
+        cache_write: first.cache_write + second.cache_write,
+        cache_write_1h: sum(first.cache_write_1h, second.cache_write_1h),
+        reasoning: sum(first.reasoning, second.reasoning),
+        image_output: sum(first.image_output, second.image_output),
+        total_tokens: first.total_tokens + second.total_tokens,
+        cost,
+    }
 }

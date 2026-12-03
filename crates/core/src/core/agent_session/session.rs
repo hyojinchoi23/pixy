@@ -95,7 +95,7 @@ pub(super) struct State {
     pub extensions_bound: bool,
     pub host_agent_loop: Option<Arc<dyn AgentLoopDriver>>,
     pub next_agent_loop: Option<Arc<dyn AgentLoopDriver>>,
-    pub nested_calls: super::nested::NestedCalls,
+    pub nested_calls: Arc<crate::core::nested_tool_calls::NestedToolCallRunner>,
     pub next_listener_id: u64,
     pub queued_image_messages: HashSet<usize>,
     pub normalized_queued_messages: HashMap<usize, AgentMessage>,
@@ -246,7 +246,7 @@ impl AgentSession {
             extensions_bound: false,
             host_agent_loop: config.agent_loop,
             next_agent_loop: None,
-            nested_calls: super::nested::NestedCalls::default(),
+            nested_calls: Arc::default(),
             next_listener_id: 0,
             queued_image_messages: HashSet::new(),
             normalized_queued_messages: HashMap::new(),
@@ -450,6 +450,16 @@ impl AgentSession {
 
     pub fn system_prompt(&self) -> String {
         self.inner.system_prompt()
+    }
+
+    pub fn export_to_jsonl(&self, output_path: Option<&Path>) -> std::io::Result<PathBuf> {
+        let session = self.inner.session_manager.lock();
+        crate::core::session_export::export_session_to_jsonl(
+            &**session,
+            output_path,
+            &self.inner.environment,
+            None,
+        )
     }
 
     fn export_theme(&self) -> crate::core::export_html::ExportTheme {

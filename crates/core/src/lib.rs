@@ -5,4 +5,5 @@ pub mod extensions;
 #[path = "main/mod.rs"]
 pub mod main;
 pub mod modes;
+pub mod package_manager_cli;
 pub mod utils;

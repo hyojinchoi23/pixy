@@ -637,3 +637,96 @@ async fn retries_provider_network_error_failures() {
     assert_eq!(harness.faux.state().call_count, 2);
     assert_eq!(*events.lock(), ["start:1", "end:true"]);
 }
+
+#[tokio::test]
+async fn retries_the_turn_without_the_failed_partial_response_or_re_running_completed_tools() {
+    let error_message = "Codex error: Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.";
+    let runs = Arc::new(Mutex::new(0usize));
+    let counter = runs.clone();
+    let record = text_tool("record", move |_args| {
+        let counter = counter.clone();
+        Box::pin(async move {
+            *counter.lock() += 1;
+            Ok(text_result("completed once"))
+        })
+    });
+    let harness = create_harness(HarnessOptions {
+        tools: vec![record],
+        settings: Some(retry_settings(2, 0)),
+        ..Default::default()
+    })
+    .await;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    let unsubscribe = harness.session.subscribe(move |event| match event {
+        AgentSessionEvent::AutoRetryStart {
+            attempt,
+            error_message,
+            ..
+        } => sink.lock().push(format!("start:{attempt}:{error_message}")),
+        AgentSessionEvent::AutoRetryEnd {
+            success, attempt, ..
+        } => sink.lock().push(format!("end:{success}:{attempt}")),
+        _ => {}
+    });
+    std::mem::forget(unsubscribe);
+    let retry_saw_error = Arc::new(Mutex::new(None));
+    let seen = retry_saw_error.clone();
+    harness.set_responses(vec![
+        faux_assistant_message(
+            vec![faux_tool_call(
+                "record",
+                json!({}),
+                Some("completed_call".to_owned()),
+            )],
+            FauxAssistantMessageOptions {
+                stop_reason: Some(StopReason::ToolUse),
+                ..Default::default()
+            },
+        )
+        .into(),
+        faux_assistant_message(
+            vec![faux_thinking("unfinished thinking")],
+            FauxAssistantMessageOptions {
+                stop_reason: Some(StopReason::Error),
+                error_message: Some(error_message.to_owned()),
+                ..Default::default()
+            },
+        )
+        .into(),
+        FauxResponseStep::Factory(Arc::new(move |request| {
+            *seen.lock() = Some(request.context.messages.iter().any(|message| {
+                matches!(message, pixy_ai::types::Message::Assistant(assistant)
+                    if assistant.stop_reason == StopReason::Error)
+            }));
+            Box::pin(async {
+                Ok(faux_assistant_message(
+                    "recovered",
+                    FauxAssistantMessageOptions::default(),
+                ))
+            })
+        })),
+    ]);
+
+    prompt(&harness, "test").await.unwrap();
+
+    assert_eq!(harness.faux.state().call_count, 3);
+    assert_eq!(*runs.lock(), 1);
+    assert_eq!(*retry_saw_error.lock(), Some(false));
+    assert_eq!(
+        *events.lock(),
+        [format!("start:1:{error_message}"), "end:true:1".to_owned()]
+    );
+    let last_text = harness
+        .session
+        .messages()
+        .iter()
+        .rev()
+        .find_map(|message| {
+            serde_json::to_value(message)
+                .ok()
+                .filter(|value| value["role"] == "assistant")
+        })
+        .and_then(|value| value["content"][0]["text"].as_str().map(str::to_owned));
+    assert_eq!(last_text.as_deref(), Some("recovered"));
+}

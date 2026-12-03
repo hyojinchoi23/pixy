@@ -6,8 +6,9 @@ use std::{
 use parking_lot::Mutex;
 
 use crate::{
+    cli::project_trust::create_project_trust_context,
     core::{
-        extensions::{ExtensionMode, ProjectTrustContext},
+        extensions::ExtensionMode,
         project_trust::{
             DefaultProjectTrust, ResolveProjectTrustedOptions, resolve_project_trusted,
         },
@@ -19,7 +20,7 @@ use crate::{
         settings_manager::{SettingsManager, SettingsManagerCreateOptions},
         trust_manager::{ProjectTrustStore, has_trust_requiring_project_resources},
     },
-    main::commands::{SharedSettings, saved_trust},
+    package_manager_cli::{SharedSettings, saved_trust},
 };
 
 pub struct CommandSettings {
@@ -90,11 +91,10 @@ pub async fn create_command_settings(
                         trust_override: None,
                         default_project_trust: Some(default_trust),
                         runner: Some(&runner),
-                        project_trust_context: ProjectTrustContext {
-                            cwd: resolver_cwd,
-                            mode: ExtensionMode::Print,
-                            ui: None,
-                        },
+                        project_trust_context: create_project_trust_context(
+                            resolver_cwd,
+                            ExtensionMode::Print,
+                        ),
                         on_extension_error: Some(&report),
                     })
                     .await
@@ -128,11 +128,10 @@ pub async fn create_command_settings(
             trust_override,
             default_project_trust: Some(default_trust),
             runner: None,
-            project_trust_context: ProjectTrustContext {
-                cwd: cwd.to_owned(),
-                mode: ExtensionMode::Print,
-                ui: None,
-            },
+            project_trust_context: create_project_trust_context(
+                cwd.to_owned(),
+                ExtensionMode::Print,
+            ),
             on_extension_error: Some(&report),
         })
         .await

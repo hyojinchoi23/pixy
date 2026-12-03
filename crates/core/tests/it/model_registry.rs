@@ -1664,3 +1664,116 @@ async fn catalog_models_keep_the_key_order_of_their_catalog() {
 
     assert_eq!(wire_keys(&model), expected);
 }
+
+#[tokio::test]
+async fn stored_api_key_env_propagates_to_request_auth_and_resolves_headers() {
+    let fixture = Fixture::new();
+    fixture.write(&json!({"cloudflare-ai-gateway": {
+        "headers": {"x-account": "$CLOUDFLARE_ACCOUNT_ID"},
+    }}));
+    let env: pixy_ai::types::ProviderEnv = [
+        ("CLOUDFLARE_API_KEY", "stored-cf-token"),
+        ("CLOUDFLARE_ACCOUNT_ID", "stored-account"),
+        ("CLOUDFLARE_GATEWAY_ID", "stored-gateway"),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+    .collect();
+    let mut runtime = ModelRuntime::create(
+        &fixture.env,
+        CreateModelRuntimeOptions {
+            credentials: Some(storage([(
+                "cloudflare-ai-gateway".into(),
+                Credential::ApiKey(ApiKeyCredential {
+                    key: Some("$CLOUDFLARE_API_KEY".into()),
+                    env: Some(env),
+                }),
+            )])),
+            models_path: ModelsPath::File(fixture.path()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let registry = ModelRegistry::new(&mut runtime);
+    let model = models_for(&registry, "cloudflare-ai-gateway")
+        .into_iter()
+        .next()
+        .expect("a Cloudflare AI Gateway model");
+
+    let auth = registry.get_api_key_and_headers(&model).await.unwrap();
+
+    assert_eq!(auth.api_key, None);
+    let headers: Vec<(&str, Option<&str>)> = auth
+        .headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_deref()))
+        .collect();
+    assert_eq!(
+        headers,
+        [
+            ("cf-aig-authorization", Some("Bearer stored-cf-token")),
+            ("Authorization", None),
+            ("x-api-key", None),
+            ("x-account", Some("stored-account")),
+        ]
+    );
+    let env: Vec<(&str, &str)> = auth
+        .env
+        .iter()
+        .flatten()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    assert_eq!(
+        env,
+        [
+            ("CLOUDFLARE_ACCOUNT_ID", "stored-account"),
+            ("CLOUDFLARE_GATEWAY_ID", "stored-gateway"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn get_available_filters_github_copilot_oauth_models_to_account_picker_availability() {
+    let fixture = Fixture::new();
+    let copilot_model = {
+        let mut probe = fixture.runtime().await;
+        let registry = ModelRegistry::new(&mut probe);
+        models_for(&registry, "github-copilot")
+            .into_iter()
+            .next()
+            .expect("Expected at least one GitHub Copilot model")
+            .id
+            .clone()
+    };
+    let mut extra = serde_json::Map::new();
+    extra.insert("availableModelIds".into(), json!([copilot_model]));
+    let mut runtime = ModelRuntime::create(
+        &fixture.env,
+        CreateModelRuntimeOptions {
+            credentials: Some(storage([(
+                "github-copilot".into(),
+                Credential::OAuth(pixy_ai::auth::types::OAuthCredential {
+                    refresh: "github-access-token".into(),
+                    access: "tid=test;exp=9999999999;proxy-ep=proxy.individual.githubcopilot.com;"
+                        .into(),
+                    expires: 4_102_444_800_000.0,
+                    extra,
+                }),
+            )])),
+            models_path: ModelsPath::File(fixture.path()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let registry = ModelRegistry::new(&mut runtime);
+
+    let available: Vec<String> = registry
+        .get_available()
+        .into_iter()
+        .filter(|model| model.provider == "github-copilot")
+        .map(|model| model.id.clone())
+        .collect();
+    assert_eq!(available, [copilot_model]);
+}

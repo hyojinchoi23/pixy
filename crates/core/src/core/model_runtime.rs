@@ -62,6 +62,7 @@ use super::{
     model_config::{ConfiguredModel, ModelConfig, ModelsJsonModel},
     models_store::{
         FileModelsStore, InMemoryCodingAgentModelsStore, ModelsStore, ModelsStoreContext,
+        ModelsStoreEntry,
     },
     provider_composer::{
         AuthSource, AuthStatus, ModelProvider, ModifyModelsHook, ProviderConfigInput,
@@ -317,6 +318,7 @@ impl ApiKeyAuth for VirtualApiKey {
 struct ProviderAvailability {
     auth: Option<AuthCheck>,
     stored: bool,
+    models: Option<std::collections::HashSet<(ModelType, String)>>,
 }
 
 mod catalog_refresh;
@@ -327,8 +329,8 @@ pub use catalog_refresh::{
 };
 pub use credential_sync::{
     CredentialOperation, CredentialOperationError, CredentialSynchronizationError,
-    SharedRefreshOptions, SharedRefreshResult, login_shared, logout_shared, refresh_shared,
-    remove_runtime_api_key_shared, set_runtime_api_key_shared,
+    SharedRefreshOptions, SharedRefreshResult, list_credentials_shared, login_shared,
+    logout_shared, refresh_shared, remove_runtime_api_key_shared, set_runtime_api_key_shared,
 };
 
 pub type HttpSettingsSource = Arc<dyn Fn() -> Option<(Option<String>, Option<u64>)> + Send + Sync>;
@@ -671,6 +673,14 @@ impl ModelRuntime {
                     },
                 )
                 .await?;
+            let entry = match entry {
+                Some(entry) => Some(entry),
+                None if catalog_mode(&config, id) == CatalogMode::Gateway => {
+                    self.import_legacy_radius_catalog(id, auth_options.signal.as_ref())
+                        .await?
+                }
+                None => None,
+            };
             let catalog = match entry {
                 Some(entry) => restore_catalog(
                     id,
@@ -697,6 +707,38 @@ impl ModelRuntime {
         self.rebuild_providers(false);
         self.refresh_availability(options.providers, auth_options)
             .await
+    }
+
+    async fn import_legacy_radius_catalog(
+        &self,
+        id: &str,
+        signal: Option<&CancellationToken>,
+    ) -> AuthResultValue<Option<ModelsStoreEntry>> {
+        let options = || AuthOperationOptions {
+            signal: signal.cloned(),
+        };
+        let credential = self.credentials.read_persistent(id, options()).await?;
+        let Some(Credential::OAuth(credential)) = credential else {
+            return Ok(None);
+        };
+        let legacy = pixy_ai::providers::radius_config::get_radius_models(id, Some(&credential));
+        if legacy.is_empty() {
+            return Ok(None);
+        }
+        let entry = ModelsStoreEntry {
+            models: legacy.iter().map(AnyModel::to_value).collect(),
+            last_modified: None,
+            checked_at: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0.0, |elapsed| elapsed.as_millis() as f64),
+            ),
+            etag: None,
+        };
+        self.models_store
+            .write(id, entry.clone(), options())
+            .await?;
+        Ok(Some(entry))
     }
 
     async fn refresh_extension_models(
@@ -906,6 +948,7 @@ impl ModelRuntime {
                     .or_insert(ProviderAvailability {
                         auth: None,
                         stored: false,
+                        models: None,
                     });
             if availability.auth.is_none() {
                 availability.auth = Some(AuthCheck {
@@ -959,6 +1002,7 @@ impl ModelRuntime {
                             auth_type,
                         }),
                         stored: self.stored_providers.contains(id),
+                        models: None,
                     },
                 );
                 self.provisional_availability.insert(id.clone());
@@ -1076,6 +1120,7 @@ impl ModelRuntime {
                 .or_insert(ProviderAvailability {
                     auth: None,
                     stored: false,
+                    models: None,
                 })
                 .auth
                 .get_or_insert_with(|| AuthCheck {
@@ -1336,15 +1381,24 @@ impl ModelRuntime {
         Ok(self
             .get_models(provider)
             .into_iter()
-            .filter(|model| self.has_configured_auth(&model.provider))
+            .filter(|model| self.model_available(&model.provider, ModelType::Chat, &model.id))
             .collect())
     }
 
     pub fn get_available_snapshot(&self) -> Vec<Arc<ConfiguredModel>> {
         self.get_models(None)
             .into_iter()
-            .filter(|model| self.has_configured_auth(&model.provider))
+            .filter(|model| self.model_available(&model.provider, ModelType::Chat, &model.id))
             .collect()
+    }
+
+    fn model_available(&self, provider: &str, model_type: ModelType, id: &str) -> bool {
+        self.has_configured_auth(provider)
+            && self
+                .availability
+                .get(provider)
+                .and_then(|entry| entry.models.as_ref())
+                .is_none_or(|models| models.contains(&(model_type, id.to_owned())))
     }
 
     pub fn has_configured_auth(&self, provider: &str) -> bool {
@@ -1546,7 +1600,7 @@ impl ModelRuntime {
     ) -> Vec<AnyModel> {
         self.get_models_of_type(model_type, provider)
             .into_iter()
-            .filter(|model| self.has_configured_auth(model.provider()))
+            .filter(|model| self.model_available(model.provider(), model.model_type(), model.id()))
             .collect()
     }
 
@@ -2229,6 +2283,37 @@ static COPILOT_IDS: LazyLock<Arc<std::collections::HashSet<String>>> = LazyLock:
     Arc::new(ids)
 });
 
+fn native_available_models(
+    native: Arc<dyn pixy_ai::models::Provider>,
+) -> Option<Arc<crate::core::provider_composer::ProviderAvailableModels>> {
+    if !native.has_filter_models() && !native.has_filter_all_models() {
+        return None;
+    }
+    Some(Arc::new(move |credential| {
+        let all = native.get_all_models().ok()?;
+        let allowed: Vec<AnyModel> = if native.has_filter_all_models() {
+            native
+                .filter_all_models(all, credential)
+                .unwrap_or_default()
+        } else {
+            let chat: std::collections::HashSet<String> = native
+                .filter_models(native.get_models().ok()?, credential)
+                .iter()
+                .map(|model| model.id.clone())
+                .collect();
+            all.into_iter()
+                .filter(|model| model.model_type() != ModelType::Chat || chat.contains(model.id()))
+                .collect()
+        };
+        Some(
+            allowed
+                .iter()
+                .map(|model| (model.model_type(), model.id().to_owned()))
+                .collect(),
+        )
+    }))
+}
+
 fn builtins(
     supplied: Option<Vec<ConfiguredModel>>,
     context: &Arc<dyn AuthContext>,
@@ -2366,6 +2451,7 @@ fn builtins(
         if let Some(native) = native_provider(shared.id) {
             provider.images = native.images();
             provider.classifier = native.classifier();
+            provider.available_models = native_available_models(native);
         }
         providers.insert(shared.id.to_owned(), provider);
     }
@@ -2380,6 +2466,10 @@ struct CatalogApiKey {
 impl ApiKeyAuth for CatalogApiKey {
     fn name(&self) -> &str {
         &self.name
+    }
+
+    fn has_login(&self) -> bool {
+        true
     }
 
     fn login<'a>(
@@ -2555,9 +2645,14 @@ async fn probe_availability(
             None => None,
         },
     };
+    let models = provider
+        .available_models
+        .as_ref()
+        .and_then(|available| available(credential.as_ref()));
     Ok(ProviderAvailability {
         auth,
         stored: credential.is_some(),
+        models,
     })
 }
 

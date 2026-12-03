@@ -108,6 +108,10 @@ impl ApiKeyAuth for CloudflareAuth {
         "Cloudflare API key"
     }
 
+    fn has_login(&self) -> bool {
+        true
+    }
+
     fn login<'a>(
         &'a self,
         interaction: &'a dyn AuthInteraction,

@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::{BufRead, Write},
     path::PathBuf,
     sync::{Arc, Mutex, PoisonError},
@@ -8,13 +9,30 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    auth::context::EnvContext,
     auth::types::{
-        AuthError, AuthErrorKind, AuthEvent, AuthFuture, AuthInteraction, AuthPrompt, LoginOptions,
+        AuthContext, AuthError, AuthErrorKind, AuthEvent, AuthFuture, AuthInteraction, AuthPrompt,
+        LoginOptions,
     },
     models::Provider,
 };
 
 pub const AUTH_FILE: &str = "auth.json";
+
+pub struct EnvironmentSnapshot {
+    pub env: HashMap<String, String>,
+    pub cwd: PathBuf,
+}
+
+pub fn environment_context(snapshot: EnvironmentSnapshot) -> Arc<dyn AuthContext> {
+    let EnvironmentSnapshot { env, cwd } = snapshot;
+    let home = env
+        .get("HOME")
+        .or_else(|| env.get("USERPROFILE"))
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from);
+    Arc::new(EnvContext::new(move |name: &str| env.get(name).cloned(), home).with_working_dir(cwd))
+}
 
 pub struct CliContext {
     pub providers: Vec<Arc<dyn Provider>>,

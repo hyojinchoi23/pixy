@@ -33,6 +33,19 @@ FOOTPRINT_LINE = re.compile(r"Footprint:\s*([\d.]+)\s*(B|KB|MB|GB)")
 PROMPT = "run the check"
 DETAIL = False
 TURN = True
+HOST_TRACE = True
+RAW = []
+TIMING_LINE = re.compile(r"pixy serve: timing session=(\S+) event=(\S+) t_us=(\d+)")
+
+
+def read_host_timing(path):
+    marks = {}
+    with open(path, errors="replace") as handle:
+        for line in handle:
+            match = TIMING_LINE.search(line)
+            if match:
+                marks.setdefault(match.group(1), {})[match.group(2)] = int(match.group(3))
+    return marks
 
 
 def tree_pids(root_pid, pgid=None):
@@ -122,9 +135,11 @@ def pixy_run(binary, root, count, settle):
     base = os.path.join(root, f"pixy-{count}")
     scenario_home, _ = baseline.agent_home(base, "tool-bash")
     started = time.perf_counter()
+    trace_path = os.path.join(base, "serve.stderr")
+    trace_file = open(trace_path, "w") if HOST_TRACE else None
     proc = subprocess.Popen(
-        [binary, "serve"], env=serve.serve_env(scenario_home), stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        [binary, "serve"] + (["--trace-timing"] if HOST_TRACE else []), env=serve.serve_env(scenario_home), stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=trace_file or subprocess.DEVNULL, start_new_session=True,
     )
     try:
         endpoint = os.path.join(scenario_home, ".pixy", "agent", "serve.sock")
@@ -147,9 +162,12 @@ def pixy_run(binary, root, count, settle):
             sessions.append(reply["data"]["session"])
         first_event = []
         settled = []
+        observed_us = {}
+        sent_us = {}
         if sessions and TURN:
             sent = time.perf_counter()
             for session in sessions:
+                sent_us[session] = time.time_ns() // 1000
                 link.send({"id": f"p-{session}", "type": "prompt", "session": session, "message": PROMPT})
             digest = {s: False for s in sessions}
             seen_first = set()
@@ -174,6 +192,7 @@ def pixy_run(binary, root, count, settle):
                         raise SystemExit(f"pixy session {session} settled without a digest")
                     done.add(session)
                     settled.append(now)
+                    observed_us[session] = time.time_ns() // 1000
         time.sleep(settle)
         result = sample_roots([(proc.pid, os.getpgid(proc.pid))])
         result.update({
@@ -182,10 +201,33 @@ def pixy_run(binary, root, count, settle):
             "settled_ms": statistics.median(settled) if settled else None,
             "last_settled_ms": max(settled) if settled else None,
         })
+        host_ms = []
+        publish_ms = []
+        raw = []
+        marks = read_host_timing(trace_path) if HOST_TRACE and sessions and TURN else {}
+        for session in sessions:
+            mark = marks.get(session, {})
+            record = {"session": session, "sent_us": sent_us.get(session), "observed_us": observed_us.get(session)}
+            record.update({"host_recv_us": mark.get("prompt_received"), "host_settled_us": mark.get("agent_settled")})
+            if record["host_recv_us"] is not None and record["host_settled_us"] is not None:
+                record["host_turn_ms"] = (record["host_settled_us"] - record["host_recv_us"]) / 1000
+                host_ms.append(record["host_turn_ms"])
+            if record["host_settled_us"] is not None and record["observed_us"] is not None:
+                record["publish_to_client_ms"] = (record["observed_us"] - record["host_settled_us"]) / 1000
+                publish_ms.append(record["publish_to_client_ms"])
+            raw.append(record)
+        if host_ms:
+            result["host_turn_ms"] = statistics.median(host_ms)
+            result["host_turn_last_ms"] = max(host_ms)
+        if publish_ms:
+            result["publish_to_client_ms"] = statistics.median(publish_ms)
+        RAW.append({"product": "pixy", "count": count, "base": base, "sessions": raw})
         return result
     finally:
         proc.kill()
         proc.wait()
+        if trace_file:
+            trace_file.close()
 
 
 def pi_run(cmd, root, count, settle):
@@ -332,6 +374,7 @@ def jcode_run(binary, root, count, settle, api_base):
             out = debug_cmd(dbg_sock, f"create_session:{work}")
             ids.append(json.loads(out)["session_id"])
         settled = []
+        per_session = {}
         errors = []
         last = {}
         if ids and TURN:
@@ -340,7 +383,9 @@ def jcode_run(binary, root, count, settle, api_base):
             def one(sid):
                 try:
                     debug_cmd(dbg_sock, f"message:{PROMPT}", sid, timeout=120)
-                    settled.append((time.perf_counter() - sent) * 1000)
+                    elapsed = (time.perf_counter() - sent) * 1000
+                    settled.append(elapsed)
+                    per_session[sid] = elapsed
                 except Exception as exc:
                     errors.append(str(exc)[:200])
 
@@ -356,6 +401,7 @@ def jcode_run(binary, root, count, settle, api_base):
             last["tool_rows"] = sum(1 for m in hist if isinstance(m, dict) and m.get("role") == "tool")
             if "digest=" not in last["response"] or last["tool_rows"] < 1:
                 raise SystemExit(f"jcode turn did not match scenario: {last}")
+        RAW.append({"product": "jcode", "count": count, "base": base, "sessions": [{"session": sid, "settled_ms": per_session.get(sid)} for sid in ids]})
         time.sleep(settle)
         result = sample_roots([(server.pid, pgid)])
         result.update({
@@ -386,10 +432,14 @@ def main():
     parser.add_argument("--detail", action="store_true")
     parser.add_argument("--no-turn", action="store_true")
     parser.add_argument("--skip-pi", action="store_true")
+    parser.add_argument("--alternate-order", action="store_true", help="swap which product runs first on every other run")
+    parser.add_argument("--no-host-trace", action="store_true", help="run pixy serve without --trace-timing")
+    parser.add_argument("--raw-out", help="write per-session raw records of every run as JSON")
     args = parser.parse_args()
-    global DETAIL, TURN
+    global DETAIL, TURN, HOST_TRACE
     DETAIL = args.detail
     TURN = not args.no_turn
+    HOST_TRACE = not args.no_host_trace
     if platform.system() != "Darwin":
         raise SystemExit("footprint measurement is macOS only")
     root = tempfile.mkdtemp(prefix="pjb-", dir="/tmp")
@@ -397,8 +447,20 @@ def main():
     try:
         for count in args.counts:
             row = {}
-            row["pixy"] = summarize([pixy_run(args.pixy, os.path.join(root, f"r{r}"), count, args.settle) for r in range(args.runs)])
-            row["jcode"] = summarize([jcode_run(args.jcode, os.path.join(root, f"r{r}"), count, args.settle, args.api_base) for r in range(args.runs)])
+            runs = {"pixy": [], "jcode": []}
+            for r in range(args.runs):
+                order = ["pixy", "jcode"]
+                if args.alternate_order and r % 2 == 1:
+                    order.reverse()
+                for product in order:
+                    run_root = os.path.join(root, f"r{r}")
+                    if product == "pixy":
+                        runs["pixy"].append(pixy_run(args.pixy, run_root, count, args.settle))
+                    else:
+                        runs["jcode"].append(jcode_run(args.jcode, run_root, count, args.settle, args.api_base))
+                    RAW[-1]["run"] = r
+            row["pixy"] = summarize(runs["pixy"])
+            row["jcode"] = summarize(runs["jcode"])
             if count > 0 and not args.skip_pi and TURN:
                 row["pi"] = summarize([pi_run(args.pi, os.path.join(root, f"r{r}"), count, args.settle) for r in range(args.runs)])
             out["results"][str(count)] = row
@@ -407,6 +469,9 @@ def main():
     finally:
         shutil.rmtree(root, ignore_errors=True)
     out["load_end"] = os.getloadavg()[0]
+    if args.raw_out:
+        with open(args.raw_out, "w") as handle:
+            json.dump({"order": "alternating" if args.alternate_order else "fixed", "runs": RAW}, handle, indent=1)
     print(json.dumps(out, indent=2))
 
 

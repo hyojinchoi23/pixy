@@ -249,3 +249,51 @@ fn rejects_settings_values_that_runtime_accessors_reject() {
     assert_eq!(manager.get_http_idle_timeout_ms().expect("idle"), 0.0);
     assert!(manager.get_websocket_connect_timeout_ms().is_ok());
 }
+
+#[test]
+fn accepts_schema_in_mcp_json_and_keeps_it_when_mcp_saves_a_change() {
+    use pixy_core::extensions::mcp::config::{
+        LoadMcpConfigOptions, McpServerConfigPatch, load_mcp_config, update_mcp_server_config,
+    };
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("mcp.json");
+    let schema = "https://pi.dev/schemas/mcp.schema.json";
+    fs::write(
+        &path,
+        json!({ "$schema": schema, "mcpServers": { "docs": { "command": "server" } } }).to_string(),
+    )
+    .unwrap();
+
+    let loaded = load_mcp_config(&LoadMcpConfigOptions {
+        agent_dir: dir.path().to_owned(),
+        cwd: dir.path().to_owned(),
+        project_trusted: false,
+        config_dir_name: ".pi".to_owned(),
+    });
+    assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+    assert_eq!(
+        loaded
+            .servers
+            .iter()
+            .map(|server| server.name.as_str())
+            .collect::<Vec<_>>(),
+        ["docs"]
+    );
+
+    update_mcp_server_config(
+        &path,
+        "docs",
+        &McpServerConfigPatch {
+            enabled: Some(false),
+            exposure: None,
+        },
+        false,
+    )
+    .unwrap();
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        saved,
+        json!({ "$schema": schema, "mcpServers": { "docs": { "command": "server", "enabled": false } } })
+    );
+}

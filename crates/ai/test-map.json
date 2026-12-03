@@ -1698,15 +1698,9 @@
     "uuidv7 > accepts timestamp boundary 281474976710655": "tests/it/uuid.rs::accepts_timestamp_boundary_281474976710655",
     "uuidv7 > rejects invalid timestamp -1": "tests/it/uuid.rs::rejects_invalid_timestamp_minus_one",
     "uuidv7 > rejects invalid timestamp 281474976710656": "tests/it/uuid.rs::rejects_invalid_timestamp_281474976710656",
-    "uuidv7 > rejects invalid timestamp 1.5": {
-      "excluded": "Rust UuidV7Generator::next는 i64를 받아 정수가 아닌 값(1.5·NaN·Infinity)이 타입으로 표현되지 않음. 범위 밖 값은 -1·2^48 시험이 확인함"
-    },
-    "uuidv7 > rejects invalid timestamp NaN": {
-      "excluded": "Rust UuidV7Generator::next는 i64를 받아 정수가 아닌 값(1.5·NaN·Infinity)이 타입으로 표현되지 않음. 범위 밖 값은 -1·2^48 시험이 확인함"
-    },
-    "uuidv7 > rejects invalid timestamp Infinity": {
-      "excluded": "Rust UuidV7Generator::next는 i64를 받아 정수가 아닌 값(1.5·NaN·Infinity)이 타입으로 표현되지 않음. 범위 밖 값은 -1·2^48 시험이 확인함"
-    }
+    "uuidv7 > rejects invalid timestamp 1.5": "tests/it/uuid.rs::rejects_invalid_timestamp_1_5",
+    "uuidv7 > rejects invalid timestamp NaN": "tests/it/uuid.rs::rejects_invalid_timestamp_nan",
+    "uuidv7 > rejects invalid timestamp Infinity": "tests/it/uuid.rs::rejects_invalid_timestamp_infinity"
   },
   "test/compat-env.test.ts": {
     "compat legacy API fallback > dispatches unknown providers through the legacy API registry": {

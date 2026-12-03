@@ -160,6 +160,18 @@ pub fn with_client_identity(
     ClientIdentityModels { models, identity }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SharedModelsError;
+
+impl std::fmt::Display for SharedModelsError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .write_str("the wrapped Models is shared and cannot be changed through this wrapper")
+    }
+}
+
+impl std::error::Error for SharedModelsError {}
+
 impl std::ops::Deref for ClientIdentityModels {
     type Target = crate::models::Models;
 
@@ -169,6 +181,37 @@ impl std::ops::Deref for ClientIdentityModels {
 }
 
 impl ClientIdentityModels {
+    fn models_mut(&mut self) -> Result<&mut crate::models::Models, SharedModelsError> {
+        std::sync::Arc::get_mut(&mut self.models).ok_or(SharedModelsError)
+    }
+
+    pub fn set_provider(
+        &mut self,
+        provider: std::sync::Arc<dyn crate::models::Provider>,
+    ) -> Result<(), SharedModelsError> {
+        self.models_mut()?.set_provider(provider);
+        Ok(())
+    }
+
+    pub fn set_provider_auth(
+        &mut self,
+        provider_id: impl Into<String>,
+        auth: crate::auth::types::ProviderAuth,
+    ) -> Result<(), SharedModelsError> {
+        self.models_mut()?.set_provider_auth(provider_id, auth);
+        Ok(())
+    }
+
+    pub fn delete_provider(&mut self, id: &str) -> Result<(), SharedModelsError> {
+        self.models_mut()?.delete_provider(id);
+        Ok(())
+    }
+
+    pub fn clear_providers(&mut self) -> Result<(), SharedModelsError> {
+        self.models_mut()?.clear_providers();
+        Ok(())
+    }
+
     fn merged(&self, request: &ClientIdentity) -> ClientIdentity {
         merge_client_identity(&self.identity, request)
     }

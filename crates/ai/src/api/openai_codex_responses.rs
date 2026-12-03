@@ -138,7 +138,12 @@ pub fn stream(
                 if disabled {
                     websocket::record_sse_fallback(&resources, cache_session);
                 } else {
-                    let request_id = session_id.clone().unwrap_or_else(websocket::uuid_v7);
+                    let request_id = match session_id.clone() {
+                        Some(id) => id,
+                        None => resources
+                            .next_uuid_v7()
+                            .map_err(|error| StreamError::new(error.to_string()))?,
+                    };
                     let ws_headers = websocket::websocket_headers(&headers, &request_id);
                     let mut retried_limit = false;
                     let mut retried_continuation = false;

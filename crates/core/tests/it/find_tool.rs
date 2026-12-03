@@ -14,7 +14,7 @@ use pixy_core::{
         path_utils::FileFuture,
         truncate::{TruncationOptions, truncate_head},
     },
-    utils::platform::HostPlatform,
+    utils::{paths::strip_verbatim_prefix, platform::HostPlatform},
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -336,7 +336,7 @@ async fn lists_directories_with_a_trailing_slash_and_reports_missing_search_path
         error,
         format!(
             "[fd error]: Search path '{}' is not a directory.",
-            fixture.root().join("missing").display()
+            strip_verbatim_prefix(&fixture.root().join("missing")).display()
         )
     );
 }

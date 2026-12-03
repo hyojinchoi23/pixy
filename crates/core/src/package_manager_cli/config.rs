@@ -2,12 +2,10 @@ use std::path::Path;
 
 use crate::{
     core::session_environment::SessionEnvironment,
-    main::{
-        commands::{
-            report_settings_errors,
-            trust::{CommandSettingsOptions, create_command_settings},
-        },
-        console::{Console, Style},
+    main::console::{Console, Style},
+    package_manager_cli::{
+        command_settings::{CommandSettingsOptions, create_command_settings},
+        report_settings_errors,
     },
 };
 

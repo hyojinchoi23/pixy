@@ -367,6 +367,14 @@ pub async fn login_shared(
     Ok(credential)
 }
 
+pub async fn list_credentials_shared(
+    runtime: &Mutex<ModelRuntime>,
+    options: AuthOperationOptions,
+) -> AuthResultValue<Vec<pixy_ai::auth::types::CredentialInfo>> {
+    let credentials = runtime.lock().credentials.clone();
+    credentials.list(options).await
+}
+
 pub async fn logout_shared(
     runtime: &Mutex<ModelRuntime>,
     provider_id: &str,

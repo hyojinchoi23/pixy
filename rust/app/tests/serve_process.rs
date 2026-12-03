@@ -107,9 +107,13 @@ struct Host {
 
 impl Host {
     fn start(home: &Path, agent: &Path) -> Self {
+        Self::start_with(home, agent, &[], Stdio::null())
+    }
+
+    fn start_with(home: &Path, agent: &Path, args: &[&str], stderr: Stdio) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut command = Command::new(env!("CARGO_BIN_EXE_pixy"));
-        command.arg("serve").env_clear();
+        command.arg("serve").args(args).env_clear();
         for (name, value) in windows_runtime_env() {
             command.env(name, value);
         }
@@ -119,7 +123,7 @@ impl Host {
             .env("RUST_ANYTHING_REPO", root.canonicalize().unwrap())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .unwrap();
         Self { child }
@@ -389,4 +393,46 @@ async fn a_live_host_replays_what_a_dropped_client_connection_missed() {
         seqs[0] <= 2,
         "events missed while disconnected were not replayed: {seqs:?}"
     );
+}
+
+async fn timing_log(trace: bool) -> (String, String) {
+    let dir = TempDir::new().unwrap();
+    let home = project(dir.path(), "home");
+    let agent = dir.path().join("agent");
+    write_models(&agent, mock_llm(Duration::ZERO));
+    let log = dir.path().join("serve.stderr");
+    let args: &[&str] = if trace { &["--trace-timing"] } else { &[] };
+    let _host = Host::start_with(
+        &home,
+        &agent,
+        args,
+        Stdio::from(fs::File::create(&log).unwrap()),
+    );
+    let client = connect_when_ready(&endpoint_in(&agent)).await;
+    let (session, mut events) = client
+        .create(CreateOptions::new(project(dir.path(), "one")).args([
+            "--no-session",
+            "--model",
+            "mock/mock-1",
+        ]))
+        .await
+        .unwrap();
+    run_prompt(&session, &mut events, "alpha-prompt").await;
+    client.shutdown();
+    (session.id().to_owned(), fs::read_to_string(&log).unwrap())
+}
+
+#[tokio::test]
+async fn trace_timing_logs_prompt_and_settle_times_only_when_asked() {
+    let (id, traced) = timing_log(true).await;
+    for event in ["prompt_received", "agent_settled"] {
+        assert!(
+            traced.contains(&format!(
+                "pixy serve: timing session={id} event={event} t_us="
+            )),
+            "{traced}"
+        );
+    }
+    let (_, quiet) = timing_log(false).await;
+    assert!(!quiet.contains("timing"), "{quiet}");
 }

@@ -6,7 +6,10 @@ use pixy_core::{
         extensions::{ExtensionMode, ProjectTrustContext},
         project_trust::{ResolveProjectTrustedOptions, resolve_project_trusted},
         session_environment::SessionEnvironment,
-        trust_manager::{ProjectTrustStore, has_trust_requiring_project_resources},
+        trust_manager::{
+            ProjectTrustStore, has_trust_requiring_project_resources,
+            has_trust_requiring_project_resources_on,
+        },
     },
 };
 use tempfile::TempDir;
@@ -144,4 +147,42 @@ async fn two_trust_stores_in_separate_environments_do_not_share_decisions() {
     first.store().set(&first.cwd, Some(false)).unwrap();
     assert_eq!(first.store().get(&first.cwd).unwrap(), Some(false));
     assert_eq!(second.store().get(&second.cwd).unwrap(), None);
+}
+
+#[test]
+fn ignores_the_user_agents_skills_dir_when_home_differs_only_by_case_on_windows() {
+    let fx = Fx::new();
+    let mixed_case_home = fx.temp.join("Home");
+    let project = mixed_case_home.join("project");
+    fs::create_dir_all(mixed_case_home.join(".agents").join("skills")).unwrap();
+    fs::create_dir_all(&project).unwrap();
+    let lower_home = PathBuf::from(mixed_case_home.to_string_lossy().to_lowercase());
+    let environment = SessionEnvironment::new(&project, &lower_home, |_| None)
+        .with_app_config(AppConfig::from_package_json("{}").unwrap());
+
+    assert!(!has_trust_requiring_project_resources_on(
+        &environment,
+        &project,
+        true,
+    ));
+}
+
+#[test]
+fn matches_saved_decisions_regardless_of_casing_on_windows() {
+    let fx = Fx::new();
+    let project = fx.temp.join("Project-Mixed");
+    fs::create_dir_all(&project).unwrap();
+    let lower = PathBuf::from(project.to_string_lossy().to_lowercase());
+    fx.store().set(&project, Some(true)).unwrap();
+    let store = ProjectTrustStore::new_on(&fx.environment, &fx.agent, true);
+
+    assert_eq!(store.get(&lower).unwrap(), Some(true));
+    store.set(&lower, Some(false)).unwrap();
+    let saved: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&fs::read_to_string(fx.agent.join("trust.json")).unwrap()).unwrap();
+    assert_eq!(
+        saved.values().cloned().collect::<Vec<_>>(),
+        vec![serde_json::Value::Bool(false)]
+    );
+    assert_eq!(store.get(&project).unwrap(), Some(false));
 }

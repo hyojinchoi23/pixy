@@ -91,6 +91,7 @@ pub struct Session {
     state: Mutex<State>,
     closed: watch::Sender<Option<i32>>,
     requests: AtomicU64,
+    trace_timing: bool,
 }
 
 impl Session {
@@ -99,6 +100,7 @@ impl Session {
         cwd: CwdSource,
         capacity: usize,
         input: mpsc::UnboundedSender<Vec<u8>>,
+        trace_timing: bool,
     ) -> Arc<Self> {
         Arc::new(Self {
             id,
@@ -115,6 +117,7 @@ impl Session {
             }),
             closed: watch::channel(None).0,
             requests: AtomicU64::new(0),
+            trace_timing,
         })
     }
 
@@ -243,6 +246,9 @@ impl Session {
     /// so two clients may reuse the same id; the response gets the original back.
     pub fn forward(&self, client: &Client, mut command: Map<String, Value>) -> Result<(), String> {
         command.remove("session");
+        if self.trace_timing && command.get("type").and_then(Value::as_str) == Some("prompt") {
+            self.trace("prompt_received");
+        }
         let is_ui_response =
             command.get("type").and_then(Value::as_str) == Some(protocol::EXTENSION_UI_RESPONSE);
         let request = if is_ui_response {
@@ -279,7 +285,28 @@ impl Session {
         self.input.lock().take();
     }
 
+    fn trace(&self, event: &str) {
+        let micros = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_micros());
+        eprintln!(
+            "pixy serve: timing session={} event={event} t_us={micros}",
+            self.id
+        );
+    }
+
     pub(crate) fn on_output_line(&self, line: &str) {
+        if self.trace_timing && line.starts_with("{\"type\":\"agent_settled\"") {
+            self.trace("agent_settled");
+        }
+        if is_plain_event(line) {
+            self.emit_line(line);
+            return;
+        }
+        self.on_output_line_decoded(line);
+    }
+
+    fn on_output_line_decoded(&self, line: &str) {
         let Ok(Value::Object(wire)) = serde_json::from_str::<Value>(line) else {
             self.emit(json!({"type": protocol::STDERR, "text": line}));
             return;
@@ -361,6 +388,23 @@ impl Session {
         wire.insert("session".into(), json!(self.id));
         wire.insert("seq".into(), json!(seq));
         let line: Arc<str> = Arc::from(protocol::encode(&Value::Object(wire)));
+        Self::publish(&mut state, seq, line);
+    }
+
+    fn emit_line(&self, line: &str) {
+        let mut state = self.state.lock();
+        let seq = state.next_seq;
+        state.next_seq += 1;
+        let session = serde_json::to_string(&self.id).unwrap_or_default();
+        let body = line.strip_suffix('}').unwrap_or(line);
+        let separator = if body.ends_with('{') { "" } else { "," };
+        let line: Arc<str> = Arc::from(format!(
+            "{body}{separator}\"session\":{session},\"seq\":{seq}}}"
+        ));
+        Self::publish(&mut state, seq, line);
+    }
+
+    fn publish(state: &mut State, seq: u64, line: Arc<str>) {
         if state.buffer.len() >= state.capacity {
             state.buffer.pop_front();
         }
@@ -374,6 +418,56 @@ impl Session {
             }
         }
     }
+}
+
+struct EventShape {
+    plain: bool,
+}
+
+impl<'de> serde::Deserialize<'de> for EventShape {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = EventShape;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut plain_type = false;
+                let mut reserved = false;
+                while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match key.as_ref() {
+                        "type" => {
+                            let kind = map.next_value::<Value>()?;
+                            plain_type = kind.as_str().is_some_and(|kind| {
+                                kind != "response" && kind != "bash_execution_update"
+                            });
+                        }
+                        "session" | "seq" => {
+                            reserved = true;
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(EventShape {
+                    plain: plain_type && !reserved,
+                })
+            }
+        }
+        deserializer.deserialize_map(Visit)
+    }
+}
+
+fn is_plain_event(line: &str) -> bool {
+    line.ends_with('}') && serde_json::from_str::<EventShape>(line).is_ok_and(|shape| shape.plain)
 }
 
 type LineHandler = Box<dyn Fn(&str) + Send + Sync>;

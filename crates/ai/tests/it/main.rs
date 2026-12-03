@@ -21,6 +21,7 @@ mod faux_provider;
 #[path = "support/fetch.rs"]
 mod fetch;
 mod fetch_option;
+mod fetch_pool;
 mod fireworks_models;
 mod github_copilot_oauth;
 mod github_copilot_request_size_overflow;

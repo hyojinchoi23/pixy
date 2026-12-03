@@ -100,3 +100,117 @@ async fn does_not_create_an_auth_file_when_it_does_not_refresh() {
     );
     assert!(!dir.path().join("agent").join("auth.json").exists());
 }
+
+mod direct {
+    use std::sync::atomic::Ordering;
+
+    use pixy_core::cli::{
+        args::parse_args,
+        auth_check::{
+            check_provider_auth, create_auth_check_model_runtime, get_provider_credential,
+        },
+        auth_command::{AuthCommand, AuthCommandKind, parse_auth_command},
+    };
+    use tempfile::TempDir;
+
+    use crate::{
+        credential_print::{api_key, args, create_runtime, oauth, replace_codex_refresh},
+        support::storage,
+    };
+
+    #[tokio::test]
+    async fn reads_credentials_without_refreshing_oauth_when_requested() {
+        let api = create_runtime(vec![("openai", api_key("test-key"))], true).await;
+        assert_eq!(
+            get_provider_credential("openai", &api.runtime, &api.credentials, false)
+                .await
+                .as_deref(),
+            Some("test-key")
+        );
+
+        let mut fixture =
+            create_runtime(vec![("openai-codex", oauth("old-token", 0.0))], true).await;
+        let refreshed = replace_codex_refresh(&mut fixture.runtime, "fresh-token");
+
+        assert_eq!(
+            get_provider_credential(
+                "openai-codex",
+                &fixture.runtime,
+                &fixture.credentials,
+                false
+            )
+            .await
+            .as_deref(),
+            Some("old-token")
+        );
+        assert_eq!(refreshed.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn refreshes_oauth_by_default() {
+        let mut fixture =
+            create_runtime(vec![("openai-codex", oauth("old-token", 0.0))], true).await;
+        let refreshed = replace_codex_refresh(&mut fixture.runtime, "fresh-token");
+
+        let result = check_provider_auth(
+            &parse_args(&args(&["--provider", "openai-codex"])),
+            &fixture.runtime,
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.status, "ready");
+        assert_eq!(refreshed.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn accepts_optional_json_output_credential_output_and_no_refresh() {
+        assert_eq!(
+            parse_auth_command(&args(&["auth", "check", "--provider", "openai"]), "pi"),
+            Ok(Some(AuthCommand {
+                kind: AuthCommandKind::Check,
+                args: args(&["--provider", "openai"]),
+                json: false,
+                credentials: false,
+                no_refresh: false,
+                min_expiry_ms: None,
+            }))
+        );
+        assert_eq!(
+            parse_auth_command(
+                &args(&[
+                    "auth",
+                    "check",
+                    "--json",
+                    "--credentials",
+                    "--no-refresh",
+                    "--provider",
+                    "openai"
+                ]),
+                "pi"
+            ),
+            Ok(Some(AuthCommand {
+                kind: AuthCommandKind::Check,
+                args: args(&["--provider", "openai"]),
+                json: true,
+                credentials: true,
+                no_refresh: true,
+                min_expiry_ms: None,
+            }))
+        );
+    }
+
+    #[tokio::test]
+    async fn creates_an_auth_check_runtime_without_catalog_storage() {
+        let dir = TempDir::new().unwrap();
+        let environment = pixy_core::core::session_environment::SessionEnvironment::new(
+            dir.path(),
+            dir.path(),
+            |_| None,
+        );
+        let runtime = create_auth_check_model_runtime(&environment, storage([]))
+            .await
+            .unwrap();
+        assert!(runtime.get_provider("openai").is_some());
+    }
+}

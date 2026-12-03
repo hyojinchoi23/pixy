@@ -10,6 +10,7 @@ futures = "0.3"
 parking_lot = "0.12"
 pixy-core = { path = "../core" }
 pixy-serve-client = { path = "../serve-client" }
+serde = "1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }
 tokio-util = "0.7"

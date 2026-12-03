@@ -20,6 +20,7 @@ use crate::{
         initial_message::{InitialMessageInput, build_initial_message},
     },
     config::{ENV_SESSION_DIR, PackageAssets, PackageLayout, expand_tilde_path},
+    core::timings::{TimingLabel, Timings},
     core::{
         agent_session_runtime::{
             AgentSessionRuntime, AgentSessionRuntimeServices, CreateAgentSessionRuntimeFactory,
@@ -49,7 +50,8 @@ use crate::{
         session_cwd::{MissingSessionCwdError, SessionCwdIssue, get_missing_session_cwd_issue},
         session_environment::SessionEnvironment,
         session_manager::{SessionStorage, SharedSession, assert_valid_session_id},
-        settings_manager::{SettingsManager, SettingsManagerCreateOptions, SettingsScope},
+        settings_diagnostics::{collect_settings_diagnostics, deduplicate_diagnostics},
+        settings_manager::{SettingsManager, SettingsManagerCreateOptions},
         system_prompt::PromptDocsPaths,
         trust_manager::{ProjectTrustStore, has_trust_requiring_project_resources},
     },
@@ -169,41 +171,6 @@ fn error(message: String) -> AgentSessionRuntimeDiagnostic {
     diagnostic(RuntimeDiagnosticKind::Error, message)
 }
 
-fn collect_settings_diagnostics(
-    settings: &Mutex<SettingsManager>,
-) -> Vec<AgentSessionRuntimeDiagnostic> {
-    let errors = settings.lock().drain_errors();
-    errors
-        .into_iter()
-        .map(|failure| {
-            warning(match failure.path {
-                Some(path) => format!(
-                    "Invalid settings file {}: {}",
-                    path.display(),
-                    failure.error
-                ),
-                None => {
-                    let scope = match failure.scope {
-                        SettingsScope::Global => "global",
-                        SettingsScope::Project => "project",
-                    };
-                    format!("Invalid {scope} settings: {}", failure.error)
-                }
-            })
-        })
-        .collect()
-}
-
-fn deduplicate_diagnostics(
-    diagnostics: Vec<AgentSessionRuntimeDiagnostic>,
-) -> Vec<AgentSessionRuntimeDiagnostic> {
-    let mut seen = std::collections::HashSet::new();
-    diagnostics
-        .into_iter()
-        .filter(|diagnostic| seen.insert((diagnostic.kind as u8, diagnostic.message.clone())))
-        .collect()
-}
-
 fn resolve_cli_paths(paths: &Option<Vec<String>>, environment: &SessionEnvironment) -> Vec<String> {
     paths
         .iter()
@@ -276,10 +243,8 @@ async fn load_services(
         let trust_override = parsed.project_trust_override;
         let cache = context.trust_by_cwd.clone();
         let sink = trust_diagnostics.clone();
-        let project_trust_context = trust_context.unwrap_or_else(|| ProjectTrustContext {
-            cwd: cwd.clone(),
-            mode: context.mode,
-            ui: None,
+        let project_trust_context = trust_context.unwrap_or_else(|| {
+            crate::cli::project_trust::create_project_trust_context(cwd.clone(), context.mode)
         });
         trust_resolver(move |extensions: &LoadExtensionsResult| {
             let runner: Arc<ExtensionRunner> = extensions.runner.clone();
@@ -792,7 +757,7 @@ async fn run_help_or_list_models(
         _ => None,
     };
     let docs_path = Path::new(&context.docs.docs);
-    match commands::list_models::list_models(
+    match crate::cli::list_models::list_models(
         console,
         &mut services.model_runtime,
         search,
@@ -884,10 +849,20 @@ pub async fn run_entry(request: EntryRequest, io: EntryIo) -> EntryOutcome {
 async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
     let EntryRequest {
         argv,
-        mut environment,
+        environment,
         package_dir,
     } = request;
+    let mut environment = crate::cli::setup::setup_cli(environment);
     let console = Console::new(io.output.clone(), &environment);
+    let timings = Timings::from_environment(&environment);
+    timings.reset(TimingLabel::Main);
+    let print_timings = || {
+        if let Some(report) = timings.render() {
+            for line in report.strip_suffix('\n').unwrap_or(&report).split('\n') {
+                console.error(line);
+            }
+        }
+    };
     let agent_dir_arg = match apply_agent_dir_arg(&argv, &mut environment) {
         Ok(arg) => arg,
         Err(failure) => return fail(&console, &format!("Error: {failure}")),
@@ -907,14 +882,11 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
         return exit(code);
     }
     if !environment.cwd().exists() {
-        return fail(
-            &console,
-            "Error: The current working directory no longer exists. Change to an existing directory and try again.",
-        );
+        return fail(&console, &format!("Error: {}", super::DELETED_CWD_MESSAGE));
     }
-    if let Some(code) = commands::package::handle_package_command(
+    if let Some(code) = crate::package_manager_cli::handle_package_command(
         &args,
-        commands::package::PackageCommandContext {
+        crate::package_manager_cli::PackageCommandContext {
             console: &console,
             environment: &environment,
             agent_dir: &agent_dir,
@@ -924,8 +896,13 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
     {
         return exit(code);
     }
-    if let Some(code) =
-        commands::config::handle_config_command(&args, &console, &environment, &agent_dir).await
+    if let Some(code) = crate::package_manager_cli::config::handle_config_command(
+        &args,
+        &console,
+        &environment,
+        &agent_dir,
+    )
+    .await
     {
         return exit(code);
     }
@@ -957,6 +934,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
     {
         return exit(1);
     }
+    timings.time("parseArgs", TimingLabel::Main);
     if parsed.version {
         console.log(environment.app_config().version());
         return exit(0);
@@ -1085,6 +1063,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
         Ok(manager) => manager,
         Err(code) => return exit(code),
     };
+    timings.time("createSessionManager", TimingLabel::Main);
     if let Some(issue) = get_missing_session_cwd_issue(&*session_manager, &environment) {
         return fail(&console, &missing_cwd_error(issue));
     }
@@ -1106,6 +1085,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
 
     let factory = runtime_factory(environment.clone(), context, io.detached_children.clone());
     let session_manager = Arc::new(Mutex::new(session_manager));
+    timings.time("createRuntime", TimingLabel::Main);
     let runtime = match create_agent_session_runtime(
         environment.clone(),
         factory,
@@ -1125,6 +1105,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
             return fail(&console, &format!("Error: {message}"));
         }
     };
+    timings.time("createAgentSessionRuntime", TimingLabel::Main);
 
     let startup_diagnostics = deduplicate_diagnostics(
         startup_settings_diagnostics
@@ -1145,6 +1126,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
             .map(|text| trim_js(&text).to_owned())
             .filter(|text| !text.is_empty())
     };
+    timings.time("readPipedStdin", TimingLabel::Main);
     let mut parsed = (*parsed).clone();
     let mut file_text = None;
     let mut file_images: Option<Vec<ImageContent>> = None;
@@ -1166,6 +1148,8 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
         file_images,
         stdin_content: stdin_content.as_deref(),
     });
+    timings.time("prepareInitialMessage", TimingLabel::Main);
+    timings.time("resolveModelScope", TimingLabel::Main);
 
     let mut startup_diagnostics = startup_diagnostics;
     if runtime.session().model().is_none()
@@ -1191,6 +1175,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
         runtime.dispose().await;
         return exit(1);
     }
+    timings.time("createAgentSession", TimingLabel::Main);
     if is_truthy_flag(environment.env("PI_STARTUP_BENCHMARK")) {
         runtime.dispose().await;
         return fail(
@@ -1213,6 +1198,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
     }
     if app_mode == AppMode::Rpc {
         start_catalog_refresh(&runtime, &environment);
+        print_timings();
         let exit_code = run_rpc_mode(
             &runtime,
             RpcModeIo {
@@ -1224,6 +1210,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
         .await;
         return exit(exit_code);
     }
+    print_timings();
     let exit_code = run_print_mode(
         &runtime,
         PrintModeIo {

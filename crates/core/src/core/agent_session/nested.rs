@@ -1,151 +1,56 @@
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::sync::Arc;
 
-use parking_lot::Mutex;
+use futures::future::BoxFuture;
 use pixy_agent::{
     AgentContext, RunToolCallOptions, ToolCallHooks, ToolUpdateSink, run_tool_call,
-    types::{AgentToolCall, AgentToolCallOutcome, AgentToolResult, AgentToolUpdateCallback},
+    types::{AgentTool, AgentToolCall, AgentToolCallOutcome, AgentToolResult},
 };
-use pixy_ai::types::{AssistantMessage, InputContent, Usage};
-use serde_json::{Map, Value, json};
+use pixy_ai::types::{AssistantMessage, InputContent};
+use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::core::{
-    compaction::combine_usage,
     extensions::{
         ExecuteToolOptions, ToolExecutionEndEvent, ToolExecutionStartEvent,
         ToolExecutionUpdateEvent, ToolInvocation,
+    },
+    nested_tool_calls::{
+        NestedToolCallHost, NestedToolCallOptions, NestedToolExecutionEvent, NestedUpdateSink,
     },
 };
 
 use super::{session::Inner, types::AgentSessionEvent};
 
-pub(super) const MAX_CALLS: usize = 256;
-pub(super) const MAX_ARGUMENT_BYTES_PER_CALL: usize = 8 * 1024;
-pub(super) const MAX_ARGUMENT_BYTES_TOTAL: usize = 32 * 1024;
-pub(super) const MAX_ERROR_CHARS: usize = 500;
+struct SessionNestedHost(Arc<Inner>);
 
-#[derive(Default)]
-pub(super) struct Recorder {
-    calls: Vec<Map<String, Value>>,
-    started_at: Vec<Option<Instant>>,
-    complete: bool,
-    argument_bytes: usize,
-    usage: Option<Usage>,
-}
-
-impl Recorder {
-    fn new() -> Self {
-        Self {
-            complete: true,
-            ..Self::default()
-        }
+impl NestedToolCallHost for SessionNestedHost {
+    fn get_tools(&self) -> Vec<Arc<AgentTool>> {
+        self.0.callable_tools(None)
     }
 
-    fn start(&mut self, call: &AgentToolCall) -> Option<usize> {
-        if self.calls.len() >= MAX_CALLS {
-            self.complete = false;
-            return None;
-        }
-        let mut record = Map::new();
-        record.insert("id".into(), json!(call.id));
-        record.insert("name".into(), json!(call.name));
-        record.insert("status".into(), json!("unfinished"));
-        let text = serde_json::to_string(&call.arguments).unwrap_or_else(|_| "{}".into());
-        let bytes = text.len();
-        if bytes > MAX_ARGUMENT_BYTES_PER_CALL
-            || self.argument_bytes + bytes > MAX_ARGUMENT_BYTES_TOTAL
-        {
-            record.insert("argumentsBytes".into(), json!(bytes));
-            self.complete = false;
-        } else {
-            record.insert("arguments".into(), call.arguments.clone());
-            self.argument_bytes += bytes;
-        }
-        self.calls.push(record);
-        self.started_at.push(Some(Instant::now()));
-        Some(self.calls.len() - 1)
+    fn is_sequential(&self) -> bool {
+        self.0.sequential_tool_execution()
     }
 
-    fn finish(&mut self, index: Option<usize>, is_error: bool, error_text: &str) {
-        let Some(index) = index else { return };
-        let record = &mut self.calls[index];
-        record.insert(
-            "status".into(),
-            json!(if is_error { "error" } else { "ok" }),
-        );
-        let elapsed = self.started_at[index]
-            .take()
-            .map_or(0, |started| started.elapsed().as_millis() as u64);
-        record.insert("durationMs".into(), json!(elapsed));
-        if is_error && !error_text.is_empty() {
-            let truncated: String = error_text.chars().take(MAX_ERROR_CHARS).collect();
-            record.insert("error".into(), json!(truncated));
-        }
-    }
-
-    fn add_usage(&mut self, usage: &Usage) {
-        self.usage = Some(match &self.usage {
-            Some(current) => combine_usage(current, usage),
-            None => usage.clone(),
-        });
-    }
-
-    fn snapshot(&self) -> Option<Value> {
-        if self.calls.is_empty() && self.complete {
-            return None;
-        }
-        let complete =
-            self.complete && self.calls.iter().all(|call| call["status"] != "unfinished");
-        Some(json!({
-            "calls": self.calls.iter().cloned().map(Value::Object).collect::<Vec<_>>(),
-            "complete": complete,
-        }))
-    }
-}
-
-pub(super) struct CallScope {
-    recorder: Arc<Mutex<Recorder>>,
-    next_id: usize,
-    holds_queue: bool,
-}
-
-#[derive(Default)]
-pub(super) struct NestedCalls {
-    scopes: HashMap<String, CallScope>,
-    queue: Arc<tokio::sync::Mutex<()>>,
-}
-
-pub(super) struct NestedSummary {
-    pub calls: Option<Value>,
-    pub usage: Option<Usage>,
-}
-
-impl NestedCalls {
-    pub(super) fn take_record(&mut self, tool_call_id: &str) -> Option<NestedSummary> {
-        let scope = self.scopes.remove(tool_call_id)?;
-        let recorder = scope.recorder.lock();
-        Some(NestedSummary {
-            calls: recorder.snapshot(),
-            usage: recorder.usage.clone(),
+    fn run_tool_call(
+        &self,
+        tool_call: AgentToolCall,
+        parent_tool_call_id: String,
+        signal: Option<CancellationToken>,
+        on_update: NestedUpdateSink,
+    ) -> BoxFuture<'static, AgentToolCallOutcome> {
+        let inner = self.0.clone();
+        Box::pin(async move {
+            inner
+                .run_nested_tool_call(&tool_call, &parent_tool_call_id, signal, on_update)
+                .await
         })
     }
 
-    pub(super) fn clear(&mut self) {
-        self.scopes.clear();
+    fn emit(&self, event: NestedToolExecutionEvent) -> BoxFuture<'static, ()> {
+        let inner = self.0.clone();
+        Box::pin(async move { inner.emit_nested(event).await })
     }
-}
-
-fn text_of(result: &AgentToolResult) -> String {
-    result
-        .content
-        .iter()
-        .flatten()
-        .filter_map(|block| match block {
-            InputContent::Text(text) => Some(text.text.as_str()),
-            InputContent::Image(_) => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn invocation(tool_call_id: &str, tool_name: &str, parent: &Option<String>) -> ToolInvocation {
@@ -157,37 +62,52 @@ fn invocation(tool_call_id: &str, tool_name: &str, parent: &Option<String>) -> T
 }
 
 impl Inner {
-    async fn emit_nested(&self, event: AgentSessionEvent) {
-        match &event {
-            AgentSessionEvent::ToolExecutionStart {
+    async fn emit_nested(&self, event: NestedToolExecutionEvent) {
+        let event = match event {
+            NestedToolExecutionEvent::Start {
                 tool_call_id,
                 tool_name,
                 args,
                 parent_tool_call_id,
             } => {
+                let parent = Some(parent_tool_call_id);
                 self.runner()
                     .emit(ToolExecutionStartEvent {
-                        call: invocation(tool_call_id, tool_name, parent_tool_call_id),
+                        call: invocation(&tool_call_id, &tool_name, &parent),
                         args: args.clone(),
                     })
                     .await;
+                AgentSessionEvent::ToolExecutionStart {
+                    tool_call_id,
+                    tool_name,
+                    args,
+                    parent_tool_call_id: parent,
+                }
             }
-            AgentSessionEvent::ToolExecutionUpdate {
+            NestedToolExecutionEvent::Update {
                 tool_call_id,
                 tool_name,
                 args,
                 partial_result,
                 parent_tool_call_id,
             } => {
+                let parent = Some(parent_tool_call_id);
                 self.runner()
                     .emit(ToolExecutionUpdateEvent {
-                        call: invocation(tool_call_id, tool_name, parent_tool_call_id),
+                        call: invocation(&tool_call_id, &tool_name, &parent),
                         args: args.clone(),
                         partial_result: partial_result.clone(),
                     })
                     .await;
+                AgentSessionEvent::ToolExecutionUpdate {
+                    tool_call_id,
+                    tool_name,
+                    args,
+                    partial_result,
+                    parent_tool_call_id: parent,
+                }
             }
-            AgentSessionEvent::ToolExecutionEnd {
+            NestedToolExecutionEvent::End {
                 tool_call_id,
                 tool_name,
                 result,
@@ -195,17 +115,25 @@ impl Inner {
                 duration_ms,
                 parent_tool_call_id,
             } => {
+                let parent = Some(parent_tool_call_id);
                 self.runner()
                     .emit(ToolExecutionEndEvent {
-                        call: invocation(tool_call_id, tool_name, parent_tool_call_id),
+                        call: invocation(&tool_call_id, &tool_name, &parent),
                         result: result.clone(),
-                        is_error: *is_error,
-                        duration_ms: *duration_ms,
+                        is_error,
+                        duration_ms,
                     })
                     .await;
+                AgentSessionEvent::ToolExecutionEnd {
+                    tool_call_id,
+                    tool_name,
+                    result,
+                    is_error,
+                    duration_ms,
+                    parent_tool_call_id: parent,
+                }
             }
-            _ => {}
-        }
+        };
         self.emit(event);
     }
 
@@ -216,107 +144,29 @@ impl Inner {
         args: Value,
         options: ExecuteToolOptions,
     ) -> AgentToolCallOutcome {
-        let (recorder, call_id, holds_queue, queue) = {
-            let mut state = self.state.lock();
-            let nested = &mut state.nested_calls;
-            let queue = nested.queue.clone();
-            let scope = nested
-                .scopes
-                .entry(parent_id.to_owned())
-                .or_insert_with(|| CallScope {
-                    recorder: Arc::new(Mutex::new(Recorder::new())),
-                    next_id: 1,
-                    holds_queue: false,
-                });
-            let id = format!("{parent_id}/{}", scope.next_id);
-            scope.next_id += 1;
-            (scope.recorder.clone(), id, scope.holds_queue, queue)
-        };
-        let arguments = if args.is_null() {
-            Value::Object(Map::new())
-        } else {
-            args
-        };
-        let tool_call = AgentToolCall {
-            id: call_id.clone(),
-            name: name.to_owned(),
-            arguments: arguments.clone(),
-            thought_signature: None,
-            namespace: None,
-            arguments_error: None,
-        };
-        let record = recorder.lock().start(&tool_call);
-        self.emit_nested(AgentSessionEvent::ToolExecutionStart {
-            tool_call_id: call_id.clone(),
-            tool_name: name.to_owned(),
-            args: arguments.clone(),
-            parent_tool_call_id: Some(parent_id.to_owned()),
-        })
-        .await;
-
-        let tools = self.callable_tools(None);
-        let sequential = self.sequential_tool_execution();
-        let exclusive = !holds_queue
-            && (sequential
-                || tools
-                    .iter()
-                    .find(|tool| tool.declaration().name == name)
-                    .is_some_and(|tool| {
-                        tool.execution_mode
-                            == Some(pixy_agent::types::ToolExecutionMode::Sequential)
-                    }));
-        let guard = if exclusive {
-            Some(queue.lock_owned().await)
-        } else {
-            None
-        };
-        self.state.lock().nested_calls.scopes.insert(
-            call_id.clone(),
-            CallScope {
-                recorder: recorder.clone(),
-                next_id: 1,
-                holds_queue: holds_queue || exclusive,
-            },
-        );
-        let outcome = self
-            .run_nested_tool_call(
-                &tool_call,
+        let runner = self.state.lock().nested_calls.clone();
+        runner
+            .execute(
+                Arc::new(SessionNestedHost(self.clone())),
                 parent_id,
-                tools,
-                options.signal.clone(),
-                options.on_update.clone(),
+                name,
+                args,
+                NestedToolCallOptions {
+                    signal: options.signal,
+                    on_update: options.on_update,
+                },
             )
-            .await;
-        self.state.lock().nested_calls.scopes.remove(&call_id);
-        drop(guard);
-
-        {
-            let mut recorder = recorder.lock();
-            recorder.finish(record, outcome.is_error, &text_of(&outcome.result));
-            if let Some(usage) = &outcome.result.usage {
-                recorder.add_usage(usage);
-            }
-        }
-        self.emit_nested(AgentSessionEvent::ToolExecutionEnd {
-            tool_call_id: call_id,
-            tool_name: name.to_owned(),
-            result: outcome.result.clone(),
-            is_error: outcome.is_error,
-            duration_ms: outcome.duration_ms,
-            parent_tool_call_id: Some(parent_id.to_owned()),
-        })
-        .await;
-        outcome
+            .await
     }
 
     async fn run_nested_tool_call(
         self: &Arc<Self>,
         tool_call: &AgentToolCall,
         parent_id: &str,
-        tools: Vec<Arc<pixy_agent::types::AgentTool>>,
         signal: Option<CancellationToken>,
-        on_update: Option<AgentToolUpdateCallback>,
+        on_update: NestedUpdateSink,
     ) -> AgentToolCallOutcome {
+        let tools = self.callable_tools(None);
         let Some(assistant) = self.find_last_assistant_message() else {
             return AgentToolCallOutcome {
                 tool_call: tool_call.clone(),
@@ -337,29 +187,10 @@ impl Inner {
             tools: Some(state.tools),
         };
         let hooks = self.tool_call_hooks(Some(parent_id.to_owned()));
-        let weak = Arc::downgrade(self);
-        let call = tool_call.clone();
-        let parent = parent_id.to_owned();
         let sink: ToolUpdateSink = Arc::new(move |partial| {
-            let weak = weak.clone();
-            let call = call.clone();
-            let parent = parent.clone();
             let on_update = on_update.clone();
             Box::pin(async move {
-                if let Some(on_update) = &on_update {
-                    on_update(partial.clone());
-                }
-                if let Some(inner) = weak.upgrade() {
-                    inner
-                        .emit_nested(AgentSessionEvent::ToolExecutionUpdate {
-                            tool_call_id: call.id.clone(),
-                            tool_name: call.name.clone(),
-                            args: call.arguments.clone(),
-                            partial_result: partial,
-                            parent_tool_call_id: Some(parent),
-                        })
-                        .await;
-                }
+                on_update(partial).await;
                 Ok(())
             })
         });

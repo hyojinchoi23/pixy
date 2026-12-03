@@ -915,7 +915,7 @@ async fn reports_a_committed_logout_whose_synchronization_failed_without_provide
             .await
             .unwrap_err();
 
-        let message = pixy_core::main::commands::auth::logout_failure_message("Leaky", &error);
+        let message = pixy_core::cli::auth_logout::logout_failure_message("Leaky", &error);
         assert_eq!(
             message,
             "Credentials removed for Leaky, but local model state could not be synchronized: Credential logout committed for leaky-logout, but local synchronization failed"

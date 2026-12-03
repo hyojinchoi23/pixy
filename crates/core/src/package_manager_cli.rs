@@ -12,14 +12,37 @@ use crate::{
         session_environment::SessionEnvironment,
         source_info::SourceScope,
     },
-    main::{
-        commands::{
-            SharedSettings, report_settings_errors,
-            trust::{CommandSettingsOptions, create_command_settings},
-        },
-        console::{Console, Style},
+    core::{
+        settings_manager::{SettingsManager, SettingsScope},
+        trust_manager::ProjectTrustStore,
     },
+    main::console::{Console, Style},
 };
+
+pub mod command_settings;
+pub mod config;
+
+use command_settings::{CommandSettingsOptions, create_command_settings};
+
+pub type SharedSettings = std::sync::Arc<parking_lot::Mutex<SettingsManager>>;
+
+pub fn report_settings_errors(console: &Console, settings: &SharedSettings, context: &str) {
+    let errors = settings.lock().drain_errors();
+    for error in errors {
+        let scope = match error.scope {
+            SettingsScope::Global => "global",
+            SettingsScope::Project => "project",
+        };
+        console.error_line(
+            Style::Yellow,
+            &format!("Warning ({context}, {scope} settings): {}", error.error),
+        );
+    }
+}
+
+pub fn saved_trust(store: &ProjectTrustStore, cwd: &std::path::Path) -> bool {
+    store.get(cwd).ok().flatten() == Some(true)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PackageCommand {
@@ -365,8 +388,18 @@ async fn refresh_with_signal(
     if result.aborted {
         return Err("Model catalog refresh timed out.".to_owned());
     }
+    report_catalog_refresh_errors(console, &app, result.errors)
+}
+
+/// Stale provider logins only skip that provider's catalog with a warning; any other failure
+/// fails the refresh.
+pub fn report_catalog_refresh_errors(
+    console: &Console,
+    app: &str,
+    errors: Vec<(String, pixy_ai::auth::types::AuthError)>,
+) -> Result<(), String> {
     let mut failures = Vec::new();
-    for (provider, error) in result.errors {
+    for (provider, error) in errors {
         if error.kind == AuthErrorKind::OAuth {
             console.error(&console.err(
                 Style::Yellow,
@@ -662,17 +695,21 @@ fn update(
                 .get_package_identity(source, None)
                 .map_err(|error| error.to_string())?;
             let mut matched = false;
-            for package in manager
+            let configured = manager
                 .list_configured_packages()
-                .map_err(|error| error.to_string())?
-            {
+                .map_err(|error| error.to_string())?;
+            for package in &configured {
                 let identity = manager
                     .get_package_identity(&package.source, Some(package.scope))
                     .map_err(|error| error.to_string())?;
                 matched |= identity == wanted;
             }
             if !matched {
-                return Err(format!("No matching package found for {source}"));
+                let sources: Vec<String> = configured
+                    .into_iter()
+                    .map(|package| package.source)
+                    .collect();
+                return Err(manager.build_no_matching_package_message(source, &sources));
             }
         }
         let remote = match &selected {
@@ -688,10 +725,11 @@ fn update(
                     )
                 }),
         };
-        if remote {
+        let offline = is_truthy(environment.env("PI_OFFLINE"));
+        if remote && !offline {
             return Ok(not_supported(console, "Updating npm and git packages"));
         }
-        if is_truthy(environment.env("PI_OFFLINE")) {
+        if offline {
             console.log(&console.out(Style::Yellow, "Skipped package updates (offline mode)"));
         } else {
             let message = match &selected {

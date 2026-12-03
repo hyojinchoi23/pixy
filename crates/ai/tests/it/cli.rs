@@ -223,3 +223,65 @@ async fn rejects_unknown_commands_providers_and_selections() {
     );
     assert!(!dir.path().join("auth.json").exists());
 }
+
+fn snapshot(env: &[(&str, &str)], cwd: &std::path::Path) -> pixy_ai::cli::EnvironmentSnapshot {
+    pixy_ai::cli::EnvironmentSnapshot {
+        env: env
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect(),
+        cwd: cwd.to_path_buf(),
+    }
+}
+
+#[test]
+fn applies_proxy_and_extra_ca_from_the_entry_environment_snapshot() {
+    let dir = tempfile::tempdir().expect("dir");
+    let certificate =
+        rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).expect("certificate");
+    std::fs::write(dir.path().join("extra.pem"), certificate.cert.pem()).expect("pem");
+
+    let context = pixy_ai::cli::environment_context(snapshot(
+        &[
+            ("HTTPS_PROXY", "http://127.0.0.1:3128"),
+            ("NODE_EXTRA_CA_CERTS", "extra.pem"),
+            ("HOME", "/home/test"),
+        ],
+        dir.path(),
+    ));
+
+    let config = context.http_config().expect("http config");
+    let target = reqwest::Url::parse("https://api.example.com/").expect("url");
+    assert_eq!(
+        config.proxy.proxy_for(&target).map(reqwest::Url::as_str),
+        Some("http://127.0.0.1:3128/")
+    );
+    assert_eq!(config.extra_ca_der.len(), 1);
+    assert_eq!(
+        context.env("HTTPS_PROXY").as_deref(),
+        Some("http://127.0.0.1:3128")
+    );
+    assert!(context.env("MISSING").is_none());
+}
+
+#[test]
+fn leaves_http_unconfigured_when_the_snapshot_has_no_proxy_or_ca() {
+    let dir = tempfile::tempdir().expect("dir");
+    let context = pixy_ai::cli::environment_context(snapshot(&[], dir.path()));
+    let config = context.http_config().expect("http config");
+    assert!(config.proxy.is_empty());
+    assert!(config.extra_ca_der.is_empty());
+}
+
+#[test]
+fn resolves_the_home_directory_from_the_snapshot() {
+    let dir = tempfile::tempdir().expect("dir");
+    let home = tempfile::tempdir().expect("home");
+    std::fs::write(home.path().join("marker"), "x").expect("marker");
+    let context = pixy_ai::cli::environment_context(snapshot(
+        &[("HOME", home.path().to_str().expect("utf8"))],
+        dir.path(),
+    ));
+    assert!(context.file_exists("~/marker"));
+    assert!(!context.file_exists("~/missing"));
+}

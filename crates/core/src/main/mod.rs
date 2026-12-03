@@ -13,6 +13,20 @@ use crate::{
     core::{session_environment::SessionEnvironment, session_manager::assert_valid_session_id},
 };
 
+pub const DELETED_CWD_MESSAGE: &str = "The current working directory no longer exists. Change to an existing directory and try again.";
+
+/// The working directory read at startup: `None` when it was deleted, which gets
+/// [`DELETED_CWD_MESSAGE`]; any other failure is returned unchanged.
+pub fn startup_cwd(
+    read: std::io::Result<std::path::PathBuf>,
+) -> std::io::Result<Option<std::path::PathBuf>> {
+    match read {
+        Ok(cwd) => Ok(Some(cwd)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AppMode {
     Rpc,

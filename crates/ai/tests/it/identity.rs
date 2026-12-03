@@ -62,7 +62,7 @@ mod models_wrapper {
             AnyModel, AssistantMessageEventStream, SimpleStreamOptions, StreamError,
             TranscriptContext,
         },
-        utils::identity::{ClientIdentity, with_client_identity},
+        utils::identity::{ClientIdentity, SharedModelsError, with_client_identity},
     };
     use serde_json::json;
 
@@ -126,22 +126,25 @@ mod models_wrapper {
             "provider": "openrouter",
             "baseUrl": "https://openrouter.ai/api/v1",
         })));
-        let mut provider = CreateProviderOptions::new(
-            "openrouter",
-            ProviderAuth {
-                api_key: Some(Arc::new(AmbientAuth)),
-                oauth: None,
-            },
-        );
-        provider.models = vec![AnyModel::Chat(model.clone())];
-        provider.api = Some(ProviderApis::Single(Arc::new(Completions)));
+        let build_provider = || {
+            let mut provider = CreateProviderOptions::new(
+                "openrouter",
+                ProviderAuth {
+                    api_key: Some(Arc::new(AmbientAuth)),
+                    oauth: None,
+                },
+            );
+            provider.models = vec![AnyModel::Chat(model.clone())];
+            provider.api = Some(ProviderApis::Single(Arc::new(Completions)));
+            create_provider(provider).expect("provider")
+        };
         let mut models = create_models(CreateModelsOptions {
             identity: Some(identity(
                 json!({"attribution": attribution("models"), "userAgent": "short"}),
             )),
             ..Default::default()
         });
-        models.set_provider(create_provider(provider).expect("provider"));
+        models.set_provider(build_provider());
         let models = Arc::new(models);
 
         let direct = send(ok_script(), async |options| {
@@ -201,6 +204,21 @@ mod models_wrapper {
                 .expect("model"),
             &model
         ));
+
+        let mut shared = with_client_identity(models.clone(), identity(json!({})));
+        assert_eq!(shared.delete_provider("openrouter"), Err(SharedModelsError));
+        assert!(models.get_provider("openrouter").is_some());
+        drop(shared);
+        drop(models);
+
+        let mut wrapped = wrapped;
+        assert_eq!(wrapped.delete_provider("openrouter"), Ok(()));
+        assert!(wrapped.get_provider("openrouter").is_none());
+        assert_eq!(wrapped.set_provider(build_provider()), Ok(()));
+        assert!(wrapped.get_provider("openrouter").is_some());
+        assert_eq!(wrapped.clear_providers(), Ok(()));
+        assert!(wrapped.get_provider("openrouter").is_none());
+        assert_eq!(wrapped.set_provider(build_provider()), Ok(()));
 
         let from_request = send(ok_script(), async |mut options| {
             options.stream.identity = identity(json!({"attribution": null}));

@@ -41,21 +41,21 @@ pub trait Fetch: Send + Sync {
 
 const BODY_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct NoProxyEntry {
     hostname: String,
     port: u32,
     wildcard: bool,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct ProxyConfig {
     http: Option<reqwest::Url>,
     https: Option<reqwest::Url>,
     no_proxy: Vec<NoProxyEntry>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct HttpConfig {
     pub proxy: ProxyConfig,
     pub idle_timeout_ms: Option<u64>,
@@ -402,13 +402,24 @@ fn options_http_config(options: &crate::types::StreamOptions) -> Result<HttpConf
 pub fn fetch_for_options(
     options: &crate::types::StreamOptions,
 ) -> Result<ReqwestFetch, StreamError> {
-    ReqwestFetch::with_config(&options_http_config(options)?)
+    pooled_fetch(options, true)
 }
 
 pub fn fetch_for_options_without_redirects(
     options: &crate::types::StreamOptions,
 ) -> Result<ReqwestFetch, StreamError> {
-    ReqwestFetch::with_config_without_redirects(&options_http_config(options)?)
+    pooled_fetch(options, false)
+}
+
+fn pooled_fetch(
+    options: &crate::types::StreamOptions,
+    follow_redirects: bool,
+) -> Result<ReqwestFetch, StreamError> {
+    let config = options_http_config(options)?;
+    match &options.session_resources {
+        Some(resources) => resources.fetch_for(&config, follow_redirects),
+        None => ReqwestFetch::build(follow_redirects, &config),
+    }
 }
 
 const MAX_REDIRECTS: usize = 10;
@@ -430,7 +441,7 @@ impl ReqwestFetch {
         Self::build(false, config)
     }
 
-    fn build(follow_redirects: bool, config: &HttpConfig) -> Result<Self, StreamError> {
+    pub(crate) fn build(follow_redirects: bool, config: &HttpConfig) -> Result<Self, StreamError> {
         let idle_timeout = match config.idle_timeout_ms {
             Some(0) => None,
             Some(ms) => Some(Duration::from_millis(ms)),

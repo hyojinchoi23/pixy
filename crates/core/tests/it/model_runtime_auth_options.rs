@@ -516,3 +516,182 @@ async fn one_shot_request_rejects_a_model_from_another_provider() {
     };
     assert!(error.to_string().contains("does not match"), "{error}");
 }
+
+mod builtin_methods {
+    use pixy_ai::auth::types::{AuthType, Credential, OAuthCredential};
+    use pixy_core::core::model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath};
+    use tempfile::{TempDir, tempdir};
+
+    use crate::support::{environment, storage};
+
+    fn oauth(access: &str, refresh: &str, expires: f64) -> Credential {
+        Credential::OAuth(OAuthCredential {
+            access: access.to_owned(),
+            refresh: refresh.to_owned(),
+            expires,
+            extra: serde_json::Map::new(),
+        })
+    }
+
+    fn later() -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as f64
+            + 60.0 * 60_000.0
+    }
+
+    async fn builtin_runtime(entries: Vec<(&str, Credential)>) -> (TempDir, ModelRuntime) {
+        let dir = tempdir().unwrap();
+        let runtime = ModelRuntime::create(
+            &environment(dir.path(), []),
+            CreateModelRuntimeOptions {
+                credentials: Some(storage(
+                    entries
+                        .into_iter()
+                        .map(|(id, credential)| (id.to_owned(), credential)),
+                )),
+                models_path: ModelsPath::Disabled,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        (dir, runtime)
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct Method {
+        auth_type: AuthType,
+        provider: String,
+        name: String,
+        method: String,
+    }
+
+    fn auth_options(runtime: &ModelRuntime, only: Option<AuthType>) -> Vec<Method> {
+        runtime
+            .get_providers()
+            .flat_map(|provider| {
+                let oauth = provider
+                    .auth
+                    .oauth
+                    .as_ref()
+                    .filter(|_| only.is_none_or(|kind| kind == AuthType::OAuth))
+                    .map(|method| Method {
+                        auth_type: AuthType::OAuth,
+                        provider: provider.id.clone(),
+                        name: provider.name.clone(),
+                        method: method.name().to_owned(),
+                    });
+                let api_key = provider
+                    .auth
+                    .api_key
+                    .as_ref()
+                    .filter(|_| only.is_none_or(|kind| kind == AuthType::ApiKey))
+                    .map(|method| Method {
+                        auth_type: AuthType::ApiKey,
+                        provider: provider.id.clone(),
+                        name: provider.name.clone(),
+                        method: method.name().to_owned(),
+                    });
+                oauth.into_iter().chain(api_key)
+            })
+            .collect()
+    }
+
+    fn has(options: &[Method], auth_type: AuthType, provider: &str, name: &str) -> bool {
+        options.iter().any(|option| {
+            option.auth_type == auth_type && option.provider == provider && option.name == name
+        })
+    }
+
+    #[tokio::test]
+    async fn projects_provider_owned_methods_names_and_status() {
+        let (_dir, runtime) = builtin_runtime(Vec::new()).await;
+        let options = auth_options(&runtime, None);
+
+        assert!(
+            options
+                .iter()
+                .any(|option| option.auth_type == AuthType::ApiKey
+                    && option.provider == "amazon-bedrock"
+                    && option.name == "Amazon Bedrock"
+                    && option.method == "AWS credentials or bearer token")
+        );
+        assert!(
+            options
+                .iter()
+                .any(|option| option.auth_type == AuthType::ApiKey
+                    && option.provider == "google-vertex"
+                    && option.name == "Google Vertex AI"
+                    && option.method == "Google Cloud credentials")
+        );
+        assert!(has(&options, AuthType::OAuth, "anthropic", "Anthropic"));
+        assert!(has(
+            &options,
+            AuthType::ApiKey,
+            "cloudflare-ai-gateway",
+            "Cloudflare AI Gateway"
+        ));
+        assert!(has(
+            &options,
+            AuthType::ApiKey,
+            "cloudflare-workers-ai",
+            "Cloudflare Workers AI"
+        ));
+        assert!(
+            auth_options(&runtime, Some(AuthType::ApiKey))
+                .iter()
+                .all(|option| option.auth_type == AuthType::ApiKey)
+        );
+        assert!(
+            auth_options(&runtime, Some(AuthType::OAuth))
+                .iter()
+                .all(|option| option.auth_type == AuthType::OAuth)
+        );
+        assert!(!options.iter().any(
+            |option| option.provider == "openai-codex" && option.auth_type == AuthType::ApiKey
+        ));
+    }
+
+    #[tokio::test]
+    async fn attaches_the_providers_active_auth_status_to_every_method_option() {
+        let (_dir, runtime) =
+            builtin_runtime(vec![("anthropic", oauth("access", "refresh", later()))]).await;
+
+        let options: Vec<Method> = auth_options(&runtime, None)
+            .into_iter()
+            .filter(|option| option.provider == "anthropic")
+            .collect();
+        assert_eq!(options.len(), 2);
+        let check = runtime
+            .check_auth("anthropic", Default::default())
+            .await
+            .unwrap()
+            .expect("anthropic auth");
+        assert_eq!(check.auth_type, AuthType::OAuth);
+    }
+
+    #[tokio::test]
+    async fn distinguishes_subscription_oauth_from_generic_oauth_sign_in() {
+        let (_dir, runtime) = builtin_runtime(vec![
+            (
+                "anthropic",
+                oauth("anthropic-access", "anthropic-refresh", later()),
+            ),
+            (
+                "openrouter",
+                oauth("openrouter-key", "", 9_007_199_254_740_991.0),
+            ),
+            ("radius", oauth("radius-access", "radius-refresh", later())),
+        ])
+        .await;
+
+        assert!(runtime.is_using_oauth("anthropic"));
+        assert!(runtime.is_using_subscription("anthropic"));
+        assert!(runtime.is_using_oauth("openrouter"));
+        assert!(!runtime.is_using_subscription("openrouter"));
+        assert!(runtime.is_using_oauth("radius"));
+        assert!(!runtime.is_using_subscription("radius"));
+    }
+}

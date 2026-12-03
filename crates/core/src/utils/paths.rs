@@ -88,6 +88,15 @@ pub fn normalize_path(
     home_dir: Option<&Path>,
     working_dir: Option<&Path>,
 ) -> io::Result<PathBuf> {
+    normalize_path_on(input, home_dir, working_dir, cfg!(windows))
+}
+
+fn normalize_path_on(
+    input: &Path,
+    home_dir: Option<&Path>,
+    working_dir: Option<&Path>,
+    windows: bool,
+) -> io::Result<PathBuf> {
     let mut path = input.to_path_buf();
     if let Some(text) = input.to_str() {
         if text.starts_with("file://") {
@@ -98,7 +107,7 @@ pub fn normalize_path(
                 if byte == b'%' {
                     match (bytes.next(), bytes.next()) {
                         (Some(b'2'), Some(b'f' | b'F')) => return Err(invalid()),
-                        (Some(b'5'), Some(b'c' | b'C')) if cfg!(windows) => return Err(invalid()),
+                        (Some(b'5'), Some(b'c' | b'C')) if windows => return Err(invalid()),
                         (Some(x), Some(y)) if x.is_ascii_hexdigit() && y.is_ascii_hexdigit() => {}
                         _ => return Err(invalid()),
                     }
@@ -109,21 +118,19 @@ pub fn normalize_path(
                 return Err(invalid());
             }
         } else if let Some(relative) = text.strip_prefix('~').filter(|rest| {
-            rest.is_empty() || rest.starts_with('/') || (cfg!(windows) && rest.starts_with('\\'))
+            rest.is_empty() || rest.starts_with('/') || (windows && rest.starts_with('\\'))
         }) {
             if let Some(home_dir) = home_dir {
-                let relative = relative.trim_start_matches(std::path::is_separator);
+                let relative =
+                    relative.trim_start_matches(|ch| ch == '/' || (windows && ch == '\\'));
                 path = if relative.is_empty() {
                     home_dir.to_owned()
                 } else {
                     normalize_components(&home_dir.join(relative))
                 };
             }
-        } else {
-            #[cfg(windows)]
-            if let Some(normalized) = normalize_windows_shell_path(text) {
-                path = normalized;
-            }
+        } else if windows && let Some(normalized) = normalize_windows_shell_path(text) {
+            path = normalized;
         }
     }
     if let Some(working_dir) = working_dir {
@@ -132,7 +139,6 @@ pub fn normalize_path(
     Ok(path)
 }
 
-#[cfg(windows)]
 fn normalize_windows_shell_path(text: &str) -> Option<PathBuf> {
     let text = text.strip_prefix('/')?;
     if text.contains('\\') {
@@ -180,13 +186,22 @@ pub(crate) fn paths_equal(
     right: &Path,
     environment: &crate::core::session_environment::SessionEnvironment,
 ) -> bool {
+    paths_equal_for_platform(left, right, environment, cfg!(windows))
+}
+
+pub(crate) fn paths_equal_for_platform(
+    left: &Path,
+    right: &Path,
+    environment: &crate::core::session_environment::SessionEnvironment,
+    windows: bool,
+) -> bool {
     let (Ok(left), Ok(right)) = (
         resolve_path(left, environment),
         resolve_path(right, environment),
     ) else {
         return false;
     };
-    if cfg!(windows) {
+    if windows {
         left.to_string_lossy().to_lowercase() == right.to_string_lossy().to_lowercase()
     } else {
         left == right
@@ -437,8 +452,17 @@ pub fn normalize_path_with(
 
 /// Resolve `input` against `base_dir` (a path or a `file:` URL), like `resolvePath(input, baseDir)`.
 pub fn resolve_path_in(input: &Path, base_dir: &Path, home_dir: &Path) -> io::Result<PathBuf> {
-    let normalized = normalize_path(input, Some(home_dir), None)?;
-    let base = normalize_path(base_dir, Some(home_dir), None)?;
+    resolve_path_in_on(input, base_dir, home_dir, cfg!(windows))
+}
+
+pub fn resolve_path_in_on(
+    input: &Path,
+    base_dir: &Path,
+    home_dir: &Path,
+    windows: bool,
+) -> io::Result<PathBuf> {
+    let normalized = normalize_path_on(input, Some(home_dir), None, windows)?;
+    let base = normalize_path_on(base_dir, Some(home_dir), None, windows)?;
     let joined = if normalized.is_absolute() {
         normalized
     } else {

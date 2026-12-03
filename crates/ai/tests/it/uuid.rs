@@ -51,8 +51,12 @@ fn generates_ordered_uuid_v7s_while_preserving_follower_timestamps() {
     let ordinary = [first, second, after_rollback, after_advance];
     let follower_timestamp = TIMESTAMP - 1_000;
     let followers = [
-        generator.next(Some(follower_timestamp)).expect("follower"),
-        generator.next(Some(follower_timestamp)).expect("follower"),
+        generator
+            .next(Some(follower_timestamp as f64))
+            .expect("follower"),
+        generator
+            .next(Some(follower_timestamp as f64))
+            .expect("follower"),
     ];
 
     for id in ordinary.iter().chain(followers.iter()) {
@@ -89,8 +93,8 @@ fn uses_fresh_randomness_for_every_uuid_tail() {
         Arc::new(move |bytes| bytes.fill(source.fetch_add(1, Ordering::SeqCst) + 1)),
     );
 
-    let first = generator.next(Some(TIMESTAMP)).expect("first");
-    let second = generator.next(Some(TIMESTAMP)).expect("second");
+    let first = generator.next(Some(TIMESTAMP as f64)).expect("first");
+    let second = generator.next(Some(TIMESTAMP as f64)).expect("second");
 
     assert_eq!(
         [&first[first.len() - 8..], &second[second.len() - 8..]],
@@ -101,7 +105,7 @@ fn uses_fresh_randomness_for_every_uuid_tail() {
 #[test]
 fn accepts_timestamp_boundary_0() {
     assert_eq!(
-        parse_timestamp(&UuidV7Generator::new().next(Some(0)).expect("uuid")),
+        parse_timestamp(&UuidV7Generator::new().next(Some(0.0)).expect("uuid")),
         0
     );
 }
@@ -111,7 +115,7 @@ fn accepts_timestamp_boundary_281474976710655() {
     assert_eq!(
         parse_timestamp(
             &UuidV7Generator::new()
-                .next(Some(MAX_UUID_V7_TIMESTAMP))
+                .next(Some(MAX_UUID_V7_TIMESTAMP as f64))
                 .expect("uuid")
         ),
         281_474_976_710_655
@@ -121,7 +125,7 @@ fn accepts_timestamp_boundary_281474976710655() {
 #[test]
 fn rejects_invalid_timestamp_minus_one() {
     assert_eq!(
-        UuidV7Generator::new().next(Some(-1)),
+        UuidV7Generator::new().next(Some(-1.0)),
         Err(UuidV7Error::TimestampOutOfRange)
     );
 }
@@ -129,7 +133,31 @@ fn rejects_invalid_timestamp_minus_one() {
 #[test]
 fn rejects_invalid_timestamp_281474976710656() {
     assert_eq!(
-        UuidV7Generator::new().next(Some(281_474_976_710_656)),
+        UuidV7Generator::new().next(Some(281_474_976_710_656.0)),
+        Err(UuidV7Error::TimestampOutOfRange)
+    );
+}
+
+#[test]
+fn rejects_invalid_timestamp_1_5() {
+    assert_eq!(
+        UuidV7Generator::new().next(Some(1.5)),
+        Err(UuidV7Error::TimestampOutOfRange)
+    );
+}
+
+#[test]
+fn rejects_invalid_timestamp_nan() {
+    assert_eq!(
+        UuidV7Generator::new().next(Some(f64::NAN)),
+        Err(UuidV7Error::TimestampOutOfRange)
+    );
+}
+
+#[test]
+fn rejects_invalid_timestamp_infinity() {
+    assert_eq!(
+        UuidV7Generator::new().next(Some(f64::INFINITY)),
         Err(UuidV7Error::TimestampOutOfRange)
     );
 }

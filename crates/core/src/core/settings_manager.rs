@@ -235,7 +235,8 @@ pub struct SettingsError {
     pub error: SettingsFailure,
 }
 
-type UpdateSettings<'a> = dyn FnMut(Option<&str>) -> Result<Option<String>, SettingsFailure> + 'a;
+pub type UpdateSettings<'a> =
+    dyn FnMut(Option<&str>) -> Result<Option<String>, SettingsFailure> + 'a;
 
 pub trait SettingsStorage: Send {
     fn with_lock(

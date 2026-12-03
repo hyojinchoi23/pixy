@@ -56,13 +56,17 @@ impl UuidV7Generator {
         }
     }
 
-    pub fn next(&mut self, timestamp_ms: Option<i64>) -> Result<String, UuidV7Error> {
-        let requested = timestamp_ms.unwrap_or_else(|| (self.now)());
-        if !(0..=MAX_UUID_V7_TIMESTAMP).contains(&requested) {
+    pub fn next(&mut self, timestamp_ms: Option<f64>) -> Result<String, UuidV7Error> {
+        let requested = timestamp_ms.unwrap_or_else(|| (self.now)() as f64);
+        if !requested.is_finite()
+            || requested.fract() != 0.0
+            || !(0.0..=MAX_UUID_V7_TIMESTAMP as f64).contains(&requested)
+        {
             return Err(UuidV7Error::TimestampOutOfRange);
         }
+        let requested = requested as i64;
         let effective = match timestamp_ms {
-            Some(timestamp) => timestamp,
+            Some(_) => requested,
             None => requested.max(self.last_ordinary_timestamp),
         };
         if timestamp_ms.is_none() {

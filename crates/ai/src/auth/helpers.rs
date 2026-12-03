@@ -31,6 +31,10 @@ impl ApiKeyAuth for EnvApiKeyAuth {
         &self.name
     }
 
+    fn has_login(&self) -> bool {
+        true
+    }
+
     fn login<'a>(
         &'a self,
         interaction: &'a dyn AuthInteraction,

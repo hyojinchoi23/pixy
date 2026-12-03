@@ -64,6 +64,10 @@ impl ApiKeyAuth for VertexAuth {
         "Google Cloud credentials"
     }
 
+    fn has_login(&self) -> bool {
+        true
+    }
+
     fn login<'a>(
         &'a self,
         interaction: &'a dyn AuthInteraction,

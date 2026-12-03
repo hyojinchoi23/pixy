@@ -999,34 +999,7 @@ pub fn prepare_compaction(
     })
 }
 
-pub fn combine_usage(first: &Usage, second: &Usage) -> Usage {
-    let sum = |left: Option<i64>, right: Option<i64>| {
-        (left.is_some() || right.is_some()).then(|| left.unwrap_or(0) + right.unwrap_or(0))
-    };
-    let mut cost = pixy_ai::types::UsageCost {
-        input: first.cost.input + second.cost.input,
-        output: first.cost.output + second.cost.output,
-        cache_read: first.cost.cache_read + second.cost.cache_read,
-        cache_write: first.cost.cache_write + second.cost.cache_write,
-        total: first.cost.total + second.cost.total,
-        total_from_provider: None,
-    };
-    cost.total_from_provider = Some(
-        first.cost.total_from_provider == Some(true)
-            && second.cost.total_from_provider == Some(true),
-    );
-    Usage {
-        input: first.input + second.input,
-        output: first.output + second.output,
-        cache_read: first.cache_read + second.cache_read,
-        cache_write: first.cache_write + second.cache_write,
-        cache_write_1h: sum(first.cache_write_1h, second.cache_write_1h),
-        reasoning: sum(first.reasoning, second.reasoning),
-        image_output: sum(first.image_output, second.image_output),
-        total_tokens: first.total_tokens + second.total_tokens,
-        cost,
-    }
-}
+pub use crate::core::usage_totals::combine_usage;
 
 pub async fn compact(
     preparation: &CompactionPreparation,

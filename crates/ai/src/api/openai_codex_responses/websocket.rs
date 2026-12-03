@@ -28,7 +28,7 @@ use crate::{
         StreamOptions, TranscriptContext,
     },
     utils::{
-        event_stream::{EventSender, now_ms},
+        event_stream::EventSender,
         http::{HttpHeaders, proxy_basic_authorization, tunnel_tls_config, websocket_http_config},
     },
 };
@@ -374,23 +374,6 @@ pub(super) fn websocket_headers(sse: &HttpHeaders, request_id: &str) -> HttpHead
     headers.insert("x-client-request-id".into(), request_id.into());
     headers.insert("session-id".into(), request_id.into());
     headers
-}
-
-pub(super) fn uuid_v7() -> String {
-    let mut bytes: [u8; 16] = rand::random();
-    let millis = u64::try_from(now_ms()).unwrap_or(0);
-    bytes[..6].copy_from_slice(&millis.to_be_bytes()[2..]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x70;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex = hex::encode(bytes);
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
 }
 
 fn socket_error(error: &WsError) -> StreamError {

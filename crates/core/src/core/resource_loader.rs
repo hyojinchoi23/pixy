@@ -539,58 +539,8 @@ fn load_context_file_from_dir(dir: &Path) -> Option<ContextFile> {
     None
 }
 
-struct GitPaths {
-    repo_dir: PathBuf,
-    common_git_dir: PathBuf,
-}
-
-fn find_git_paths(cwd: &Path) -> Option<GitPaths> {
-    let mut dir = cwd.to_owned();
-    loop {
-        let git_path = dir.join(".git");
-        if git_path.exists() {
-            let metadata = fs::metadata(&git_path).ok()?;
-            if metadata.is_file() {
-                let content = fs::read_to_string(&git_path).ok()?;
-                let content = content.trim();
-                let Some(target) = content.strip_prefix("gitdir: ") else {
-                    dir = dir.parent()?.to_owned();
-                    continue;
-                };
-                let git_dir = crate::utils::paths::normalize_components(&dir.join(target.trim()));
-                if !git_dir.join("HEAD").exists() {
-                    return None;
-                }
-                let common_file = git_dir.join("commondir");
-                let common = if common_file.exists() {
-                    crate::utils::paths::normalize_components(
-                        &git_dir.join(fs::read_to_string(&common_file).ok()?.trim()),
-                    )
-                } else {
-                    git_dir
-                };
-                return Some(GitPaths {
-                    repo_dir: dir,
-                    common_git_dir: common,
-                });
-            }
-            if metadata.is_dir() {
-                if !git_path.join("HEAD").exists() {
-                    return None;
-                }
-                return Some(GitPaths {
-                    repo_dir: dir,
-                    common_git_dir: git_path,
-                });
-            }
-            return None;
-        }
-        dir = dir.parent()?.to_owned();
-    }
-}
-
 fn find_shadowed_context_file(environment: &SessionEnvironment, cwd: &Path) -> Option<PathBuf> {
-    let git = find_git_paths(cwd)?;
+    let git = super::footer_data_provider::find_git_paths(cwd)?;
     let common_git_dir = canonicalize_path(&git.common_git_dir);
     let worktree_root = canonicalize_path(&git.repo_dir);
     let main_repo_root = common_git_dir.parent()?.to_owned();

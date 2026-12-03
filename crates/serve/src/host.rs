@@ -68,6 +68,7 @@ pub struct HostConfig {
     pub package_dir: PathBuf,
     pub event_buffer: usize,
     pub client_queue: usize,
+    pub trace_timing: bool,
 }
 
 impl HostConfig {
@@ -77,6 +78,7 @@ impl HostConfig {
             package_dir,
             event_buffer: DEFAULT_EVENT_BUFFER,
             client_queue: DEFAULT_CLIENT_QUEUE,
+            trace_timing: false,
         }
     }
 }
@@ -280,6 +282,7 @@ impl Host {
             }),
             self.config.event_buffer,
             input,
+            self.config.trace_timing,
         );
         if let Some(warning) = pixy_core::main::entry::extra_ca_warning(&environment) {
             session.on_stderr(&format!("{warning}\n"));

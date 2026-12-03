@@ -313,6 +313,10 @@ impl ApiKeyAuth for LlamaApiKeyAuth {
         "llama.cpp server"
     }
 
+    fn has_login(&self) -> bool {
+        true
+    }
+
     fn login<'a>(
         &'a self,
         interaction: &'a dyn AuthInteraction,

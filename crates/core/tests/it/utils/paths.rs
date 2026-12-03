@@ -4,7 +4,7 @@ use pixy_core::utils::{
     paths::{
         canonicalize_path, get_cwd_relative_path, get_path_comparison_key, is_local_path,
         is_path_within, normalize_path, normalize_windows_shell_path_text, paths_equal_on,
-        resolve_path_in, shorten_home_path,
+        resolve_path_in, resolve_path_in_on, shorten_home_path,
     },
     platform::HostPlatform,
 };
@@ -236,20 +236,18 @@ fn throws_for_invalid_file_urls() {
     assert!(resolve_path_in(Path::new("file:///%E0%A4%A"), &cwd(), &home()).is_err());
 }
 
-#[cfg(windows)]
 #[test]
 fn does_not_treat_windows_file_url_pathname_strings_as_native_paths() {
-    let dir = TempDir::new().unwrap();
-    let file = dir.path().join("dir").join("SKILL.md");
-    let pathname = url::Url::from_file_path(&file).unwrap().path().to_owned();
+    let url = url::Url::parse("file:///C:/dir/SKILL.md").unwrap();
+    let pathname = url.path();
     assert!(
         pathname.as_bytes()[1].is_ascii_alphabetic() && pathname.as_bytes()[2] == b':',
         "{pathname}"
     );
     let base = Path::new("E:\\project");
     assert_eq!(
-        resolve_path_in(Path::new(&pathname), base, &home()).unwrap(),
-        pixy_core::utils::paths::normalize_components(&base.join(&pathname))
+        resolve_path_in_on(Path::new(pathname), base, &home(), true).unwrap(),
+        pixy_core::utils::paths::normalize_components(&base.join(pathname))
     );
 }
 

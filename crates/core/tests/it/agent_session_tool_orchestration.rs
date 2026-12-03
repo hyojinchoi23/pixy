@@ -287,3 +287,55 @@ async fn leaves_results_without_nested_calls_unchanged() {
         .unwrap();
     assert!(!result.metadata.contains_key("nestedCalls"));
 }
+
+#[tokio::test]
+async fn registers_codemode_and_tool_search_inactive_until_they_are_named() {
+    use pixy_core::extensions::{
+        codemode::create_codemode_extension, tool_search::create_tool_search_extension,
+    };
+
+    let factories = || {
+        vec![
+            factory(create_codemode_extension(Default::default())),
+            factory(create_tool_search_extension()),
+        ]
+    };
+    let plain = create_harness(HarnessOptions {
+        extension_factories: factories(),
+        uses_default_tools: true,
+        ..Default::default()
+    })
+    .await;
+    let all: Vec<String> = plain
+        .session
+        .get_all_tools()
+        .into_iter()
+        .map(|tool| tool.name)
+        .collect();
+    assert!(all.iter().any(|name| name == "codemode"), "{all:?}");
+    assert!(all.iter().any(|name| name == "tool_search"), "{all:?}");
+    assert_eq!(
+        plain.session.get_active_tool_names(),
+        ["read", "bash", "edit", "write"]
+    );
+
+    let allowed = create_harness(HarnessOptions {
+        allowed_tool_names: Some(vec!["read".into(), "codemode".into()]),
+        extension_factories: factories(),
+        uses_default_tools: true,
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        allowed.session.get_active_tool_names(),
+        ["read", "codemode"]
+    );
+    let initial = create_harness(HarnessOptions {
+        initial_active_tool_names: Some(vec!["tool_search".into()]),
+        extension_factories: factories(),
+        uses_default_tools: true,
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(initial.session.get_active_tool_names(), ["tool_search"]);
+}
