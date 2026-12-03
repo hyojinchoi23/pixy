@@ -241,7 +241,13 @@ pub fn radius_provider(options: RadiusProviderOptions) -> Arc<dyn Provider> {
                 models.extend(catalog.image_models.iter().cloned().map(AnyModel::Image));
                 models
                     .iter()
-                    .map(|model| model.with_provider(&id))
+                    .map(|model| {
+                        if model.provider() == id {
+                            model.clone()
+                        } else {
+                            model.with_provider(&id)
+                        }
+                    })
                     .collect()
             })
             .unwrap_or_default()

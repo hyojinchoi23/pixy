@@ -1,24 +1,14 @@
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-use chrono::DateTime;
 use indexmap::IndexMap;
 use pixy_ai::{
     auth::types::{AuthError, AuthErrorKind, AuthResultValue},
+    models_generated::model_data_generated_at,
     types::AnyModel,
 };
 use serde_json::Value;
 
 use super::{model_config::ConfiguredModel, models_store::ModelsStoreEntry};
-
-const CATALOG_MANIFEST: &str =
-    include_str!("../../../../packages/ai/src/providers/data/.manifest.json");
-
-static GENERATED_AT: LazyLock<Option<f64>> = LazyLock::new(|| {
-    let manifest: Value = serde_json::from_str(CATALOG_MANIFEST).ok()?;
-    DateTime::parse_from_rfc3339(manifest["generatedAt"].as_str()?)
-        .ok()
-        .map(|date| date.timestamp_millis() as f64)
-});
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CatalogMode {
@@ -45,7 +35,7 @@ pub(crate) fn restore_catalog(
     stored: ModelsStoreEntry,
 ) -> AuthResultValue<Option<RestoredCatalog>> {
     if mode == CatalogMode::Overlay
-        && GENERATED_AT
+        && generated_at()
             .is_some_and(|local| stored.last_modified.is_none_or(|remote| remote <= local))
     {
         return Ok(None);
@@ -116,7 +106,7 @@ pub(crate) fn is_chat(value: &Value) -> bool {
 }
 
 pub(crate) fn generated_at() -> Option<f64> {
-    *GENERATED_AT
+    model_data_generated_at().map(|date| date as f64)
 }
 
 pub(crate) fn migrate_openrouter_chat_image_api(models: Vec<Value>) -> Vec<Value> {

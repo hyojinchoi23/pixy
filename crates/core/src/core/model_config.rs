@@ -12,8 +12,8 @@ use super::session_environment::SessionEnvironment;
 #[derive(Clone, Debug)]
 pub struct ConfiguredModel {
     pub model: Arc<Model>,
-    pub input_limits: Option<JsonObject>,
-    pub prompt_cache: Option<JsonObject>,
+    pub input_limits: Option<Arc<JsonObject>>,
+    pub prompt_cache: Option<Arc<JsonObject>>,
     pub wire_order: Option<Arc<[String]>>,
 }
 
@@ -23,9 +23,9 @@ struct ConfiguredModelWire {
     #[serde(flatten)]
     model: Arc<Model>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    input_limits: Option<JsonObject>,
+    input_limits: Option<Arc<JsonObject>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    prompt_cache: Option<JsonObject>,
+    prompt_cache: Option<Arc<JsonObject>>,
 }
 
 impl<'de> Deserialize<'de> for ConfiguredModel {
@@ -40,7 +40,7 @@ impl<'de> Deserialize<'de> for ConfiguredModel {
         if model.input_limits.is_none()
             && let Some(limits) = wire.input_limits.as_ref().and_then(|limits| {
                 serde_json::from_value::<pixy_ai::types::ModelInputLimits>(Value::Object(
-                    limits.clone(),
+                    (**limits).clone(),
                 ))
                 .ok()
             })

@@ -31,7 +31,14 @@ use pixy_ai::{
     },
     env_api_keys::{find_env_keys, get_env_api_key},
     models::{classifier_error_result, image_error_result},
-    providers::{amazon_bedrock, anthropic, google_vertex::provider_auth as vertex_provider_auth},
+    models_generated::{builtin_catalog, is_copilot_catalog_key},
+    providers::{
+        amazon_bedrock, anthropic, cloudflare_auth, cloudflare_workers_ai, github_copilot,
+        google_vertex::provider_auth as vertex_provider_auth,
+        openai, opencode, openrouter,
+        radius::{self, RadiusProviderOptions},
+        typesafe, vercel_ai_gateway,
+    },
     session_resources::SessionResources,
     types::{
         AnyModel, AssistantImages, AssistantMessage, AssistantMessageEvent,
@@ -69,7 +76,7 @@ use super::{
         ProviderStream, RefreshModelsRequest, RequestConfigValues, compose_model_provider,
         configured_request_auth_status, merge_headers,
     },
-    remote_catalog_provider::{CatalogMode, RestoredCatalog, is_chat, restore_catalog},
+    remote_catalog_provider::{CatalogMode, RestoredCatalog, restore_catalog},
     resolve_config_value::ConfigValues,
     runtime_credentials::RuntimeCredentials,
     session_environment::SessionEnvironment,
@@ -2222,10 +2229,6 @@ pub(crate) fn failed_stream(
     stream
 }
 
-struct SharedCatalog {
-    providers: Vec<SharedProvider>,
-}
-
 struct SharedProvider {
     id: &'static str,
     name: &'static str,
@@ -2234,54 +2237,58 @@ struct SharedProvider {
     other_models: Vec<AnyModel>,
 }
 
-static SHARED_CATALOG: LazyLock<Result<SharedCatalog, String>> =
-    LazyLock::new(parse_shared_catalog);
+static SHARED_CATALOG: LazyLock<Result<Vec<SharedProvider>, String>> =
+    LazyLock::new(load_shared_catalog);
 
-fn parse_shared_catalog() -> Result<SharedCatalog, String> {
-    let mut providers = Vec::with_capacity(BUILTIN_CATALOGS.len());
-    for &(id, name, data) in BUILTIN_CATALOGS {
-        let groups: IndexMap<String, IndexMap<String, Value>> =
-            serde_json::from_str(data).map_err(|error| format!("Invalid {id} catalog: {error}"))?;
-        let mut models = IndexMap::new();
-        let mut other_models = Vec::new();
-        for value in groups.into_values().flat_map(IndexMap::into_values) {
-            if is_chat(&value) {
-                let model: ConfiguredModel = serde_json::from_value(value)
-                    .map_err(|error| format!("Invalid {id} model: {error}"))?;
-                models.insert(model.id.clone(), Arc::new(model));
-            } else if let Some(model) = AnyModel::from_value(value) {
-                other_models.push(model);
-            }
-        }
-        let base_url = models.first().map(|(_, model)| model.base_url.clone());
-        providers.push(SharedProvider {
-            id,
-            name,
-            base_url,
-            models: models.into_values().collect(),
-            other_models,
-        });
-    }
-    Ok(SharedCatalog { providers })
+fn load_shared_catalog() -> Result<Vec<SharedProvider>, String> {
+    let catalog = builtin_catalog()?;
+    BUILTIN_PROVIDERS
+        .iter()
+        .map(|&(id, name)| {
+            let catalog = catalog
+                .get(id)
+                .ok_or_else(|| format!("Missing {id} catalog"))?;
+            let models: Vec<_> = catalog
+                .chat_with_metadata()
+                .map(|(model, metadata)| {
+                    Arc::new(ConfiguredModel {
+                        model: model.clone(),
+                        input_limits: metadata.input_limits.clone(),
+                        prompt_cache: metadata.prompt_cache.clone(),
+                        wire_order: Some(metadata.wire_order.clone()),
+                    })
+                })
+                .collect();
+            Ok(SharedProvider {
+                id,
+                name,
+                base_url: models.first().map(|model| model.base_url.clone()),
+                models,
+                other_models: catalog.other_models().to_vec(),
+            })
+        })
+        .collect()
 }
 
-static COPILOT_IDS: LazyLock<Arc<std::collections::HashSet<String>>> = LazyLock::new(|| {
-    let ids = BUILTIN_CATALOGS
-        .iter()
-        .find(|(id, _, _)| *id == "github-copilot")
-        .and_then(|&(_, _, data)| {
-            serde_json::from_str::<IndexMap<String, IndexMap<String, serde::de::IgnoredAny>>>(data)
-                .ok()
-        })
-        .map(|groups| {
-            groups
-                .values()
-                .flat_map(|group| group.keys().cloned())
-                .collect()
-        })
-        .unwrap_or_default();
-    Arc::new(ids)
-});
+fn native_model_provider(
+    id: &str,
+    context: &Arc<dyn AuthContext>,
+) -> Option<Arc<dyn pixy_ai::models::Provider>> {
+    Some(match id {
+        "cloudflare-workers-ai" => cloudflare_workers_ai::cloudflare_workers_ai_provider(),
+        "github-copilot" => github_copilot::github_copilot_provider(context.clone()),
+        "openai" => openai::openai_provider(context.clone()),
+        "opencode" => opencode::opencode_provider(),
+        "openrouter" => openrouter::openrouter_provider(context.clone()),
+        "radius" => radius::radius_provider(RadiusProviderOptions {
+            auth_context: Some(context.clone()),
+            ..Default::default()
+        }),
+        "typesafe" => typesafe::typesafe_provider(),
+        "vercel-ai-gateway" => vercel_ai_gateway::vercel_ai_gateway_provider(),
+        _ => return None,
+    })
+}
 
 fn native_available_models(
     native: Arc<dyn pixy_ai::models::Provider>,
@@ -2318,17 +2325,7 @@ fn builtins(
     supplied: Option<Vec<ConfiguredModel>>,
     context: &Arc<dyn AuthContext>,
 ) -> AuthResultValue<IndexMap<String, ModelProvider>> {
-    let native = pixy_ai::providers::all::builtin_providers(context.clone());
-    let native_provider = |id: &str| native.iter().find(|provider| provider.id() == id).cloned();
-    let shared = if supplied.is_some() {
-        None
-    } else {
-        Some(SHARED_CATALOG.as_ref().map_err(auth_error)?)
-    };
-    let loaders = OAuthFlowLoaders::system(
-        context.clone(),
-        Arc::new(|id: &str| COPILOT_IDS.contains(id)),
-    );
+    let loaders = OAuthFlowLoaders::system(context.clone(), Arc::new(is_copilot_catalog_key));
     let subscription = |id: &str, name: &str| {
         let (label_name, is_subscription, label, load): (_, _, _, fn(&OAuthFlowLoaders) -> _) =
             match id {
@@ -2390,11 +2387,14 @@ fn builtins(
             api_key: anthropic::provider_auth().api_key,
             oauth: subscription(id, name),
         },
-        "cloudflare-ai-gateway" | "cloudflare-workers-ai" if native_provider(id).is_some() => {
-            native_provider(id)
-                .map(|provider| provider.auth().clone())
-                .unwrap_or_default()
-        }
+        "cloudflare-ai-gateway" => ProviderAuth {
+            api_key: Some(Arc::new(cloudflare_auth::cloudflare_ai_gateway_auth())),
+            oauth: None,
+        },
+        "cloudflare-workers-ai" => ProviderAuth {
+            api_key: Some(Arc::new(cloudflare_auth::cloudflare_workers_ai_auth())),
+            oauth: None,
+        },
         "radius" => radius_auth(
             "Radius",
             pixy_ai::providers::radius_config::DEFAULT_RADIUS_GATEWAY,
@@ -2443,12 +2443,12 @@ fn builtins(
         return Ok(providers);
     }
     let mut providers = IndexMap::new();
-    for shared in shared.iter().flat_map(|catalog| &catalog.providers) {
+    for shared in SHARED_CATALOG.as_ref().map_err(auth_error)? {
         let mut provider = ModelProvider::new(shared.id, shared.name, auth(shared.id, shared.name));
         provider.base_url.clone_from(&shared.base_url);
         provider.models.clone_from(&shared.models);
         provider.other_models.clone_from(&shared.other_models);
-        if let Some(native) = native_provider(shared.id) {
+        if let Some(native) = native_model_provider(shared.id, context) {
             provider.images = native.images();
             provider.classifier = native.classifier();
             provider.available_models = native_available_models(native);
@@ -2545,67 +2545,53 @@ fn radius_auth(name: &str, gateway: &str, context: Arc<dyn AuthContext>) -> Prov
     }
 }
 
-macro_rules! catalog {
-    ($id:literal, $name:literal) => {
-        (
-            $id,
-            $name,
-            include_str!(concat!(
-                "../../../../packages/ai/src/providers/data/",
-                $id,
-                ".json"
-            )),
-        )
-    };
-}
-
-const BUILTIN_CATALOGS: &[(&str, &str, &str)] = &[
-    catalog!("amazon-bedrock", "Amazon Bedrock"),
-    catalog!("ant-ling", "Ant Ling"),
-    catalog!("anthropic", "Anthropic"),
-    catalog!("azure", "Azure"),
-    catalog!("baseten", "Baseten"),
-    catalog!("cerebras", "Cerebras"),
-    catalog!("cloudflare-ai-gateway", "Cloudflare AI Gateway"),
-    catalog!("cloudflare-workers-ai", "Cloudflare Workers AI"),
-    catalog!("deepseek", "DeepSeek"),
-    catalog!("fireworks", "Fireworks"),
-    catalog!("github-copilot", "GitHub Copilot"),
-    catalog!("google", "Google"),
-    catalog!("google-vertex", "Google Vertex AI"),
-    catalog!("groq", "Groq"),
-    catalog!("huggingface", "Hugging Face"),
-    catalog!("kimi-coding", "Kimi For Coding"),
-    catalog!("meta", "Meta"),
-    catalog!("minimax", "MiniMax"),
-    catalog!("minimax-cn", "MiniMax CN"),
-    catalog!("mistral", "Mistral"),
-    catalog!("moonshotai", "Moonshot AI"),
-    catalog!("moonshotai-cn", "Moonshot AI CN"),
-    catalog!("nvidia", "NVIDIA"),
-    catalog!("openai", "OpenAI"),
-    catalog!("openai-codex", "OpenAI Codex"),
-    catalog!("opencode", "OpenCode Zen"),
-    catalog!("opencode-go", "OpenCode Go"),
-    catalog!("openrouter", "OpenRouter"),
-    catalog!("qwen-token-plan", "Qwen Token Plan Team"),
-    catalog!("qwen-token-plan-cn", "Qwen Token Plan Team CN"),
-    catalog!("qwen-token-plan-individual", "Qwen Token Plan Individual"),
-    catalog!(
+const BUILTIN_PROVIDERS: &[(&str, &str)] = &[
+    ("amazon-bedrock", "Amazon Bedrock"),
+    ("ant-ling", "Ant Ling"),
+    ("anthropic", "Anthropic"),
+    ("azure", "Azure"),
+    ("baseten", "Baseten"),
+    ("cerebras", "Cerebras"),
+    ("cloudflare-ai-gateway", "Cloudflare AI Gateway"),
+    ("cloudflare-workers-ai", "Cloudflare Workers AI"),
+    ("deepseek", "DeepSeek"),
+    ("fireworks", "Fireworks"),
+    ("github-copilot", "GitHub Copilot"),
+    ("google", "Google"),
+    ("google-vertex", "Google Vertex AI"),
+    ("groq", "Groq"),
+    ("huggingface", "Hugging Face"),
+    ("kimi-coding", "Kimi For Coding"),
+    ("meta", "Meta"),
+    ("minimax", "MiniMax"),
+    ("minimax-cn", "MiniMax CN"),
+    ("mistral", "Mistral"),
+    ("moonshotai", "Moonshot AI"),
+    ("moonshotai-cn", "Moonshot AI CN"),
+    ("nvidia", "NVIDIA"),
+    ("openai", "OpenAI"),
+    ("openai-codex", "OpenAI Codex"),
+    ("opencode", "OpenCode Zen"),
+    ("opencode-go", "OpenCode Go"),
+    ("openrouter", "OpenRouter"),
+    ("qwen-token-plan", "Qwen Token Plan Team"),
+    ("qwen-token-plan-cn", "Qwen Token Plan Team CN"),
+    ("qwen-token-plan-individual", "Qwen Token Plan Individual"),
+    (
         "qwen-token-plan-individual-cn",
-        "Qwen Token Plan Individual CN"
+        "Qwen Token Plan Individual CN",
     ),
-    catalog!("radius", "Radius"),
-    catalog!("together", "Together"),
-    catalog!("typesafe", "TypeSafe"),
-    catalog!("vercel-ai-gateway", "Vercel AI Gateway"),
-    catalog!("xai", "xAI"),
-    catalog!("xiaomi", "Xiaomi"),
-    catalog!("xiaomi-token-plan-ams", "Xiaomi Token Plan AMS"),
-    catalog!("xiaomi-token-plan-cn", "Xiaomi Token Plan CN"),
-    catalog!("xiaomi-token-plan-sgp", "Xiaomi Token Plan SGP"),
-    catalog!("zai", "Z.AI"),
-    catalog!("zai-coding-cn", "Z.AI Coding CN"),
+    ("radius", "Radius"),
+    ("together", "Together"),
+    ("typesafe", "TypeSafe"),
+    ("vercel-ai-gateway", "Vercel AI Gateway"),
+    ("xai", "xAI"),
+    ("xiaomi", "Xiaomi"),
+    ("xiaomi-token-plan-ams", "Xiaomi Token Plan AMS"),
+    ("xiaomi-token-plan-cn", "Xiaomi Token Plan CN"),
+    ("xiaomi-token-plan-sgp", "Xiaomi Token Plan SGP"),
+    ("zai", "Z.AI"),
+    ("zai-coding-cn", "Z.AI Coding CN"),
 ];
 
 async fn probe_availability(
