@@ -61,3 +61,4 @@ target/
 # 파이썬 실행 캐시(빌드 경로 등 로컬 정보가 들어간다)
 __pycache__/
 *.pyc
+rust/app-cases/drift-report.md

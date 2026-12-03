@@ -5,6 +5,6 @@ mod serve;
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
-    serve::dispatch(argv).or_else(|| entry::dispatch(argv))
+pub fn dispatch(argv: &[OsString]) -> ExitCode {
+    serve::dispatch(argv).unwrap_or_else(|| entry::dispatch(argv))
 }

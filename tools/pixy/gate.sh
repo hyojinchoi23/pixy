@@ -83,14 +83,29 @@ for crate in ${crates[@]+"${crates[@]}"}; do
 		continue
 	fi
 	if grep -q '"rust-anything/front-door@' "rust/$crate/rust-anything.json" 2>/dev/null; then
+		bin="$root/rust/$crate/target/debug/pixy"
+		case "$OSTYPE" in
+			msys*|cygwin*|win32*) bin="$bin.exe" ;;
+		esac
+		package_dir="$(cd "$logdir" && pwd -P)/package"
 		(
 			cd "rust/$crate" && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo build
 		) > "$log" 2>&1 &&
-			bash tools/pixy/with-mock.sh rust-anything app replay . --build "$PWD/rust/$crate/target/debug/pixy" >> "$log" 2>&1
+			bash tools/pixy/with-mock.sh rust-anything app replay . --build "$bin" >> "$log" 2>&1
 		status=$?
+		packaged=0
+		if bash tools/pixy/package.sh "$bin" "$package_dir" >> "$log" 2>&1; then
+			(cd / && env -u PI_PACKAGE_DIR -u RUST_ANYTHING_REPO "$package_dir/${bin##*/}" --version && env -u PI_PACKAGE_DIR -u RUST_ANYTHING_REPO "$package_dir/${bin##*/}" --help) >> "$log" 2>&1 || packaged=1
+		else
+			packaged=1
+		fi
+		[ "$packaged" = 0 ] || fail=1
+		report "$crate: 자산 폴더 실행(저장소 밖 --version·--help) exit=$packaged"
 		[ "$status" = 0 ] || fail=1
-		grep -q '^Fallback rate: 0.0%' "$log" || fail=1
-		report "$crate: 진입점 replay exit=$status, $(grep -E 'cases passed' "$log" | tail -1), $(grep -E '^Fallback rate' "$log" | tail -1)"
+		cases="$(grep -E '[0-9]+/[0-9]+ cases passed' "$log" | tail -1)"
+		[[ "$cases" =~ ([0-9]+)/([0-9]+)\ cases\ passed ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] || fail=1
+		fallback="$(grep -E '^Fallback rate' "$log" | tail -1)"
+		report "$crate: 진입점 replay exit=$status${cases:+, $cases}${fallback:+, $fallback}"
 		continue
 	fi
 	if [ -f "rust/$crate/rust-anything.json" ]; then

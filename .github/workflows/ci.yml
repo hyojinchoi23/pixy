@@ -59,20 +59,13 @@ jobs:
             exit 1
           fi
 
-      - name: replay original against recorded cases
-        if: runner.os != 'Windows'
-        run: tools/pixy/with-mock.sh rust-anything app replay .
-
-      - name: replay Rust build against recorded cases
+      - name: drift (original and Rust build against recorded cases)
         if: runner.os != 'Windows'
         run: |
-          set -o pipefail
           cargo build --manifest-path rust/app/Cargo.toml
           bin="$PWD/rust/app/target/debug/pixy"
           [ -f "$bin.exe" ] && bin="$bin.exe"
-          log="$RUNNER_TEMP/app-replay.log"
-          tools/pixy/with-mock.sh rust-anything app replay . --build "$bin" 2>&1 | tee "$log"
-          grep -q '^Fallback rate: 0.0%' "$log" || { echo "원본 위임 측정값이 없거나 0.0%가 아님"; exit 1; }
+          tools/pixy/with-mock.sh rust-anything app drift . --build "$bin"
 
       - name: replay original against recorded RPC cases
         if: runner.os != 'Windows'
@@ -83,25 +76,17 @@ jobs:
         run: |
           bin="$PWD/rust/app/target/debug/pixy"
           [ -f "$bin.exe" ] && bin="$bin.exe"
-          fallback_log="$RUNNER_TEMP/rpc-fallback.log"
-          rm -f "$fallback_log"
           native_bin="$bin"
-          native_log="$fallback_log"
           if command -v cygpath >/dev/null; then
             native_bin="$(cygpath -m "$bin")"
-            native_log="$(cygpath -m "$fallback_log")"
           fi
-          RUST_ANYTHING_FALLBACK_LOG="$native_log" tools/pixy/with-mock.sh tools/pixy/rpc/replay.sh check -- "$native_bin"
-          [ -f "$fallback_log" ] || { echo "원본 위임 측정값이 없음(빌드가 위임 기록을 만들지 않음)"; exit 1; }
-          if [ -s "$fallback_log" ]; then
-            echo "RPC 재생이 원본에 위임함:"
-            cat "$fallback_log"
-            exit 1
-          fi
+          tools/pixy/with-mock.sh tools/pixy/rpc/replay.sh check -- "$native_bin"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: replay-report-${{ matrix.os }}
-          path: rust/app-cases/replay-report.md
+          path: |
+            rust/app-cases/replay-report.md
+            rust/app-cases/drift-report.md
           if-no-files-found: ignore

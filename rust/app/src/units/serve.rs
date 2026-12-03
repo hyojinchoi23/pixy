@@ -2,11 +2,11 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use pixy_core::{config::AppConfig, core::session_environment::SessionEnvironment};
+use pixy_core::core::session_environment::SessionEnvironment;
 use pixy_serve::{Host, HostConfig, endpoint};
 
 use super::entry::{Snapshot, snapshot};
-use crate::original::root;
+use crate::assets;
 
 pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
     if argv.get(1)?.to_str()? != "serve" {
@@ -37,21 +37,14 @@ fn run(trace_timing: bool) -> Result<(), String> {
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or("The home directory is not known")?;
-    let package_dir = root()
-        .ok_or("The package directory was not found")?
-        .join("packages")
-        .join("coding-agent");
-    let package_json = std::fs::read_to_string(package_dir.join("package.json"))
-        .map_err(|error| error.to_string())?;
-    let app_config =
-        AppConfig::from_package_json(&package_json).map_err(|error| error.to_string())?;
     let vars: Vec<(String, String)> = env
         .iter()
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
     let environment = SessionEnvironment::new(cwd, home, move |name| env.get(name).cloned())
-        .with_env_snapshot(vars)
-        .with_app_config(app_config);
+        .with_env_snapshot(vars);
+    let (package_dir, app_config) = assets::load(&environment)?;
+    let environment = environment.with_app_config(app_config);
     let address = endpoint(&environment).map_err(|error| error.to_string())?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

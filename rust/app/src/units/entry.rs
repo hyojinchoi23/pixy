@@ -6,7 +6,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use pixy_core::{
-    config::AppConfig,
     core::{
         output_guard::{OutputGuard, StdioOutputSink},
         session_environment::SessionEnvironment,
@@ -20,9 +19,7 @@ use pixy_core::{
 };
 
 use super::process::RealProcess;
-use crate::original::root;
-
-const KILL_SWITCH: &str = "RUST_ANYTHING_UNIT_PIXY_CODING_AGENT";
+use crate::assets;
 
 pub(super) struct Snapshot {
     pub(super) cwd: PathBuf,
@@ -72,13 +69,12 @@ async fn read_line() -> Option<String> {
     .flatten()
 }
 
-fn fail(message: &str) -> Option<ExitCode> {
+fn fail(message: &str) -> ExitCode {
     eprintln!("Error: {message}");
-    Some(ExitCode::from(1))
+    ExitCode::FAILURE
 }
 
-/// `None` hands the call to the original: the kill switch, or a case other units still own.
-pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
+pub fn dispatch(argv: &[OsString]) -> ExitCode {
     let args: Vec<String> = argv
         .iter()
         .skip(1)
@@ -90,12 +86,6 @@ pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
         Err(error) => return fail(&error.to_string()),
     };
     env.remove("OSC7577_TOKEN");
-    if env
-        .get(KILL_SWITCH)
-        .is_some_and(|value| value == "original")
-    {
-        return None;
-    }
     let Some(home) = env
         .get("HOME")
         .or_else(|| env.get("USERPROFILE"))
@@ -103,19 +93,6 @@ pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
         .map(PathBuf::from)
     else {
         return fail("HOME is not set");
-    };
-    let Some(root) = root() else {
-        return fail(
-            "cannot find the package files; set RUST_ANYTHING_REPO to the absolute path of the folder that holds `packages/`",
-        );
-    };
-    let package_dir = root.join("packages").join("coding-agent");
-    let app_config = match std::fs::read_to_string(package_dir.join("package.json"))
-        .map_err(|error| error.to_string())
-        .and_then(|text| AppConfig::from_package_json(&text).map_err(|error| error.to_string()))
-    {
-        Ok(config) => config,
-        Err(message) => return fail(&format!("cannot read package.json: {message}")),
     };
     let color = stderr_color(&env);
     let detached_children = Arc::new(DetachedChildTracker::default());
@@ -125,11 +102,15 @@ pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
         .collect();
     let environment = SessionEnvironment::new(cwd, home, move |name| env.get(name).cloned())
         .with_env_snapshot(snapshot)
-        .with_app_config(app_config)
         .with_tty(
             std::io::stdin().is_terminal(),
             std::io::stdout().is_terminal(),
         );
+    let (package_dir, app_config) = match assets::load(&environment) {
+        Ok(assets) => assets,
+        Err(message) => return fail(&message),
+    };
+    let environment = environment.with_app_config(app_config);
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -155,7 +136,7 @@ pub fn dispatch(argv: &[OsString]) -> Option<ExitCode> {
         },
     ));
     match outcome {
-        EntryOutcome::Exit(code) => Some(ExitCode::from((code & 0xff) as u8)),
-        EntryOutcome::Original => None,
+        EntryOutcome::Exit(code) => ExitCode::from((code & 0xff) as u8),
+        EntryOutcome::Original => fail("This invocation is not supported yet."),
     }
 }

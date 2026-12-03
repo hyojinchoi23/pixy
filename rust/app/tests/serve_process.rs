@@ -111,7 +111,6 @@ impl Host {
     }
 
     fn start_with(home: &Path, agent: &Path, args: &[&str], stderr: Stdio) -> Self {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut command = Command::new(env!("CARGO_BIN_EXE_pixy"));
         command.arg("serve").args(args).env_clear();
         for (name, value) in windows_runtime_env() {
@@ -120,7 +119,6 @@ impl Host {
         let child = command
             .env("HOME", home)
             .env("PIXY_CODING_AGENT_DIR", agent)
-            .env("RUST_ANYTHING_REPO", root.canonicalize().unwrap())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(stderr)
