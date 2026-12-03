@@ -315,15 +315,15 @@ impl AgentSessionRuntime {
         session.dispose();
     }
 
-    async fn create_and_apply(
+    async fn create_runtime(
         &self,
         cwd: PathBuf,
         session_manager: Arc<Mutex<SessionManager>>,
         session_start_event: SessionStartEvent,
         project_trust_context: Option<ProjectTrustContext>,
-    ) -> RuntimeResult<()> {
+    ) -> RuntimeResult<CreateAgentSessionRuntimeResult> {
         let agent_dir = self.services().agent_dir;
-        let result = (self.inner.create_runtime)(CreateAgentSessionRuntimeOptions {
+        (self.inner.create_runtime)(CreateAgentSessionRuntimeOptions {
             cwd,
             agent_dir,
             session_manager,
@@ -331,12 +331,33 @@ impl AgentSessionRuntime {
             project_trust_context,
         })
         .await
-        .map_err(AgentSessionRuntimeError::Create)?;
+        .map_err(AgentSessionRuntimeError::Create)
+    }
+
+    fn apply_runtime(&self, result: CreateAgentSessionRuntimeResult) {
         let mut state = self.inner.state.lock();
         state.session = result.session;
         state.services = result.services;
         state.diagnostics = result.diagnostics;
         state.model_fallback_message = result.model_fallback_message;
+    }
+
+    async fn create_and_apply(
+        &self,
+        cwd: PathBuf,
+        session_manager: Arc<Mutex<SessionManager>>,
+        session_start_event: SessionStartEvent,
+        project_trust_context: Option<ProjectTrustContext>,
+    ) -> RuntimeResult<()> {
+        let result = self
+            .create_runtime(
+                cwd,
+                session_manager,
+                session_start_event,
+                project_trust_context,
+            )
+            .await?;
+        self.apply_runtime(result);
         Ok(())
     }
 
@@ -393,22 +414,24 @@ impl AgentSessionRuntime {
                 .await
                 .map_err(AgentSessionRuntimeError::Create)?;
         }
-        self.teardown_current(SessionShutdownReason::Resume, target_session_file)
-            .await;
         let project_trust_context = options
             .project_trust_context_factory
             .as_ref()
             .map(|factory| factory(&session_cwd));
-        self.create_and_apply(
-            session_cwd,
-            Arc::new(Mutex::new(session_manager)),
-            SessionStartEvent {
-                reason: SessionStartReason::Resume,
-                previous_session_file,
-            },
-            project_trust_context,
-        )
-        .await?;
+        let created = self
+            .create_runtime(
+                session_cwd,
+                Arc::new(Mutex::new(session_manager)),
+                SessionStartEvent {
+                    reason: SessionStartReason::Resume,
+                    previous_session_file,
+                },
+                project_trust_context,
+            )
+            .await?;
+        self.teardown_current(SessionShutdownReason::Resume, target_session_file)
+            .await;
+        self.apply_runtime(created);
         self.finish_session_replacement(options.with_session)
             .await?;
         Ok(SessionChange { cancelled: false })
@@ -736,18 +759,20 @@ impl AgentSessionRuntime {
         }
         let target_session_file = session_manager.get_session_file().map(Path::to_owned);
         let session_cwd = session_manager.get_cwd().to_owned();
+        let created = self
+            .create_runtime(
+                session_cwd,
+                Arc::new(Mutex::new(session_manager)),
+                SessionStartEvent {
+                    reason: SessionStartReason::Resume,
+                    previous_session_file,
+                },
+                None,
+            )
+            .await?;
         self.teardown_current(SessionShutdownReason::Resume, target_session_file)
             .await;
-        self.create_and_apply(
-            session_cwd,
-            Arc::new(Mutex::new(session_manager)),
-            SessionStartEvent {
-                reason: SessionStartReason::Resume,
-                previous_session_file,
-            },
-            None,
-        )
-        .await?;
+        self.apply_runtime(created);
         self.finish_session_replacement(None).await?;
         Ok(SessionChange { cancelled: false })
     }

@@ -21,16 +21,16 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
-pub const PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
-
 pub fn environment(cwd: &Path, temp: &Path) -> SessionEnvironment {
     let temp = temp.to_string_lossy().into_owned();
     let home = temp.clone();
-    SessionEnvironment::new(cwd, home, move |name| match name {
-        "PATH" => Some(PATH.to_owned()),
-        "TMPDIR" | "TEMP" => Some(temp.clone()),
-        _ => None,
-    })
+    let mut vars = crate::host_support::host_env_vars();
+    vars.retain(|(name, _)| !name.starts_with("CARGO"));
+    let vars = crate::host_support::override_vars(
+        vars,
+        &[("TMPDIR", &temp), ("TEMP", &temp), ("TMP", &temp)],
+    );
+    crate::host_support::environment_from(cwd, home, vars)
 }
 
 pub struct Sandbox {

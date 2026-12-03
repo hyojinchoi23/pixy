@@ -48,6 +48,8 @@ mod file_mutation_queue;
 mod find_tool;
 mod first_auth_call;
 mod grep_tool;
+#[path = "common/host.rs"]
+mod host_support;
 mod initial_message;
 mod json_event;
 mod llama_extension;

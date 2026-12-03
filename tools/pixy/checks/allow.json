@@ -2,7 +2,8 @@
   "sharedStatics": [],
   "envAccess": [
     "rust/app/src/units/entry.rs",
-    "rust/app/src/original.rs"
+    "rust/app/src/original.rs",
+    "crates/core/tests/it/common/host.rs"
   ],
   "quickjsCrates": [
     "crates/codemode"

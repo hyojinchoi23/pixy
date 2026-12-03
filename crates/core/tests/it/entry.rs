@@ -9,7 +9,9 @@ use std::{
 
 use pixy_core::{
     core::{output_guard::OutputGuard, session_environment::SessionEnvironment},
-    main::entry::{EntryIo, EntryOutcome, EntryRequest, StdinReader, run_entry},
+    main::entry::{
+        EntryIo, EntryOutcome, EntryRequest, StdinReader, restore_session_file, run_entry,
+    },
     utils::shell::DetachedChildTracker,
 };
 use tempfile::TempDir;
@@ -528,7 +530,7 @@ async fn trusts_a_switched_project_that_the_trust_store_remembers() {
     fs::write(config.join("settings.json"), "{\"steeringMode\":\"all\"}").unwrap();
     fs::write(
         dir.path().join("agent").join("trust.json"),
-        serde_json::json!({other.canonicalize().unwrap().to_string_lossy(): true}).to_string(),
+        serde_json::json!({pixy_core::utils::paths::canonicalize_path(&other).to_string_lossy(): true}).to_string(),
     )
     .unwrap();
     let session = dir.path().join("other-session.jsonl");
@@ -617,6 +619,70 @@ async fn leaves_the_session_file_untouched_when_it_hands_the_call_to_the_origina
     assert_eq!(fs::read_to_string(&session).unwrap(), header);
 }
 
+#[test]
+fn keeps_what_another_process_appends_to_the_session_file_when_it_hands_the_call_over() {
+    let dir = TempDir::new().unwrap();
+    let session = dir.path().join("existing.jsonl");
+    let snapshot =
+        "{\"type\":\"session\",\"id\":\"s1\"}\n{\"type\":\"message\",\"id\":\"a1b2c3d4\"}\n";
+    let own = "{\"type\":\"thinking_level_change\",\"id\":\"4946038e\"}\n";
+    let foreign = "{\"type\":\"message\",\"id\":\"f0f0f0f0\"}\n";
+    let own_ids: std::collections::HashSet<String> =
+        ["s1", "a1b2c3d4", "4946038e"].map(str::to_owned).into();
+
+    let content = format!("{snapshot}{own}{foreign}");
+    fs::write(&session, &content).unwrap();
+    restore_session_file(&session, Some(snapshot.as_bytes()), &own_ids);
+    assert_eq!(fs::read_to_string(&session).unwrap(), content);
+
+    let content = format!("{snapshot}{foreign}{own}");
+    fs::write(&session, &content).unwrap();
+    restore_session_file(&session, Some(snapshot.as_bytes()), &own_ids);
+    assert_eq!(fs::read_to_string(&session).unwrap(), content);
+
+    fs::write(&session, format!("{snapshot}{own}")).unwrap();
+    restore_session_file(&session, Some(snapshot.as_bytes()), &own_ids);
+    assert_eq!(fs::read_to_string(&session).unwrap(), snapshot);
+
+    fs::write(&session, format!("{own}{foreign}")).unwrap();
+    restore_session_file(&session, None, &own_ids);
+    assert!(session.exists());
+}
+
+#[tokio::test]
+async fn cuts_off_only_its_own_appended_entries_when_it_hands_the_call_over() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path(), None);
+    let project = dir.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let session = dir.path().join("existing.jsonl");
+    let original = format!(
+        "{}{}\n",
+        session_header(&project),
+        serde_json::json!({
+            "type": "message",
+            "id": "a1b2c3d4",
+            "parentId": null,
+            "timestamp": "2026-01-01T00:00:01.000Z",
+            "message": {"role": "user", "content": "hi", "timestamp": 1},
+        })
+    );
+    fs::write(&session, &original).unwrap();
+
+    let run = run(
+        request(
+            dir.path(),
+            &["--session", session.to_str().unwrap(), "-p", "hi"],
+            false,
+        ),
+        never_read(),
+    )
+    .await;
+
+    assert_eq!(run.outcome, EntryOutcome::Original);
+    assert_eq!(fs::read_to_string(&session).unwrap(), original);
+}
+
 #[tokio::test]
 async fn declines_when_the_startup_benchmark_flag_is_set() {
     let dir = TempDir::new().unwrap();
@@ -695,7 +761,7 @@ async fn keeps_the_current_session_when_an_rpc_switch_needs_the_original() {
     fs::write(extensions.join("hook.ts"), "export default function() {}").unwrap();
     fs::write(
         dir.path().join("agent").join("trust.json"),
-        serde_json::json!({other.canonicalize().unwrap().to_string_lossy(): true}).to_string(),
+        serde_json::json!({pixy_core::utils::paths::canonicalize_path(&other).to_string_lossy(): true}).to_string(),
     )
     .unwrap();
     let session = dir.path().join("other-session.jsonl");

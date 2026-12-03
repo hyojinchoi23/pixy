@@ -174,7 +174,7 @@ pub fn text_result(text: impl Into<String>) -> AgentToolResult {
 }
 
 pub fn environment(temp: &Path) -> SessionEnvironment {
-    SessionEnvironment::new(temp.join("project"), temp, |_| None)
+    crate::host_support::host_session_environment(temp.join("project"), temp)
         .with_app_config(AppConfig::from_package_json("{}").unwrap())
 }
 

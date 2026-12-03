@@ -5,10 +5,18 @@ set -uo pipefail
 root="$(git rev-parse --show-toplevel)" || { echo "push 거부: 저장소 위치를 알 수 없음" >&2; exit 1; }
 identity_file="$root/tools/pixy/public-identity.txt"
 exclude_file="$root/tools/pixy/publish-exclude.txt"
+upstream_file="$root/tools/pixy/upstream/paths.txt"
 zero=0000000000000000000000000000000000000000
 fail=0
 
 [ -r "$identity_file" ] && [ -r "$exclude_file" ] || { echo "push 거부: 공개 신원 목록이나 제외 목록을 읽을 수 없음" >&2; exit 1; }
+[ -r "$upstream_file" ] || { echo "push 거부: upstream/paths.txt를 읽을 수 없음" >&2; exit 1; }
+upstream_paths=()
+while IFS= read -r line || [ -n "$line" ]; do
+	line="${line%$'\r'}"
+	[ -n "$line" ] && upstream_paths+=("$line")
+done < "$upstream_file"
+[ "${#upstream_paths[@]}" -gt 0 ] || { echo "push 거부: upstream/paths.txt가 비어 있음" >&2; exit 1; }
 
 is_public_identity() {
 	local value
@@ -56,6 +64,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 				fail=1
 			fi
 		done < "$exclude_file"
+		for path in "${upstream_paths[@]}"; do
+			if git cat-file -e "$commit:$path" 2>/dev/null; then
+				echo "push 거부: $commit 에 Pi 원본 경로 $path 가 있음(공개 스냅샷에는 원본을 두지 않는다)" >&2
+				fail=1
+			fi
+		done
 	done
 done
 exit "$fail"

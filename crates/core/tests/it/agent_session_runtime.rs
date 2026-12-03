@@ -1111,3 +1111,79 @@ async fn runtime_instances_do_not_share_session_state() {
         second.runtime.session().session_id()
     );
 }
+
+#[tokio::test]
+async fn keeps_the_current_session_serving_requests_when_a_switch_cannot_create_the_new_runtime() {
+    use pixy_ai::providers::faux::{RegisterFauxProviderOptions, faux_provider};
+    use pixy_core::core::agent_session_runtime::{
+        CreateAgentSessionRuntimeOptions, create_agent_session_runtime,
+    };
+
+    let target = create_runtime_fixture(RuntimeSetup::default()).await;
+    target
+        .runtime
+        .session()
+        .prompt("other", Default::default())
+        .await
+        .unwrap();
+    let target_file = target.runtime.session().session_file().unwrap();
+
+    let root = tempfile::TempDir::new().unwrap();
+    let cwd = root.path().join("project");
+    fs::create_dir_all(&cwd).unwrap();
+    let environment = crate::runtime_support::environment(root.path()).with_cwd(&cwd);
+    let faux = Arc::new(faux_provider(RegisterFauxProviderOptions::default()));
+    faux.set_responses(vec![crate::runtime_support::text_step("still here")]);
+    let events: Events = Arc::default();
+    let inner = crate::runtime_support::runtime_factory(
+        environment.clone(),
+        faux.clone(),
+        vec![lifecycle_recorder(events.clone())],
+        true,
+        false,
+        None,
+    );
+    let fail_next = Arc::new(AtomicBool::new(false));
+    let factory: pixy_core::core::agent_session_runtime::CreateAgentSessionRuntimeFactory = {
+        let fail_next = fail_next.clone();
+        Arc::new(move |options| {
+            if fail_next.swap(false, Ordering::SeqCst) {
+                return Box::pin(async { Err("runtime creation failed".into()) });
+            }
+            inner(options)
+        })
+    };
+    let session_manager =
+        SessionManager::create(&environment, None, NewSessionOptions::default()).unwrap();
+    let runtime = create_agent_session_runtime(
+        environment.clone(),
+        factory,
+        CreateAgentSessionRuntimeOptions {
+            cwd: cwd.clone(),
+            agent_dir: root.path().join("agent"),
+            session_manager: Arc::new(Mutex::new(session_manager)),
+            session_start_event: None,
+            project_trust_context: None,
+        },
+    )
+    .await
+    .unwrap();
+    let original_id = runtime.session().session_id();
+
+    fail_next.store(true, Ordering::SeqCst);
+    let error = runtime
+        .switch_session(&target_file, Default::default())
+        .await
+        .unwrap_err();
+
+    assert!(error.to_string().contains("runtime creation failed"));
+    assert_eq!(runtime.session().session_id(), original_id);
+    assert_eq!(take(&events), []);
+    runtime
+        .session()
+        .prompt("after failed switch", Default::default())
+        .await
+        .unwrap();
+    let roles = entry_roles(&runtime.session().session_manager().lock());
+    assert_eq!(&roles[roles.len() - 2..], ["user", "assistant"]);
+}

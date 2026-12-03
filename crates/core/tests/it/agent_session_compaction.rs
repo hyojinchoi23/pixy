@@ -1465,3 +1465,86 @@ async fn throws_when_prompted_during_manual_compaction() {
         "Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry."
     );
 }
+
+#[tokio::test]
+async fn keeps_a_newer_manual_compaction_reserved_when_an_older_one_finishes_its_failure_hook() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let hook_entered = Arc::new(Notify::new());
+    let hook_release = Arc::new(Notify::new());
+    let second_gate = Arc::new(Notify::new());
+    let second_started = Arc::new(Notify::new());
+    let before_calls = Arc::new(AtomicUsize::new(0));
+    let failed_calls = Arc::new(AtomicUsize::new(0));
+    let harness = create_harness(HarnessOptions {
+        extension_factories: vec![factory({
+            let (hook_entered, hook_release) = (hook_entered.clone(), hook_release.clone());
+            let (second_gate, second_started) = (second_gate.clone(), second_started.clone());
+            let (before_calls, failed_calls) = (before_calls.clone(), failed_calls.clone());
+            move |api| {
+                let (second_gate, second_started) = (second_gate.clone(), second_started.clone());
+                let before_calls = before_calls.clone();
+                api.on::<SessionBeforeCompactEvent>(move |_event, _ctx| {
+                    let (second_gate, second_started) =
+                        (second_gate.clone(), second_started.clone());
+                    let call = before_calls.fetch_add(1, Ordering::SeqCst);
+                    Box::pin(async move {
+                        if call == 1 {
+                            second_started.notify_one();
+                            second_gate.notified().await;
+                        }
+                        Ok(None)
+                    })
+                })?;
+                let (hook_entered, hook_release) = (hook_entered.clone(), hook_release.clone());
+                let failed_calls = failed_calls.clone();
+                api.on::<SessionCompactFailedEvent>(move |_event, _ctx| {
+                    let (hook_entered, hook_release) = (hook_entered.clone(), hook_release.clone());
+                    let call = failed_calls.fetch_add(1, Ordering::SeqCst);
+                    Box::pin(async move {
+                        if call == 0 {
+                            hook_entered.notify_one();
+                            hook_release.notified().await;
+                        }
+                        Ok(None)
+                    })
+                })?;
+                Ok(())
+            }
+        })],
+        ..Default::default()
+    })
+    .await;
+    seed_compactable_session(&harness);
+    let failing: pixy_agent::types::StreamFn = Arc::new(|_, _, _| {
+        Box::pin(async {
+            Err(pixy_ai::types::StreamError::new(
+                "summary generator blew up",
+            ))
+        })
+    });
+    harness.session.agent().set_stream_fn(failing);
+
+    let first = tokio::spawn({
+        let session = harness.session.clone();
+        async move { session.compact(None).await }
+    });
+    hook_entered.notified().await;
+    let second = tokio::spawn({
+        let session = harness.session.clone();
+        async move { session.compact(None).await }
+    });
+    second_started.notified().await;
+
+    hook_release.notify_one();
+    assert!(first.await.unwrap().is_err());
+
+    let error = harness
+        .session
+        .prompt("while the second compaction runs", Default::default())
+        .await
+        .unwrap_err();
+    assert!(error.contains("compaction is in progress"), "{error}");
+    second_gate.notify_one();
+    assert!(second.await.unwrap().is_err());
+}

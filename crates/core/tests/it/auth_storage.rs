@@ -146,7 +146,12 @@ async fn runs_a_command_backed_key_again_after_it_is_saved() -> TestResult {
     let fixture = Fixture::new();
     let command = "!cat auth-command-output";
     fixture.write(json!({"anthropic": api_json(command)}));
-    let context = AuthStorageContext::empty().with_paths(None, Some(fixture.0.path().to_owned()));
+    let context = AuthStorageContext::empty()
+        .with_paths(None, Some(fixture.0.path().to_owned()))
+        .with_environment(crate::host_support::host_session_environment(
+            fixture.0.path(),
+            fixture.0.path(),
+        ));
     let storage = AuthStorage::create(fixture.0.path(), context)?;
     assert_eq!(
         read(&storage, "anthropic").await,

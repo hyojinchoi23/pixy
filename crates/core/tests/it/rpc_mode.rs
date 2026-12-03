@@ -1112,3 +1112,87 @@ async fn leaves_out_notify_type_and_widget_placement_when_the_extension_gave_non
     assert!(widget.get("widgetPlacement").is_none());
     assert_eq!(widget["widgetLines"], json!(["line"]));
 }
+
+struct ClosedPipe;
+
+impl std::io::Write for ClosedPipe {
+    fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+        std::thread::sleep(Duration::from_millis(100));
+        Err(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "pipe closed",
+        ))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn releases_a_dialog_waiting_for_an_answer_when_the_output_pipe_breaks_after_queueing() {
+    use pixy_core::{
+        core::{
+            extensions::{DialogOptions, UiRequest, UiResponse},
+            output_guard::{OutputGuard, StdioOutputSink},
+        },
+        modes::rpc::rpc_mode::{RpcModeIo, run_rpc_mode},
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let outcome = Arc::new(Mutex::new(Vec::new()));
+    let sink = outcome.clone();
+    let setup = with_extensions(vec![factory(move |api| {
+        let sink = sink.clone();
+        api.register_command(
+            "ask",
+            CommandOptions {
+                description: None,
+                get_argument_completions: None,
+                handler: Arc::new(move |(_args, ctx)| {
+                    let sink = sink.clone();
+                    Box::pin(async move {
+                        let ui = ctx.session.ui()?;
+                        let answer = ui
+                            .prompt(UiRequest::Confirm {
+                                title: "Sure?".into(),
+                                message: "really".into(),
+                                dialog: DialogOptions::default(),
+                            })
+                            .await?;
+                        sink.lock()
+                            .push(matches!(answer, UiResponse::Confirmed(false)));
+                        Ok(())
+                    })
+                }),
+            },
+        )
+    })]);
+    let fixture = fixture(setup, vec![]).await;
+    let runtime = fixture.runtime.clone();
+    let process = Arc::new(FakeProcess::default());
+    let (mut input, reader) = tokio::io::duplex(1 << 20);
+    let output = OutputGuard::new(Arc::new(StdioOutputSink::with_stdout(false, ClosedPipe)));
+    let task = tokio::spawn({
+        let process = process.clone();
+        async move {
+            run_rpc_mode(
+                &runtime,
+                RpcModeIo {
+                    output,
+                    process,
+                    input: Box::new(reader),
+                },
+            )
+            .await
+        }
+    });
+    input
+        .write_all(b"{\"id\":\"ask\",\"type\":\"prompt\",\"message\":\"/ask\"}\n")
+        .await
+        .unwrap();
+
+    eventually("the dialog to give up", || !outcome.lock().is_empty()).await;
+    assert_eq!(*outcome.lock(), [true]);
+    task.abort();
+}

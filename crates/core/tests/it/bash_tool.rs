@@ -978,3 +978,62 @@ async fn removes_the_session_variables_when_exposing_them_is_off() {
         );
     }
 }
+
+#[cfg(unix)]
+#[derive(Default)]
+struct CountingControl(AtomicUsize);
+
+#[cfg(unix)]
+impl pixy_core::utils::shell::ProcessControl for CountingControl {
+    fn signal_group(
+        &self,
+        _pid: u32,
+        _signal: pixy_core::utils::shell::KillSignal,
+    ) -> std::io::Result<()> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn signal_process(
+        &self,
+        _pid: u32,
+        _signal: pixy_core::utils::shell::KillSignal,
+    ) -> std::io::Result<()> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn spawn_taskkill(&self, _taskkill: &str, _args: &[String]) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn run_taskkill(
+        &self,
+        _taskkill: &str,
+        _args: &[String],
+        _timeout: Duration,
+    ) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_dropped_execution_leaves_no_pid_for_the_session_tracker() {
+    let sandbox = Sandbox::new();
+    let operations = create_local_bash_operations(sandbox.environment(), None)
+        .with_process_control(Arc::new(CountingControl::default()));
+    let dropped = tokio::time::timeout(
+        Duration::from_millis(300),
+        operations.exec("sleep 2".into(), sandbox.cwd.clone(), silent()),
+    )
+    .await;
+    assert!(dropped.is_err());
+    let control = CountingControl::default();
+    operations.detached_children().kill_all(
+        HostPlatform::current(),
+        &sandbox.environment(),
+        &control,
+    );
+    assert_eq!(control.0.load(Ordering::SeqCst), 0);
+}

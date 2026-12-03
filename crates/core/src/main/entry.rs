@@ -491,15 +491,52 @@ impl SessionFileSnapshot {
         }
     }
 
-    fn restore(&self) {
+    fn restore(&self, manager: &SessionManager) {
         let Some(path) = &self.path else { return };
-        match &self.bytes {
-            Some(bytes) => {
-                if std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
-                    let _ = std::fs::write(path, bytes);
-                }
+        let own_ids: std::collections::HashSet<String> = manager
+            .get_entries()
+            .iter()
+            .chain(manager.get_header())
+            .filter_map(|entry| entry["id"].as_str().map(str::to_owned))
+            .collect();
+        restore_session_file(path, self.bytes.as_deref(), &own_ids);
+    }
+}
+
+/// Undoes this process's appends to a session file: cuts the file back to `snapshot` only when
+/// everything after it carries an id in `own_ids`, and leaves it alone when another process wrote.
+#[doc(hidden)]
+pub fn restore_session_file(
+    path: &Path,
+    snapshot: Option<&[u8]>,
+    own_ids: &std::collections::HashSet<String>,
+) {
+    let Ok(current) = std::fs::read(path) else {
+        return;
+    };
+    let only_own = |tail: &[u8]| {
+        String::from_utf8_lossy(tail)
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .all(|line| {
+                serde_json::from_str::<serde_json::Value>(line)
+                    .ok()
+                    .and_then(|entry| entry["id"].as_str().map(|id| own_ids.contains(id)))
+                    .unwrap_or(false)
+            })
+    };
+    match snapshot {
+        Some(bytes) => {
+            if current.len() > bytes.len()
+                && current.starts_with(bytes)
+                && only_own(&current[bytes.len()..])
+                && let Ok(file) = std::fs::OpenOptions::new().write(true).open(path)
+            {
+                let _ = file.set_len(bytes.len() as u64);
             }
-            None => {
+        }
+        None => {
+            if only_own(&current) {
                 let _ = std::fs::remove_file(path);
             }
         }
@@ -509,9 +546,10 @@ impl SessionFileSnapshot {
 async fn finish_unstarted(
     runtime: &AgentSessionRuntime,
     snapshot: &SessionFileSnapshot,
+    manager: &Mutex<SessionManager>,
 ) -> EntryOutcome {
     runtime.dispose().await;
-    snapshot.restore();
+    snapshot.restore(&manager.lock());
     EntryOutcome::Original
 }
 
@@ -604,17 +642,17 @@ pub async fn run_entry(request: EntryRequest, io: EntryIo) -> EntryOutcome {
     )
     .await
     else {
-        snapshot.restore();
+        snapshot.restore(&session_manager.lock());
         return EntryOutcome::Original;
     };
     runtime.set_switch_preflight(Some(preflight));
     if !runtime.diagnostics().is_empty() || runtime.session().model().is_none() {
-        return finish_unstarted(&runtime, &snapshot).await;
+        return finish_unstarted(&runtime, &snapshot, &session_manager).await;
     }
     if let Some(name) = session_name
         && session_manager.lock().append_session_info(&name).is_err()
     {
-        return finish_unstarted(&runtime, &snapshot).await;
+        return finish_unstarted(&runtime, &snapshot, &session_manager).await;
     }
 
     io.output.take_over_stdout();

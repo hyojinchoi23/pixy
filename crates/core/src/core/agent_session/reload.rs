@@ -162,16 +162,17 @@ impl AgentSession {
                     let frozen = FrozenLoader::capture(&**slot, deferred.clone());
                     std::mem::replace(&mut *slot, Box::new(frozen))
                 };
-                let (mut real, reloaded) = tokio::task::spawn_blocking(move || {
+                let restore = inner.clone();
+                let reloaded = tokio::task::spawn_blocking(move || {
                     let reloaded = handle.block_on(real.reload_all());
-                    (real, reloaded)
+                    for paths in std::mem::take(&mut *deferred.lock()) {
+                        real.extend_resources(paths);
+                    }
+                    *restore.resource_loader.lock() = real;
+                    reloaded
                 })
                 .await
                 .map_err(|error| error.to_string())?;
-                for paths in std::mem::take(&mut *deferred.lock()) {
-                    real.extend_resources(paths);
-                }
-                *inner.resource_loader.lock() = real;
                 reloaded?;
             }
         }

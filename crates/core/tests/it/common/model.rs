@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -18,10 +17,12 @@ pub fn environment(
     directory: &Path,
     values: impl IntoIterator<Item = (&'static str, &'static str)>,
 ) -> SessionEnvironment {
-    let values: HashMap<_, _> = values.into_iter().collect();
-    SessionEnvironment::new(directory, directory, move |name| {
-        values.get(name).map(|value| (*value).to_owned())
-    })
+    let overrides: Vec<(&str, &str)> = values.into_iter().collect();
+    crate::host_support::environment_from(
+        directory,
+        directory,
+        crate::host_support::override_vars(crate::host_support::host_env_vars(), &overrides),
+    )
 }
 
 pub fn storage(

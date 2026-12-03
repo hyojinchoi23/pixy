@@ -16,5 +16,6 @@ regexTarget = "line"
 regexes = ['''Credential=AKIDEXAMPLE/[0-9]{8}/''']
 
 [[allowlists]]
-description = "Pi 원본 위에 얹는 패치. 모델 목록 데이터의 해시 값이 키처럼 보인다(ADR-055)"
-paths = ['''(^|/)tools/pixy/upstream/overlay\.patch$''']
+description = "모델 목록 데이터의 파일 이름과 sha256 해시 쌍이 키처럼 보인다(ADR-055). 경로 예외 없이 이 모양만 허용한다"
+regexTarget = "match"
+regexes = ['''[a-z0-9._-]+\.json":"[0-9a-f]{64}''']

@@ -46,6 +46,17 @@ fetch)
 		echo "Pi 원본이 이미 받아져 있음(${commit:0:12})"
 		exit 0
 	fi
+	if git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+		dirty="$(git -C "$root" status --porcelain -- "${paths[@]}")" || { echo "대상 경로의 변경 여부를 확인하지 못해 덮어쓰지 않음" >&2; exit 1; }
+		if [ -n "$stamp" ] && [ -f "$stamp" ]; then
+			dirty="$(grep -v '^??' <<< "$dirty" || true)"
+		fi
+		if [ -n "$dirty" ]; then
+			echo "대상 경로에 커밋하지 않은 변경이 있어 덮어쓰지 않음:" >&2
+			head -20 <<< "$dirty" >&2
+			exit 1
+		fi
+	fi
 	stage "$work/out"
 	apply_overlay "$work/out"
 	cp -R "$work/out/." "$root/"

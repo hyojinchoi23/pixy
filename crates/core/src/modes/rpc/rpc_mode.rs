@@ -420,7 +420,7 @@ impl RpcUi {
             }
         };
         let write_failed = async {
-            if self.output.wait_for_raw_stdout_backpressure().await.is_ok() {
+            if self.output.flush_raw_stdout().await.is_ok() {
                 std::future::pending::<()>().await;
             }
         };

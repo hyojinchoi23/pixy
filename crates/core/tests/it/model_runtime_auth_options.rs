@@ -434,3 +434,85 @@ async fn oauth_only_extension_does_not_fabricate_api_key_method() {
     assert_eq!(oauth.name(), "Extension subscription");
     assert!(oauth.is_subscription());
 }
+
+struct RegionAuth;
+
+impl pixy_ai::auth::types::ApiKeyAuth for RegionAuth {
+    fn name(&self) -> &str {
+        "Region API key"
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        _ctx: &'a dyn pixy_ai::auth::types::AuthContext,
+        _credential: Option<&'a ApiKeyCredential>,
+        _signal: &'a CancellationToken,
+    ) -> AuthFuture<'a, Option<pixy_ai::auth::types::AuthResult>> {
+        Box::pin(async {
+            Ok(Some(pixy_ai::auth::types::AuthResult {
+                auth: pixy_ai::auth::types::ModelAuth {
+                    api_key: Some("test-key".into()),
+                    ..Default::default()
+                },
+                env: None,
+                session_env: Some([("AWS_REGION".to_owned(), "eu-west-1".to_owned())].into()),
+                source: Some("test".into()),
+            }))
+        })
+    }
+}
+
+#[tokio::test]
+async fn one_shot_request_carries_the_session_region_from_authentication() {
+    let dir = tempdir().unwrap();
+    let mut runtime = runtime(&environment(dir.path(), []), None, Some(Vec::new())).await;
+    let mut provider = pixy_core::core::provider_composer::ModelProvider::new(
+        "regional",
+        "Regional",
+        pixy_ai::auth::types::ProviderAuth {
+            api_key: Some(Arc::new(RegionAuth)),
+            oauth: None,
+        },
+    );
+    provider.models = vec![Arc::new(model(model_value("regional", "regional-model")))];
+    runtime.register_native_provider(provider).unwrap();
+    let configured = runtime.get_model("regional", "regional-model").unwrap();
+    let request = runtime
+        .one_shot_access("regional")
+        .prepare_request(configured, SimpleStreamOptions::default(), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        request
+            .options
+            .stream
+            .session_env
+            .get("AWS_REGION")
+            .map(String::as_str),
+        Some("eu-west-1")
+    );
+}
+
+#[tokio::test]
+async fn one_shot_request_rejects_a_model_from_another_provider() {
+    let dir = tempdir().unwrap();
+    let runtime = runtime(
+        &environment(dir.path(), []),
+        None,
+        Some(vec![
+            model(model_value("alpha", "a-model")),
+            model(model_value("beta", "b-model")),
+        ]),
+    )
+    .await;
+    let foreign = runtime.get_model("beta", "b-model").unwrap();
+    let error = match runtime
+        .one_shot_access("alpha")
+        .prepare_request(foreign, SimpleStreamOptions::default(), None)
+        .await
+    {
+        Ok(_) => panic!("a model from another provider must be rejected"),
+        Err(error) => error,
+    };
+    assert!(error.to_string().contains("does not match"), "{error}");
+}

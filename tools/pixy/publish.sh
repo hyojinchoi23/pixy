@@ -9,9 +9,13 @@ root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 cd "$root"
 excludes=()
 while IFS= read -r line; do [ -n "$line" ] && excludes+=("$line"); done < tools/pixy/publish-exclude.txt
-if [ -f tools/pixy/upstream/paths.txt ]; then
-	while IFS= read -r line || [ -n "$line" ]; do line="${line%$'\r'}"; [ -n "$line" ] && excludes+=("$line"); done < tools/pixy/upstream/paths.txt
-fi
+upstream_count=0
+[ -r tools/pixy/upstream/paths.txt ] || { echo "tools/pixy/upstream/paths.txt를 읽을 수 없어 스냅샷을 만들지 않음" >&2; exit 1; }
+while IFS= read -r line || [ -n "$line" ]; do
+	line="${line%$'\r'}"
+	[ -n "$line" ] && { excludes+=("$line"); upstream_count=$((upstream_count + 1)); }
+done < tools/pixy/upstream/paths.txt
+[ "$upstream_count" -gt 0 ] || { echo "tools/pixy/upstream/paths.txt가 비어 있어 스냅샷을 만들지 않음" >&2; exit 1; }
 
 lock="$(git rev-parse --git-common-dir)/pixy-publish.lock"
 waited=0

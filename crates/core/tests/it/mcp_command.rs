@@ -50,10 +50,12 @@ fn node_dir() -> &'static str {
 }
 
 fn environment(agent_dir: &Path) -> SessionEnvironment {
-    SessionEnvironment::new(agent_dir, agent_dir, |name| {
-        (name == "PATH").then(|| node_dir().to_owned())
-    })
-    .with_app_config(AppConfig::from_package_json("{}").unwrap())
+    let vars = crate::host_support::override_vars(
+        crate::host_support::host_env_vars(),
+        &[("PATH", node_dir())],
+    );
+    crate::host_support::environment_from(agent_dir, agent_dir, vars)
+        .with_app_config(AppConfig::from_package_json("{}").unwrap())
 }
 
 #[derive(Default)]

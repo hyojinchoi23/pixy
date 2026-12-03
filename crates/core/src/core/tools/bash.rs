@@ -292,6 +292,9 @@ impl Drop for KillOnDrop<'_> {
     fn drop(&mut self) {
         if self.armed {
             self.operations.kill(self.pid);
+            if let Some(pid) = self.pid {
+                self.operations.detached_children.untrack(pid);
+            }
         }
     }
 }

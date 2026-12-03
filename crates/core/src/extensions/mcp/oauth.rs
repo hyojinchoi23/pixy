@@ -265,23 +265,18 @@ struct RefreshLock {
 
 const LOCK_OWNER_FILE: &str = "owner";
 
-fn with_lock_guard<T>(dir: &Path, task: impl FnOnce() -> T) -> T {
+fn with_lock_guard<T>(dir: &Path, task: impl FnOnce() -> T) -> std::io::Result<T> {
     let mut guard_name = dir.as_os_str().to_owned();
     guard_name.push(".guard");
     let guard = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(PathBuf::from(guard_name))
-        .ok();
-    if let Some(guard) = &guard {
-        let _ = guard.lock();
-    }
+        .open(PathBuf::from(guard_name))?;
+    guard.lock()?;
     let result = task();
-    if let Some(guard) = &guard {
-        let _ = guard.unlock();
-    }
-    result
+    let _ = guard.unlock();
+    Ok(result)
 }
 
 fn lock_is_owned(dir: &Path, token: &str) -> bool {
@@ -308,7 +303,7 @@ fn touch_lock_dir(dir: &Path, now: SystemTime) -> std::io::Result<()> {
 impl Drop for RefreshLock {
     fn drop(&mut self) {
         self.updater.abort();
-        with_lock_guard(&self.dir, || {
+        let _ = with_lock_guard(&self.dir, || {
             if lock_is_owned(&self.dir, &self.token) {
                 let _ = fs::remove_file(self.dir.join(LOCK_OWNER_FILE));
                 let _ = fs::remove_dir(&self.dir);
@@ -363,7 +358,8 @@ async fn acquire_refresh_lock(lock_dir: &Path, key: &str) -> Result<RefreshLock,
                         let _ = fs::remove_dir_all(&dir);
                     }
                     stale
-                });
+                })
+                .map_err(|error| failure(error.to_string()))?;
                 if reclaimed {
                     continue;
                 }

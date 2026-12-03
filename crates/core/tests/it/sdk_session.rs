@@ -38,7 +38,7 @@ use crate::session_support::{factory, text_result};
 type Captured = Arc<Mutex<Option<indexmap::IndexMap<String, Option<String>>>>>;
 
 fn environment(temp: &Path, cwd: &Path) -> SessionEnvironment {
-    SessionEnvironment::new(cwd, temp, |_| None)
+    crate::host_support::host_session_environment(cwd, temp)
         .with_app_config(AppConfig::from_package_json("{}").unwrap())
 }
 
@@ -730,7 +730,7 @@ async fn keeps_custom_tools_active_but_omits_them_from_the_prompt_without_a_snip
     session.dispose();
 }
 
-struct SlowReloadLoader(StubLoader);
+struct SlowReloadLoader(StubLoader, Arc<std::sync::atomic::AtomicUsize>);
 
 impl ResourceLoader for SlowReloadLoader {
     fn get_extensions(&self) -> &LoadExtensionsResult {
@@ -762,7 +762,9 @@ impl ResourceLoader for SlowReloadLoader {
     }
     fn extend_resources(&mut self, _paths: ResourceExtensionPaths) {}
     fn reload_all(&mut self) -> futures::future::BoxFuture<'_, Result<(), String>> {
-        Box::pin(async {
+        let reloads = self.1.clone();
+        Box::pin(async move {
+            reloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             tokio::time::sleep(std::time::Duration::from_millis(800)).await;
             Ok(())
         })
@@ -779,10 +781,10 @@ async fn lookups_stay_available_while_an_injected_loader_reloads() {
             cwd: Some(dirs.root.clone()),
             agent_dir: Some(dirs.root.clone()),
             session_manager: Some(in_memory_manager(&env)),
-            resource_loader: Some(Box::new(SlowReloadLoader(StubLoader::new(
-                &env,
-                Vec::new(),
-            )))),
+            resource_loader: Some(Box::new(SlowReloadLoader(
+                StubLoader::new(&env, Vec::new()),
+                Default::default(),
+            ))),
             ..Default::default()
         },
     )
@@ -805,5 +807,41 @@ async fn lookups_stay_available_while_an_injected_loader_reloads() {
 
     assert_eq!(looked_up, Ok(0));
     reload.await.unwrap().unwrap();
+    session.dispose();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn restores_the_injected_loader_when_a_reload_is_cancelled() {
+    let dirs = dirs();
+    let env = environment(&dirs.root, &dirs.root);
+    let reloads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let created = create_agent_session(
+        &env,
+        CreateAgentSessionOptions {
+            cwd: Some(dirs.root.clone()),
+            agent_dir: Some(dirs.root.clone()),
+            session_manager: Some(in_memory_manager(&env)),
+            resource_loader: Some(Box::new(SlowReloadLoader(
+                StubLoader::new(&env, Vec::new()),
+                reloads.clone(),
+            ))),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let session = created.session.clone();
+    let reload = tokio::spawn({
+        let session = session.clone();
+        async move { session.reload(Default::default()).await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    reload.abort();
+    let _ = reload.await;
+    tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+
+    session.reload(Default::default()).await.unwrap();
+
+    assert_eq!(reloads.load(std::sync::atomic::Ordering::SeqCst), 2);
     session.dispose();
 }

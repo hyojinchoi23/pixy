@@ -968,3 +968,42 @@ async fn leaves_a_refresh_lock_alone_once_another_process_took_it_over() {
         "another-process"
     );
 }
+
+#[tokio::test]
+async fn fails_instead_of_reclaiming_when_the_lock_guard_cannot_be_opened() {
+    let signed = signed_in().await;
+    let (release, released) = tokio::sync::oneshot::channel::<()>();
+    let (holder, _) = signed.process();
+    let held = tokio::spawn(async move {
+        holder
+            .with_refresh_lock(
+                async move {
+                    let _ = released.await;
+                    Ok(OAuthFlowResult::Authorized)
+                }
+                .boxed(),
+            )
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let lock = std::fs::read_dir(signed.lock_dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "lock"))
+        .unwrap();
+    let mut guard = lock.clone().into_os_string();
+    guard.push(".guard");
+    let _ = std::fs::remove_file(&guard);
+    std::fs::create_dir(&guard).unwrap();
+    let (waiter, _) = signed.process();
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        waiter.with_refresh_lock(async { Ok(OAuthFlowResult::Authorized) }.boxed()),
+    )
+    .await
+    .expect("must fail without waiting out the retry budget");
+    assert!(result.is_err());
+    assert!(lock.exists());
+    let _ = release.send(());
+    let _ = held.await.unwrap();
+}

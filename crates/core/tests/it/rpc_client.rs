@@ -6,18 +6,31 @@ use tempfile::TempDir;
 
 use crate::rpc_support::eventually;
 
-fn host_path() -> String {
-    let output = std::process::Command::new("sh")
-        .args(["-c", "printf %s \"$PATH\""])
-        .output()
-        .unwrap();
-    String::from_utf8(output.stdout).unwrap()
-}
-
 fn options(cli_path: String) -> RpcClientOptions {
     RpcClientOptions {
         cli_path: Some(cli_path),
-        env: [("PATH".to_owned(), host_path())].into(),
+        env: crate::host_support::host_env_vars().into_iter().collect(),
+        ..Default::default()
+    }
+}
+
+fn minimal_options(cli_path: String) -> RpcClientOptions {
+    const KEPT: [&str; 8] = [
+        "PATH",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+    ];
+    RpcClientOptions {
+        cli_path: Some(cli_path),
+        env: crate::host_support::host_env_vars()
+            .into_iter()
+            .filter(|(name, _)| KEPT.contains(&name.to_ascii_uppercase().as_str()))
+            .collect(),
         ..Default::default()
     }
 }
@@ -161,7 +174,7 @@ process.stdin.on("data", (chunk) => {
 #[tokio::test]
 async fn gives_the_child_only_the_environment_it_was_given() {
     let dir = TempDir::new().unwrap();
-    let mut options = options(write_child(
+    let mut options = minimal_options(write_child(
         &dir,
         &answering_child("get_state", "{ keys: Object.keys(process.env).sort() }"),
     ));

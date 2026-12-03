@@ -160,7 +160,7 @@ fn tilde_with_repeated_separators_stays_under_the_home_directory() {
         Path::new("/home/user"),
     )
     .unwrap();
-    assert_eq!(resolved, "/home/user/notes");
+    assert_eq!(Path::new(&resolved), Path::new("/home/user/notes"));
 }
 
 #[test]

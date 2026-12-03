@@ -1031,6 +1031,12 @@ impl OneShotAccess {
             .provider
             .as_ref()
             .ok_or_else(|| StreamError::new(format!("Unknown provider: {}", model.provider)))?;
+        if provider.id != model.provider {
+            return Err(StreamError::new(format!(
+                "Model provider {} does not match authenticated provider {}",
+                model.provider, provider.id
+            )));
+        }
         let auth = resolve_request_auth(
             provider,
             &self.credentials,
@@ -1064,6 +1070,10 @@ impl OneShotAccess {
         if let Some(mut env) = auth.env {
             env.extend(std::mem::take(&mut options.stream.env));
             options.stream.env = env;
+        }
+        if let Some(mut session_env) = auth.session_env {
+            session_env.extend(std::mem::take(&mut options.stream.session_env));
+            options.stream.session_env = session_env;
         }
         options.stream.api_key = options.stream.api_key.or(auth.auth.api_key);
         if let Some(transport) = transport {

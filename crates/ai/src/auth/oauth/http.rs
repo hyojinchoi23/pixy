@@ -64,24 +64,15 @@ pub(crate) fn describe_body(body: &str) -> String {
 }
 
 pub(crate) fn describe_error_body(body: &str) -> String {
-    let fields = serde_json::from_str::<Value>(body)
-        .ok()
-        .map(|value| {
-            ["error", "error_description"]
-                .into_iter()
-                .filter_map(|name| {
-                    value[name]
-                        .as_str()
-                        .filter(|text| !text.is_empty())
-                        .map(|text| format!("{name}={text}"))
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    if fields.is_empty() {
-        describe_body(body)
-    } else {
-        fields.join("; ")
+    let code = serde_json::from_str::<Value>(body).ok().and_then(|value| {
+        value["error"]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    });
+    match code {
+        Some(code) => format!("error={code}; {}", describe_body(body)),
+        None => describe_body(body),
     }
 }
 
@@ -223,8 +214,15 @@ mod tests {
         let body =
             r#"{"error":"invalid_grant","error_description":"expired","refresh_token":"SECRET"}"#;
         let text = describe_error_body(body);
-        assert_eq!(text, "error=invalid_grant; error_description=expired");
+        assert_eq!(
+            text,
+            format!(
+                "error=invalid_grant; body_len={}; body_format=json",
+                body.len()
+            )
+        );
         assert!(!text.contains("SECRET"));
+        assert!(!text.contains("expired"));
         assert_eq!(
             describe_error_body(r#"{"refresh_token":"SECRET"}"#),
             "body_len=26; body_format=json"

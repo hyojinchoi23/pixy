@@ -167,7 +167,7 @@ pub fn print_io_with(sink: MemorySink) -> PrintIo {
 }
 
 pub fn environment(root: &Path) -> SessionEnvironment {
-    SessionEnvironment::new(root, root, |_| None)
+    crate::host_support::host_session_environment(root, root)
         .with_app_config(AppConfig::from_package_json("{}").unwrap())
 }
 

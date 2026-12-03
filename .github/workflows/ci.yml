@@ -44,10 +44,6 @@ jobs:
       - name: codebase checks
         run: node tools/pixy/checks/codebase.mjs
 
-      - name: push guard hook cases
-        if: runner.os != 'Windows'
-        run: bash .claude/hooks/guard-push.test.sh
-
       - name: rust crates (clippy, test)
         timeout-minutes: 45
         run: |

@@ -137,6 +137,7 @@ struct CompactionRun {
     will_retry: bool,
     custom_instructions: Option<String>,
     cancel: CancellationToken,
+    registration: Arc<CancellationToken>,
     started: bool,
     from_extension: bool,
     cancelled_by_extension: bool,
@@ -153,6 +154,7 @@ impl CompactionRun {
             reason,
             will_retry,
             custom_instructions,
+            registration: Arc::new(cancel.clone()),
             cancel,
             started: false,
             from_extension: false,
@@ -187,19 +189,26 @@ impl AgentSession {
     ) -> Result<CompactionResult, String> {
         self.abort().await;
         let inner = &self.inner;
-        let cancel = CancellationToken::new();
-        inner.state.lock().manual_compaction_cancel = Some(cancel.clone());
-        let _reservation =
-            ReservationGuard::new(inner, |state| state.manual_compaction_cancel = None);
-        inner.emit(AgentSessionEvent::CompactionStart {
-            reason: CompactionEventReason::Manual,
-        });
         let mut run = CompactionRun::new(
             CompactionEventReason::Manual,
             false,
             custom_instructions.map(str::to_owned),
-            cancel,
+            CancellationToken::new(),
         );
+        inner.state.lock().manual_compaction_cancel = Some(run.registration.clone());
+        let _reservation =
+            ReservationGuard::new(inner, run.registration.clone(), |state, token| {
+                if state
+                    .manual_compaction_cancel
+                    .as_ref()
+                    .is_some_and(|slot| Arc::ptr_eq(slot, token))
+                {
+                    state.manual_compaction_cancel = None;
+                }
+            });
+        inner.emit(AgentSessionEvent::CompactionStart {
+            reason: CompactionEventReason::Manual,
+        });
         match inner.run_manual_compaction(&mut run).await {
             Ok(result) => {
                 inner.clear_manual_compaction_state();
@@ -864,7 +873,15 @@ impl Inner {
         will_retry: bool,
     ) -> bool {
         let mut run = CompactionRun::new(reason, will_retry, None, CancellationToken::new());
-        let _reservation = ReservationGuard::new(self, |state| state.auto_compaction_cancel = None);
+        let _reservation = ReservationGuard::new(self, run.registration.clone(), |state, token| {
+            if state
+                .auto_compaction_cancel
+                .as_ref()
+                .is_some_and(|slot| Arc::ptr_eq(slot, token))
+            {
+                state.auto_compaction_cancel = None;
+            }
+        });
         let outcome = self.auto_compaction_body(&mut run).await;
         match outcome {
             Ok(proceed) => proceed,
@@ -915,7 +932,7 @@ impl Inner {
             return Ok(false);
         };
 
-        self.state.lock().auto_compaction_cancel = Some(run.cancel.clone());
+        self.state.lock().auto_compaction_cancel = Some(run.registration.clone());
         run.started = true;
         self.emit(AgentSessionEvent::CompactionStart { reason: run.reason });
         throw_if_cancelled(&run.cancel)?;

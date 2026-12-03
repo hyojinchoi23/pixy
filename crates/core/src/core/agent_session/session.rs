@@ -99,8 +99,8 @@ pub(super) struct State {
     pub next_listener_id: u64,
     pub queued_image_messages: HashSet<usize>,
     pub normalized_queued_messages: HashMap<usize, AgentMessage>,
-    pub manual_compaction_cancel: Option<CancellationToken>,
-    pub auto_compaction_cancel: Option<CancellationToken>,
+    pub manual_compaction_cancel: Option<Arc<CancellationToken>>,
+    pub auto_compaction_cancel: Option<Arc<CancellationToken>>,
     pub overflow_recovery_attempted: bool,
     pub retry_cancel: Option<CancellationToken>,
     pub retry_attempt: u32,
@@ -114,13 +114,19 @@ pub(super) struct State {
 
 pub(super) struct ReservationGuard {
     inner: Arc<Inner>,
-    release: fn(&mut State),
+    token: Arc<CancellationToken>,
+    release: fn(&mut State, &Arc<CancellationToken>),
 }
 
 impl ReservationGuard {
-    pub(super) fn new(inner: &Arc<Inner>, release: fn(&mut State)) -> Self {
+    pub(super) fn new(
+        inner: &Arc<Inner>,
+        token: Arc<CancellationToken>,
+        release: fn(&mut State, &Arc<CancellationToken>),
+    ) -> Self {
         Self {
             inner: inner.clone(),
+            token,
             release,
         }
     }
@@ -128,7 +134,7 @@ impl ReservationGuard {
 
 impl Drop for ReservationGuard {
     fn drop(&mut self) {
-        (self.release)(&mut self.inner.state.lock());
+        (self.release)(&mut self.inner.state.lock(), &self.token);
         self.inner.resolve_idle_wait_if_idle();
     }
 }
