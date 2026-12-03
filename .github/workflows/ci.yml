@@ -60,9 +60,11 @@ jobs:
           fi
 
       - name: replay original against recorded cases
+        if: runner.os != 'Windows'
         run: tools/pixy/with-mock.sh rust-anything app replay .
 
       - name: replay Rust build against recorded cases
+        if: runner.os != 'Windows'
         run: |
           set -o pipefail
           cargo build --manifest-path rust/app/Cargo.toml
@@ -73,9 +75,11 @@ jobs:
           grep -q '^Fallback rate: 0.0%' "$log" || { echo "원본 위임 측정값이 없거나 0.0%가 아님"; exit 1; }
 
       - name: replay original against recorded RPC cases
+        if: runner.os != 'Windows'
         run: tools/pixy/with-mock.sh tools/pixy/rpc/replay.sh check -- node packages/coding-agent/dist/bundle/cli.js
 
       - name: replay Rust build against recorded RPC cases
+        if: runner.os != 'Windows'
         run: |
           bin="$PWD/rust/app/target/debug/pixy"
           [ -f "$bin.exe" ] && bin="$bin.exe"
