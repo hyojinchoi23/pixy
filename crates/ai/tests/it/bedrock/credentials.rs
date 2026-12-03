@@ -735,3 +735,77 @@ async fn validates_credential_process_output_like_the_sdk() {
     let result = invoke(&script, |options| aws.apply(options, Some("proc"))).await;
     assert!(error_text(&result).starts_with("Command failed: echo oops >&2; exit 4"));
 }
+
+#[tokio::test]
+async fn resolves_profile_credentials_through_the_configured_proxy() {
+    use std::sync::Mutex;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let targets: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = targets.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let mut buffer = vec![0_u8; 4096];
+                let Ok(read) = stream.read(&mut buffer).await else {
+                    return;
+                };
+                let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                if let Some(target) = text
+                    .strip_prefix("CONNECT ")
+                    .and_then(|rest| rest.split_whitespace().next())
+                {
+                    seen.lock().expect("targets").push(target.to_owned());
+                }
+                let _ = stream
+                    .write_all(b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\n\r\n")
+                    .await;
+            });
+        }
+    });
+
+    let aws = Aws::new(
+        "sso-proxy",
+        &format!(
+            "[profile sso]\nsso_start_url = {START_URL}\nsso_region = us-east-1\nsso_account_id = 123456789012\nsso_role_name = Example\n"
+        ),
+        "",
+    );
+    aws.write(
+        &format!(
+            "home/.aws/sso/cache/{}.json",
+            hex::encode(Sha1::digest(START_URL.as_bytes()))
+        ),
+        &json!({"startUrl": START_URL, "region": "us-east-1", "accessToken": "example-token", "expiresAt": "2099-01-01T00:00:00Z"}).to_string(),
+    );
+    let mut options = BedrockOptions::default();
+    aws.apply(&mut options, Some("sso"));
+    options.stream.cache_retention = Some(pixy_ai::types::CacheRetention::None);
+    options
+        .stream
+        .env
+        .insert("AWS_ENDPOINT_URL_SSO".into(), "https://sso.invalid".into());
+    options
+        .stream
+        .env
+        .insert("HTTPS_PROXY".into(), format!("http://127.0.0.1:{port}"));
+    let model = std::sync::Arc::new(builtin("us.anthropic.claude-opus-4-8"));
+    let stream = pixy_ai::api::bedrock_converse_stream::stream(model, hello(), options);
+    let result = crate::provider_support::wire(&stream.result().await.expect("result"));
+    assert_eq!(result["stopReason"], "error");
+    assert!(
+        targets
+            .lock()
+            .expect("targets")
+            .contains(&"sso.invalid:443".to_owned())
+    );
+}

@@ -24,11 +24,15 @@ use super::{
         get_resource_path_key, get_synthetic_path_source, is_synthetic_path,
     },
 };
-use crate::utils::{
-    paths::{PathInputOptions, canonicalize_path, is_local_path, is_path_within, paths_equal},
-    platform::HostPlatform,
-    text::strip_bom,
+use crate::{
+    modes::interactive::theme::{ThemeJsonValidator, load_theme_from_path, terminal_color_mode},
+    utils::{
+        paths::{PathInputOptions, canonicalize_path, is_local_path, is_path_within, paths_equal},
+        platform::HostPlatform,
+        text::strip_bom,
+    },
 };
+use pixy_tui::colors::TerminalColorMode;
 
 pub type ExtensionFactoryFn = Arc<dyn Fn(ExtensionAPI) -> ExtensionResult<()> + Send + Sync>;
 
@@ -103,42 +107,9 @@ pub struct LoadExtensionsResult {
     pub warnings: Vec<ExtensionWarning>,
 }
 
-#[derive(Clone, Debug)]
-pub struct Theme {
-    pub name: String,
-    pub source_path: Option<PathBuf>,
-    pub source_info: Option<SourceInfo>,
-    pub definition: serde_json::Value,
-}
+pub use crate::modes::interactive::theme::Theme;
 
-pub type ThemeLoader = Arc<dyn Fn(&Path) -> Result<Theme, String> + Send + Sync>;
-
-pub fn load_theme_from_json_path(path: &Path) -> Result<Theme, String> {
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    let text = String::from_utf8_lossy(&bytes);
-    let definition: serde_json::Value =
-        serde_json::from_str(strip_bom(&text)).map_err(|error| error.to_string())?;
-    if !definition
-        .get("colors")
-        .is_some_and(serde_json::Value::is_object)
-    {
-        return Err(format!(
-            "Invalid theme \"{}\": expected an object with a \"colors\" map.",
-            path.display()
-        ));
-    }
-    let name = definition
-        .get("name")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| "Invalid theme: \"name\" must be a string".to_owned())?
-        .to_owned();
-    Ok(Theme {
-        name,
-        source_path: Some(path.to_owned()),
-        source_info: None,
-        definition,
-    })
-}
+pub type ThemeLoader = Arc<dyn Fn(&Path, TerminalColorMode) -> Result<Theme, String> + Send + Sync>;
 
 #[derive(Clone, Debug, Default)]
 pub struct ResourceExtensionPaths {
@@ -341,6 +312,7 @@ pub struct DefaultResourceLoaderOptions {
     pub system_prompt: Option<String>,
     pub append_system_prompt: Option<Vec<String>>,
     pub theme_loader: Option<ThemeLoader>,
+    pub theme_json_validator: Option<ThemeJsonValidator>,
     pub extensions_override: Option<ExtensionsOverride>,
     pub skills_override: Option<SkillsOverride>,
     pub prompts_override: Option<PromptsOverride>,
@@ -777,10 +749,10 @@ impl DefaultResourceLoader {
             .iter()
             .cloned()
             .collect();
-        let theme_loader = options
-            .theme_loader
-            .clone()
-            .unwrap_or_else(|| Arc::new(|path: &Path| load_theme_from_json_path(path)));
+        let validator = options.theme_json_validator;
+        let theme_loader = options.theme_loader.clone().unwrap_or_else(|| {
+            Arc::new(move |path: &Path, mode| load_theme_from_path(path, mode, validator))
+        });
         Self {
             environment: environment.clone(),
             cwd,
@@ -1489,7 +1461,14 @@ impl DefaultResourceLoader {
         let loaded = if self.options.no_themes && theme_paths.is_empty() {
             ThemesResult::default()
         } else {
-            let (themes, mut diagnostics) = self.load_themes(theme_paths);
+            let true_color = self
+                .settings
+                .lock()
+                .get_terminal_capability_overrides()
+                .get("trueColor")
+                .and_then(serde_json::Value::as_bool);
+            let mode = terminal_color_mode(&self.environment, true_color);
+            let (themes, mut diagnostics) = self.load_themes(theme_paths, mode);
             let (deduped, mut collisions) = Self::dedupe_themes(themes);
             diagnostics.append(&mut collisions);
             ThemesResult {
@@ -1648,7 +1627,11 @@ impl DefaultResourceLoader {
         }
     }
 
-    fn load_themes(&self, paths: &[PathBuf]) -> (Vec<Theme>, Vec<ResourceDiagnostic>) {
+    fn load_themes(
+        &self,
+        paths: &[PathBuf],
+        mode: TerminalColorMode,
+    ) -> (Vec<Theme>, Vec<ResourceDiagnostic>) {
         let mut themes = Vec::new();
         let mut diagnostics = Vec::new();
         for path in paths {
@@ -1662,12 +1645,12 @@ impl DefaultResourceLoader {
             }
             match fs::metadata(&resolved) {
                 Ok(metadata) if metadata.is_dir() => {
-                    self.load_themes_from_dir(&resolved, &mut themes, &mut diagnostics);
+                    self.load_themes_from_dir(&resolved, &mut themes, &mut diagnostics, mode);
                 }
                 Ok(metadata)
                     if metadata.is_file() && resolved.to_string_lossy().ends_with(".json") =>
                 {
-                    self.load_theme_from_file(&resolved, &mut themes, &mut diagnostics);
+                    self.load_theme_from_file(&resolved, &mut themes, &mut diagnostics, mode);
                 }
                 Ok(_) => diagnostics.push(ResourceDiagnostic::warning(
                     "theme path is not a json file",
@@ -1686,13 +1669,14 @@ impl DefaultResourceLoader {
         dir: &Path,
         themes: &mut Vec<Theme>,
         diagnostics: &mut Vec<ResourceDiagnostic>,
+        mode: TerminalColorMode,
     ) {
         if !dir.exists() {
             return;
         }
         for entry in read_dir_entries(dir) {
             if entry.is_file && entry.name.ends_with(".json") {
-                self.load_theme_from_file(&entry.path, themes, diagnostics);
+                self.load_theme_from_file(&entry.path, themes, diagnostics, mode);
             }
         }
     }
@@ -1702,8 +1686,9 @@ impl DefaultResourceLoader {
         file_path: &Path,
         themes: &mut Vec<Theme>,
         diagnostics: &mut Vec<ResourceDiagnostic>,
+        mode: TerminalColorMode,
     ) {
-        match (self.theme_loader)(file_path) {
+        match (self.theme_loader)(file_path, mode) {
             Ok(mut theme) => {
                 if theme.source_path.is_none() {
                     theme.source_path = Some(file_path.to_owned());

@@ -19,6 +19,7 @@ pub use declarations::{
     schema_to_type, tool_view,
 };
 pub use identifier::to_codemode_identifier;
+pub use runtime::engine::{EngineError, ScriptEvaluator};
 pub use runtime::execution::{CodemodeRun, CodemodeSandboxBase, CodemodeUsageError};
 pub use runtime::host::CodemodeSandbox;
 pub use runtime::inline::{

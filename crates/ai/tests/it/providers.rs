@@ -412,7 +412,9 @@ async fn resolves_anthropic_bearer_auth_from_env_with_auth_token_precedence() {
         ],
         &[],
     ));
-    models.set_provider(anthropic_provider());
+    models.set_provider(anthropic_provider(std::sync::Arc::new(
+        pixy_ai::auth::context::EmptyAuthContext,
+    )));
     let result = models
         .get_auth("anthropic", Default::default())
         .await
@@ -435,7 +437,9 @@ async fn preserves_anthropic_oauth_token_precedence_over_the_api_key() {
         ],
         &[],
     ));
-    models.set_provider(anthropic_provider());
+    models.set_provider(anthropic_provider(std::sync::Arc::new(
+        pixy_ai::auth::context::EmptyAuthContext,
+    )));
     let result = models
         .get_auth("anthropic", Default::default())
         .await

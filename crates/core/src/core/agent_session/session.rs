@@ -452,17 +452,33 @@ impl AgentSession {
         self.inner.system_prompt()
     }
 
+    fn export_theme(&self) -> crate::core::export_html::ExportTheme {
+        use crate::modes::interactive::theme::{
+            get_export_theme, system_export_theme, theme_exists,
+        };
+
+        let environment = &self.inner.environment;
+        let name = self
+            .inner
+            .settings
+            .lock()
+            .get_theme()
+            .map(str::to_owned)
+            .filter(|name| theme_exists(name, environment));
+        get_export_theme(name.as_deref(), environment).unwrap_or_else(|_| system_export_theme())
+    }
+
     pub fn export_to_html(
         &self,
         output_path: Option<&Path>,
         theme: Option<&crate::core::export_html::ExportTheme>,
     ) -> Result<std::path::PathBuf, crate::core::export_html::ExportError> {
         use crate::core::export_html::{
-            ExportAgentState, ExportOptions, ExportTheme, ExportToolInfo, export_session_to_html,
+            ExportAgentState, ExportOptions, ExportToolInfo, export_session_to_html,
         };
         use futures::FutureExt;
 
-        let default_theme = ExportTheme::default();
+        let default_theme = self.export_theme();
         let mut options = ExportOptions::new(theme.unwrap_or(&default_theme));
         options.output_path = output_path.map(Path::to_path_buf);
         let active = self.get_active_tool_names();

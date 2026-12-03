@@ -284,13 +284,17 @@ impl Consumer<'_> {
             other => json_stringify(other),
         };
         let open = &mut self.tool_calls[position];
-        let preview = open.arguments.append(&delta);
+        let preview = open.arguments.append_changed(&delta);
         let content_index = open.content_index;
-        self.output.update(|output| {
-            if let Some(AssistantContent::ToolCall(block)) = output.content.get_mut(content_index) {
-                block.arguments = preview;
-            }
-        });
+        if let Some(preview) = preview {
+            self.output.update(|output| {
+                if let Some(AssistantContent::ToolCall(block)) =
+                    output.content.get_mut(content_index)
+                {
+                    block.arguments = preview;
+                }
+            });
+        }
         self.events.push(AssistantMessageEvent::ToolCallDelta {
             content_index,
             delta,

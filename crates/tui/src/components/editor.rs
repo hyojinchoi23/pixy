@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use regress::Regex;
 
-use crate::autocomplete::{AutocompleteItem, AutocompleteProvider};
+use crate::autocomplete::{
+    AbortController, AutocompleteItem, AutocompleteProvider, PendingSuggestions,
+};
 use crate::components::select_list::{SelectItem, SelectList};
 use crate::editor_component::{BorderColor, EditorComponent, EditorTextCallback};
 use crate::key_context::{KeyContext, SharedKeyContext};
@@ -97,6 +99,18 @@ struct PendingAutocomplete {
     explicit_tab: bool,
 }
 
+struct ActiveAutocomplete {
+    controller: AbortController,
+    pending: Box<dyn PendingSuggestions>,
+    force: bool,
+    explicit_tab: bool,
+    lines: Vec<String>,
+    cursor_line: usize,
+    cursor_col: usize,
+}
+
+const ACTIVE_AUTOCOMPLETE_POLL_MS: f64 = 10.0;
+
 #[derive(Clone, Copy, Debug)]
 struct VisualLine {
     logical_line: usize,
@@ -127,6 +141,7 @@ pub struct Editor {
     autocomplete_prefix: String,
     autocomplete_max_visible: usize,
     pending_autocomplete: Option<PendingAutocomplete>,
+    active_autocomplete: Option<ActiveAutocomplete>,
     pastes: Vec<(u64, String)>,
     paste_counter: i64,
     paste_buffer: String,
@@ -202,6 +217,7 @@ impl Editor {
                     .unwrap_or(DEFAULT_AUTOCOMPLETE_MAX_VISIBLE as f64),
             ),
             pending_autocomplete: None,
+            active_autocomplete: None,
             pastes: Vec::new(),
             paste_counter: 0,
             paste_buffer: String::new(),
@@ -298,10 +314,19 @@ impl Editor {
     }
 
     pub fn next_deadline(&self) -> Option<f64> {
-        self.pending_autocomplete.map(|pending| pending.due)
+        let debounce = self.pending_autocomplete.map(|pending| pending.due);
+        let active = self
+            .active_autocomplete
+            .as_ref()
+            .map(|_| (self.ctx.clock)() + ACTIVE_AUTOCOMPLETE_POLL_MS);
+        match (debounce, active) {
+            (Some(due), Some(next)) => Some(due.min(next)),
+            (due, next) => due.or(next),
+        }
     }
 
     pub fn poll(&mut self) {
+        self.poll_active_autocomplete();
         let Some(pending) = self.pending_autocomplete else {
             return;
         };

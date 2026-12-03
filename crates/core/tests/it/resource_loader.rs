@@ -110,6 +110,17 @@ impl Fx {
     }
 }
 
+fn base_theme(name: &str, accent: Option<&str>) -> Value {
+    let dark = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/coding-agent/src/modes/interactive/theme/dark.json");
+    let mut theme: Value = serde_json::from_str(&fs::read_to_string(dark).unwrap()).unwrap();
+    theme["name"] = json!(name);
+    if let Some(accent) = accent {
+        theme["vars"]["accent"] = json!(accent);
+    }
+    theme
+}
+
 async fn reload(loader: &mut DefaultResourceLoader) {
     loader
         .reload(ResourceLoaderReloadOptions::default())
@@ -400,11 +411,11 @@ async fn should_prefer_project_resources_over_user_on_name_collisions() {
     let project_theme = fx.cwd.join(".pi/themes/collision.json");
     fx.write(
         &user_theme,
-        &json!({"name": "collision-theme", "colors": {}, "accent": "#000000"}).to_string(),
+        &base_theme("collision-theme", None).to_string(),
     );
     fx.write(
         &project_theme,
-        &json!({"name": "collision-theme", "colors": {}, "accent": "#ff00ff"}).to_string(),
+        &base_theme("collision-theme", Some("#ff00ff")).to_string(),
     );
     let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
@@ -625,7 +636,7 @@ async fn should_skip_project_resources_that_require_trust_when_project_is_not_tr
     fx.write(&pi.join("prompts/project.md"), "Project prompt");
     fx.write(
         &pi.join("themes/project.json"),
-        &json!({"name": "project-theme", "colors": {}}).to_string(),
+        &base_theme("project-theme", None).to_string(),
     );
     let mut loader = fx.loader_with(fx.files(false), DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
@@ -856,7 +867,7 @@ async fn should_keep_package_metadata_for_skills_prompts_and_themes() {
     );
     fx.write(
         &root.join("themes/package-theme.json"),
-        &json!({"name": "package-theme", "colors": {}}).to_string(),
+        &base_theme("package-theme", None).to_string(),
     );
     let resources = fx.temp.join("extension-resources");
     fx.skill(
@@ -870,7 +881,7 @@ async fn should_keep_package_metadata_for_skills_prompts_and_themes() {
     );
     fx.write(
         &resources.join("themes/extension.json"),
-        &json!({"name": "extension-theme", "colors": {}}).to_string(),
+        &base_theme("extension-theme", None).to_string(),
     );
     let settings = fx.memory(json!({"packages": ["npm:metadata-pkg"]}));
     let mut loader = fx.loader_with(settings, DefaultResourceLoaderOptions::default());
@@ -1087,7 +1098,7 @@ async fn should_skip_disabled_builtin_extensions_even_when_settings_or_e_enable_
 #[tokio::test]
 async fn should_load_built_in_extensions_after_file_extensions_with_and_without_trust_resolution() {
     let fx = Fx::new();
-    let user = fx.agent.join("extensions/user.ts");
+    let user = fx.agent.join("extensions").join("user.ts");
     fx.write(&user, "export default function() {}");
     fx.write(
         &fx.cwd.join(".pi/settings.json"),
@@ -1611,8 +1622,8 @@ async fn should_evaluate_an_extension_module_once_when_names_are_probed_and_regi
 #[tokio::test]
 async fn should_load_user_extensions_before_trust_and_reuse_them_after_trust_resolves() {
     let fx = Fx::new();
-    let user = fx.agent.join("extensions/user.ts");
-    let project = fx.cwd.join(".pi/extensions/project.ts");
+    let user = fx.agent.join("extensions").join("user.ts");
+    let project = fx.cwd.join(".pi").join("extensions").join("project.ts");
     fx.write(
         &user,
         "let loads = 0;\nloads++;\nexport default function(pi) {\n  pi.on(\"project_trust\", () => ({ trusted: \"yes\" }));\n  pi.registerCommand(\"user-trust\", { description: `user trust ${loads}`, handler: async () => {} });\n}",

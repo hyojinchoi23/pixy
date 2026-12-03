@@ -7,8 +7,13 @@ use serde_json::Value;
 
 use crate::{
     auth::{
-        helpers::env_api_key_auth,
-        types::{AuthError, AuthErrorKind, AuthResultValue, Credential, ProviderAuth},
+        context::EmptyAuthContext,
+        helpers::{LazyOAuth, env_api_key_auth},
+        oauth::radius::{RadiusOAuth, RadiusOAuthOptions},
+        types::{
+            AuthContext, AuthError, AuthErrorKind, AuthResultValue, Credential, OAuthAuth,
+            ProviderAuth,
+        },
     },
     models::{
         ApiStreamOptions, ModelsPersistence, ModelsPublication, Provider, ProviderClassifier,
@@ -34,6 +39,7 @@ pub struct RadiusProviderOptions {
     pub name: Option<String>,
     pub gateway: Option<String>,
     pub fetch: Option<Arc<dyn Fetch>>,
+    pub auth_context: Option<Arc<dyn AuthContext>>,
 }
 
 struct RadiusProvider {
@@ -242,13 +248,36 @@ pub fn radius_provider(options: RadiusProviderOptions) -> Arc<dyn Provider> {
     } else {
         Vec::new()
     };
+    let auth_context: Arc<dyn AuthContext> = options
+        .auth_context
+        .unwrap_or_else(|| Arc::new(EmptyAuthContext));
+    let oauth_options = RadiusOAuthOptions {
+        name: name.clone(),
+        gateway: gateway.clone(),
+    };
+    let oauth_name = name.clone();
     Arc::new(RadiusProvider {
         auth: ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Radius API key",
                 &["RADIUS_API_KEY"],
             ))),
-            oauth: None,
+            oauth: Some(Arc::new(LazyOAuth::new(
+                oauth_name,
+                false,
+                None,
+                move || {
+                    let context = auth_context.clone();
+                    let options = RadiusOAuthOptions {
+                        name: oauth_options.name.clone(),
+                        gateway: oauth_options.gateway.clone(),
+                    };
+                    Box::pin(async move {
+                        RadiusOAuth::system(options, &*context)
+                            .map(|oauth| Arc::new(oauth) as Arc<dyn OAuthAuth>)
+                    })
+                },
+            ))),
         },
         id,
         name,

@@ -18,7 +18,7 @@ use tempfile::TempDir;
 
 use crate::runtime_support::{FakeProcess, MemorySink};
 
-fn serve(reply: &'static str) -> (u16, mpsc::Receiver<String>) {
+pub(crate) fn serve(reply: &'static str) -> (u16, mpsc::Receiver<String>) {
     let (sent, received) = mpsc::channel();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();

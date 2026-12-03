@@ -281,3 +281,26 @@ impl<'a> ResolvedCompat<'a> {
         self.supports_mid_convo_system_messages && self.supports_mid_convo_tool_additions
     }
 }
+
+static SCHEMAS: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("compat_schemas.json")).expect("compat schemas")
+});
+
+pub fn provider_compat_schema() -> serde_json::Value {
+    SCHEMAS["ProviderCompatSchema"].clone()
+}
+
+pub fn compat_schema_for_api(api: &str) -> Option<serde_json::Value> {
+    SCHEMAS["CompatSchemasByApi"].get(api).cloned()
+}
+
+pub fn compat_schema_apis() -> Vec<String> {
+    SCHEMAS["CompatSchemasByApi"]
+        .as_object()
+        .map(|schemas| schemas.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+pub fn named_compat_schema(name: &str) -> Option<serde_json::Value> {
+    SCHEMAS.get(name).cloned()
+}

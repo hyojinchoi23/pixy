@@ -142,10 +142,15 @@ pub fn source_of_file(path: &Path, budget: &AtomicUsize) -> Result<String, Strin
     use std::io::Read;
 
     let unreadable = |error: std::io::Error| format!("Cannot read \"{}\": {error}", path.display());
-    let file = std::fs::File::open(path).map_err(unreadable)?;
+    let not_regular = || format!("\"{}\" is not a regular file", path.display());
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(_) if path.is_dir() => return Err(not_regular()),
+        Err(error) => return Err(unreadable(error)),
+    };
     let metadata = file.metadata().map_err(unreadable)?;
     if !metadata.is_file() {
-        return Err(format!("\"{}\" is not a regular file", path.display()));
+        return Err(not_regular());
     }
     let used = budget.load(Ordering::Relaxed);
     let remaining = MAX_TOTAL_SOURCE_BYTES.saturating_sub(used) as u64;

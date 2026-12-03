@@ -88,6 +88,19 @@ fn mock_llm(delay: Duration) -> u16 {
     port
 }
 
+#[cfg(windows)]
+fn windows_runtime_env() -> Vec<(&'static str, std::ffi::OsString)> {
+    vec![
+        ("SystemRoot", r"C:\Windows".into()),
+        ("ComSpec", r"C:\Windows\System32\cmd.exe".into()),
+    ]
+}
+
+#[cfg(not(windows))]
+fn windows_runtime_env() -> Vec<(&'static str, std::ffi::OsString)> {
+    Vec::new()
+}
+
 struct Host {
     child: Child,
 }
@@ -95,9 +108,12 @@ struct Host {
 impl Host {
     fn start(home: &Path, agent: &Path) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let child = Command::new(env!("CARGO_BIN_EXE_pixy"))
-            .arg("serve")
-            .env_clear()
+        let mut command = Command::new(env!("CARGO_BIN_EXE_pixy"));
+        command.arg("serve").env_clear();
+        for (name, value) in windows_runtime_env() {
+            command.env(name, value);
+        }
+        let child = command
             .env("HOME", home)
             .env("PIXY_CODING_AGENT_DIR", agent)
             .env("RUST_ANYTHING_REPO", root.canonicalize().unwrap())

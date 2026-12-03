@@ -469,6 +469,14 @@ impl Inner {
             )
         });
         let w = weak.clone();
+        let set_system_prompt_options: Arc<
+            dyn Fn(crate::core::extensions::SystemPromptOptions) + Send + Sync,
+        > = Arc::new(move |options| {
+            if let Some(inner) = w.upgrade() {
+                inner.apply_public_prompt_options(options);
+            }
+        });
+        let w = weak.clone();
         let execute_tool: pixy_agent::types::AsyncCallback<
             NestedToolRequest,
             AgentToolCallOutcome,
@@ -619,6 +627,7 @@ impl Inner {
             compact: Some(compact),
             get_system_prompt: Some(get_system_prompt),
             get_system_prompt_options: Some(get_system_prompt_options),
+            set_system_prompt_options: Some(set_system_prompt_options),
             execute_tool: Some(execute_tool),
             get_callable_tools: Some(get_callable_tools),
         };

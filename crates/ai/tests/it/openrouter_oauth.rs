@@ -541,3 +541,65 @@ async fn keeps_the_permanent_credential_on_refresh_and_derives_the_api_key() -> 
     );
     Ok(())
 }
+
+#[test]
+fn the_provider_exposes_oauth_alongside_api_key_auth() {
+    let provider = pixy_ai::providers::openrouter::openrouter_provider(Arc::new(EmptyAuthContext));
+    let auth = provider.auth();
+    assert!(auth.api_key.is_some());
+    let oauth = auth.oauth.as_ref().expect("oauth");
+    assert_eq!(oauth.login_label(), Some("Sign in with OpenRouter"));
+}
+
+#[tokio::test]
+async fn resolves_the_same_stored_oauth_key_for_chat_and_image_models() {
+    use pixy_ai::{
+        auth::resolve::AuthResolutionOverrides,
+        auth::{
+            credential_store::InMemoryCredentialStore,
+            types::{Credential, OAuthCredential},
+        },
+        models::{CreateModelsOptions, create_models},
+        types::{AnyModel, ModelType},
+    };
+
+    let store = InMemoryCredentialStore::new(
+        [(
+            "openrouter".to_owned(),
+            Credential::OAuth(OAuthCredential {
+                access: "sk-or-stored".into(),
+                refresh: String::new(),
+                expires: MAX_SAFE_INTEGER,
+                extra: Default::default(),
+            }),
+        )]
+        .into_iter()
+        .collect(),
+    );
+    let mut models = create_models(CreateModelsOptions {
+        credentials: Some(Arc::new(store)),
+        ..Default::default()
+    });
+    models.set_provider(pixy_ai::providers::openrouter::openrouter_provider(
+        Arc::new(EmptyAuthContext),
+    ));
+    let chat = models
+        .get_models(Some("openrouter"))
+        .into_iter()
+        .next()
+        .map(AnyModel::Chat)
+        .expect("chat model");
+    let image = models
+        .get_models_of_type(ModelType::Image, Some("openrouter"))
+        .into_iter()
+        .next()
+        .expect("image model");
+    for model in [chat, image] {
+        let auth = models
+            .get_model_auth(&model, AuthResolutionOverrides::default())
+            .await
+            .expect("auth")
+            .expect("resolved");
+        assert_eq!(auth.auth.api_key.as_deref(), Some("sk-or-stored"));
+    }
+}

@@ -4,10 +4,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     auth::{
-        helpers::env_api_key_auth,
+        helpers::{LazyOAuth, env_api_key_auth},
+        oauth::anthropic::AnthropicOAuth,
         types::{
             ApiKeyAuth, ApiKeyCredential, AuthContext, AuthFuture, AuthInteraction, AuthResult,
-            ModelAuth, ProviderAuth, check_cancelled,
+            ModelAuth, OAuthAuth, ProviderAuth, check_cancelled,
         },
     },
     env_api_keys::{
@@ -28,8 +29,25 @@ pub(crate) const FEDERATION_REQUIRED: [&str; 3] = [
     ANTHROPIC_IDENTITY_TOKEN_FILE_ENV,
 ];
 
-pub fn anthropic_provider() -> Arc<dyn Provider> {
-    let mut options = CreateProviderOptions::new("anthropic", provider_auth());
+pub fn anthropic_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
+    let mut options = CreateProviderOptions::new(
+        "anthropic",
+        ProviderAuth {
+            api_key: provider_auth().api_key,
+            oauth: Some(Arc::new(LazyOAuth::new(
+                "Anthropic (Claude Pro/Max)",
+                true,
+                None,
+                move || {
+                    let context = auth_context.clone();
+                    Box::pin(async move {
+                        AnthropicOAuth::system(context)
+                            .map(|oauth| Arc::new(oauth) as Arc<dyn OAuthAuth>)
+                    })
+                },
+            ))),
+        },
+    );
     options.name = Some("Anthropic".into());
     options.base_url = Some("https://api.anthropic.com".into());
     options.models = provider_models("anthropic");

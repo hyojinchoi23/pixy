@@ -1,3 +1,5 @@
 # 공개 검사의 일반 모양 검사와 gitleaks에서 걸려도 되는 파일(경로 패턴). 실제 신원 검사에는 예외가 없다.
 # get-east-asian-width(MIT) 저작권 표시: 라이선스상 유지해야 함
 crates/tui/src/utils/east_asian_width.rs
+# highlight.js 10.7.3(BSD-3-Clause) 원본 소스의 문법 작성자 표시: 라이선스상 유지해야 함(ADR-064)
+crates/core/vendor/highlight.js/*

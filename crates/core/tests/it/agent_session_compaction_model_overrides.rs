@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use pixy_ai::{
-    providers::faux::{FauxModelDefinition, faux_text},
+    providers::faux::{FauxModelDefinition, FauxResponseStep, faux_assistant_message, faux_text},
     types::StopReason,
 };
 use pixy_core::core::{
@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 
 use crate::agent_session_compaction::{
     AssistantOptions, append_assistant, append_user, assistant_for, compaction_ends,
-    compaction_starts, error_reply, now, reply, settings, sync_messages, usage_of,
+    compaction_starts, error_reply, now, register_ambient_bearer_provider, reply, settings,
+    sync_messages, usage_of,
 };
 use crate::session_support::{Factory, Harness, HarnessOptions, create_harness, factory};
 
@@ -232,4 +233,50 @@ async fn uses_the_newly_selected_model_without_changing_ordinary_settings() {
             .unwrap(),
         10
     );
+}
+
+#[tokio::test]
+async fn captures_model_identity_before_awaiting_summarization_auth() {
+    let harness = create_harness(HarnessOptions {
+        models: vec![
+            FauxModelDefinition {
+                id: "first".to_owned(),
+                ..Default::default()
+            },
+            FauxModelDefinition {
+                id: "second".to_owned(),
+                ..Default::default()
+            },
+        ],
+        without_configured_auth: true,
+        settings: Some(settings(json!({"compaction": {"modelOverrides": {
+            "faux/first": {"reserveTokens": 2000, "keepRecentTokens": 150},
+            "faux/second": {"reserveTokens": 4000, "keepRecentTokens": 20000},
+        }}}))),
+        ..Default::default()
+    })
+    .await;
+    let session = harness.session.clone();
+    let second = harness.faux.get_model(Some("second")).unwrap();
+    register_ambient_bearer_provider(
+        &harness,
+        Some(Arc::new(move || session.agent().set_model(second.clone()))),
+    );
+    seed_history(&harness, 650);
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let sink = requests.clone();
+    harness.set_responses(vec![FauxResponseStep::Factory(Arc::new(move |request| {
+        sink.lock().push(request.model.id.clone());
+        Box::pin(async {
+            Ok(faux_assistant_message(
+                "summary",
+                pixy_ai::providers::faux::FauxAssistantMessageOptions::default(),
+            ))
+        })
+    }))]);
+
+    harness.session.compact(None).await.unwrap();
+
+    assert_eq!(*requests.lock(), vec!["first".to_owned()]);
+    assert_eq!(harness.session.model().unwrap().id, "second");
 }

@@ -1,13 +1,17 @@
 use std::sync::Arc;
 
 use crate::{
-    auth::{helpers::env_api_key_auth, types::ProviderAuth},
+    auth::{
+        helpers::{LazyOAuth, env_api_key_auth},
+        oauth::meta::MetaOAuth,
+        types::{AuthContext, OAuthAuth, ProviderAuth},
+    },
     models::{CreateProviderOptions, Provider, ProviderApis},
     models_generated::provider_models,
     providers::{api_streams::openai_responses_api, builtin},
 };
 
-pub fn meta_provider() -> Arc<dyn Provider> {
+pub fn meta_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
     let mut options = CreateProviderOptions::new(
         "meta",
         ProviderAuth {
@@ -15,7 +19,18 @@ pub fn meta_provider() -> Arc<dyn Provider> {
                 "Meta Model API key",
                 &["META_API_KEY"],
             ))),
-            oauth: None,
+            oauth: Some(Arc::new(LazyOAuth::new(
+                "Meta (Muse subscription)",
+                true,
+                Some("Sign in with Meta".into()),
+                move || {
+                    let context = auth_context.clone();
+                    Box::pin(async move {
+                        MetaOAuth::system(context)
+                            .map(|oauth| Arc::new(oauth) as Arc<dyn OAuthAuth>)
+                    })
+                },
+            ))),
         },
     );
     options.name = Some("Meta".into());

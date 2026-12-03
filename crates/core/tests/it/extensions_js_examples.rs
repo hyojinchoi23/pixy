@@ -28,7 +28,7 @@ fn plugin(name: &str) -> PathBuf {
 fn environment() -> SessionEnvironment {
     SessionEnvironment::new("/work", "/home", |name| match name {
         "PIXY_TEST_VALUE" => Some("from-env".to_owned()),
-        "PATH" => Some("/usr/bin:/bin".to_owned()),
+        "PATH" if cfg!(unix) => Some("/usr/bin:/bin".to_owned()),
         _ => None,
     })
 }
@@ -733,15 +733,17 @@ async fn prompt_customizer_plugin_reads_and_edits_system_prompt_options() {
 
 #[tokio::test]
 async fn pi_exec_runs_commands_with_the_session_environment() {
+    let tmp = serde_json::to_string(&tempfile::env::temp_dir()).unwrap();
     let (_dir, path) = write_temp(
         "exec.ts",
-        r#"
+        &r#"
         export default function (pi) {
             pi.registerCommand("run", { handler: async (_args, ctx) => {
-                const result = await pi.exec("echo", ["from-exec"], { cwd: "/tmp" });
+                const result = await pi.exec("echo", ["from-exec"], { cwd: TMP });
                 ctx.ui.notify(`${result.code}:${result.stdout.trim()}`);
             } });
-        }"#,
+        }"#
+        .replace("TMP", &tmp),
     );
     let result = load(&[path]);
     let ui = bound_ui(&result.runner);
@@ -768,7 +770,7 @@ async fn exec_command_uses_session_cwd_env_timeout_and_signal() {
     let run = exec_command(&env, request("pwd", &[], ExecOptions::default()))
         .await
         .unwrap();
-    assert_eq!(run.stdout.trim(), cwd.to_string_lossy());
+    assert_eq!(run.stdout.trim(), crate::host_support::pwd_text(&cwd));
     assert_eq!(run.code, 0);
 
     let limited = exec_command(
@@ -1422,10 +1424,11 @@ async fn pi_exec_works_while_an_async_factory_is_loading() {
             pi.registerCommand(`from-${result.stdout.trim()}`, { handler: async () => {} });
         }"#,
     );
-    let env = SessionEnvironment::new("/tmp", "/home", |name| {
-        (name == "PATH").then(|| "/usr/bin:/bin".to_owned())
+    let tmp = tempfile::env::temp_dir();
+    let env = SessionEnvironment::new(&tmp, "/home", |name| {
+        (cfg!(unix) && name == "PATH").then(|| "/usr/bin:/bin".to_owned())
     });
-    let result = load_extensions(&[path], Path::new("/tmp"), &env);
+    let result = load_extensions(&[path], &tmp, &env);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     let names: Vec<String> = result
         .runner
@@ -1681,8 +1684,8 @@ async fn execute_tool_updates_arrive_in_order_before_the_result_and_are_released
 #[tokio::test]
 async fn exec_command_finishes_when_a_descendant_keeps_the_pipe_open() {
     use pixy_core::core::exec::exec_command;
-    let env = SessionEnvironment::new("/tmp", "/home", |name| {
-        (name == "PATH").then(|| "/usr/bin:/bin".to_owned())
+    let env = SessionEnvironment::new(tempfile::env::temp_dir(), "/home", |name| {
+        (cfg!(unix) && name == "PATH").then(|| "/usr/bin:/bin".to_owned())
     });
     let started = std::time::Instant::now();
     let run = exec_command(
@@ -1711,7 +1714,7 @@ async fn exec_command_escalates_to_a_hard_kill_and_resolves_relative_cwd_from_th
     let root = std::fs::canonicalize(dir.path()).unwrap();
     std::fs::create_dir(root.join("sub")).unwrap();
     let env = SessionEnvironment::new(&root, "/home", |name| {
-        (name == "PATH").then(|| "/usr/bin:/bin".to_owned())
+        (cfg!(unix) && name == "PATH").then(|| "/usr/bin:/bin".to_owned())
     });
     let run = exec_command(
         &env,
@@ -1726,7 +1729,10 @@ async fn exec_command_escalates_to_a_hard_kill_and_resolves_relative_cwd_from_th
     )
     .await
     .unwrap();
-    assert_eq!(run.stdout.trim(), root.join("sub").to_string_lossy());
+    assert_eq!(
+        run.stdout.trim(),
+        crate::host_support::pwd_text(&root.join("sub"))
+    );
 
     let started = std::time::Instant::now();
     let stubborn = exec_command(
@@ -1746,7 +1752,11 @@ async fn exec_command_escalates_to_a_hard_kill_and_resolves_relative_cwd_from_th
     .await
     .unwrap();
     assert!(stubborn.killed);
-    assert_eq!(stubborn.code, 137);
+    if cfg!(unix) {
+        assert_eq!(stubborn.code, 137);
+    } else {
+        assert_ne!(stubborn.code, 0);
+    }
     assert!(started.elapsed() < std::time::Duration::from_secs(20));
 }
 

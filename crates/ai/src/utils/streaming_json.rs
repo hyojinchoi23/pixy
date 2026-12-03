@@ -12,18 +12,37 @@ pub(crate) struct ToolCallArgumentsStream {
     shown: Option<Arc<Node>>,
     emitted: bool,
     last: Option<Value>,
+    projection_credit: usize,
 }
 
 impl ToolCallArgumentsStream {
+    fn projection_allowed(&mut self, delta: &str) -> bool {
+        self.projection_credit = self
+            .projection_credit
+            .saturating_add(delta.len().saturating_mul(8).saturating_add(256));
+        let cost = self.text.len();
+        if self.emitted && self.projection_credit < cost {
+            return false;
+        }
+        self.projection_credit = self.projection_credit.saturating_sub(cost);
+        true
+    }
+
     pub(crate) fn append(&mut self, delta: &str) -> Value {
         self.text.push_str(delta);
         self.parser.append(delta);
+        if !self.projection_allowed(delta) {
+            return self.last.clone().unwrap_or_else(empty_arguments);
+        }
         self.partial()
     }
 
     pub(crate) fn append_changed(&mut self, delta: &str) -> Option<Value> {
         self.text.push_str(delta);
         self.parser.append(delta);
+        if !self.projection_allowed(delta) {
+            return None;
+        }
         self.refreshed()
     }
 

@@ -623,3 +623,181 @@ async fn times_out_after_repeated_slow_down_responses() {
     );
     assert_eq!(*polls.lock().unwrap(), [5, 15].map(Duration::from_secs));
 }
+
+fn provider_model_ids() -> Vec<String> {
+    pixy_ai::providers::all::get_builtin_models("github-copilot")
+        .iter()
+        .map(|model| model.id.clone())
+        .collect()
+}
+
+async fn refresh_for_catalog(
+    data: Vec<Value>,
+    proxy_host: &str,
+    known: Vec<String>,
+) -> AuthResultValue<OAuthCredential> {
+    let access = format!("tid=test;exp=9999999999;proxy-ep={proxy_host};");
+    let models_url = format!(
+        "https://{}/models",
+        proxy_host.replacen("proxy.", "api.", 1)
+    );
+    let fetch = Router(move |request: &HttpRequest| {
+        if request.url.contains("/copilot_internal/v2/token") {
+            return ok(json!({"token": access, "expires_at": 9_999_999_999u64}));
+        }
+        assert_eq!(request.url, models_url);
+        ok(json!({"data": data}))
+    });
+    GitHubCopilotOAuth::new(
+        Arc::new(fetch),
+        Arc::new(move |id: &str| known.iter().any(|candidate| candidate == id)),
+    )
+    .refresh(
+        &stored("old-access-token", "ghu_refresh_token", None),
+        &CancellationToken::new(),
+    )
+    .await
+}
+
+fn models_with(credential: OAuthCredential) -> Models {
+    let store = InMemoryCredentialStore::new(
+        [("github-copilot".to_owned(), Credential::OAuth(credential))]
+            .into_iter()
+            .collect(),
+    );
+    let mut models = pixy_ai::models::create_models(pixy_ai::models::CreateModelsOptions {
+        credentials: Some(Arc::new(store)),
+        ..Default::default()
+    });
+    models.set_provider(pixy_ai::providers::github_copilot::github_copilot_provider(
+        Arc::new(EmptyAuthContext),
+    ));
+    models
+}
+
+#[tokio::test]
+async fn models_filters_models_to_the_authenticated_account_picker_catalog() -> TestResult {
+    let ids_in_catalog = provider_model_ids();
+    let (picker_id, disabled_id, hidden_id) = (
+        ids_in_catalog[0].clone(),
+        ids_in_catalog[1].clone(),
+        ids_in_catalog[2].clone(),
+    );
+    let credential = refresh_for_catalog(
+        vec![
+            picker(&picker_id),
+            json!({"id": disabled_id, "model_picker_enabled": true, "policy": {"state": "disabled"},
+                   "capabilities": {"supports": {"tool_calls": true}}}),
+            json!({"id": hidden_id, "model_picker_enabled": false, "policy": {"state": "enabled"},
+                   "capabilities": {"supports": {"tool_calls": true}}}),
+        ],
+        "proxy.individual.githubcopilot.com",
+        ids_in_catalog,
+    )
+    .await?;
+    assert_eq!(
+        ids(&credential, "availableModelIds"),
+        std::slice::from_ref(&picker_id)
+    );
+    let models = models_with(credential);
+    let available = models
+        .get_available(Some("github-copilot"), AuthOperationOptions::default())
+        .await?;
+    assert_eq!(
+        available
+            .iter()
+            .map(|model| model.id.clone())
+            .collect::<Vec<_>>(),
+        [picker_id]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn models_filters_classifier_models_to_the_decision_models_in_the_account_catalog()
+-> TestResult {
+    let picker_id = provider_model_ids()[0].clone();
+    let mut known = provider_model_ids();
+    known.push("gpt-6-luna-decisions".into());
+    let credential = refresh_for_catalog(
+        vec![
+            json!({"id": picker_id, "model_picker_enabled": true,
+                   "capabilities": {"type": "chat", "supports": {"tool_calls": true}}}),
+            json!({"id": "gpt-6-luna-decisions", "model_picker_enabled": false,
+                   "capabilities": {"type": "decisions", "supports": {}}}),
+            json!({"id": "disabled-decisions", "model_picker_enabled": false, "policy": {"state": "disabled"},
+                   "capabilities": {"type": "decisions", "supports": {}}}),
+        ],
+        "proxy.business.githubcopilot.com",
+        known,
+    )
+    .await?;
+    assert_eq!(
+        ids(&credential, "availableModelIds"),
+        std::slice::from_ref(&picker_id)
+    );
+    assert_eq!(
+        ids(&credential, "availableClassifierModelIds"),
+        ["gpt-6-luna-decisions"]
+    );
+    let models = models_with(credential);
+    let classifiers = models
+        .get_available_of_type(
+            pixy_ai::types::ModelType::Classifier,
+            Some("github-copilot"),
+            AuthOperationOptions::default(),
+        )
+        .await?;
+    assert_eq!(
+        classifiers
+            .iter()
+            .map(|model| model.id().to_owned())
+            .collect::<Vec<_>>(),
+        ["gpt-6-luna-decisions"]
+    );
+    let all = models
+        .get_all_available(Some("github-copilot"), AuthOperationOptions::default())
+        .await?;
+    assert_eq!(
+        all.iter()
+            .map(|model| model.id().to_owned())
+            .collect::<Vec<_>>(),
+        [picker_id, "gpt-6-luna-decisions".to_owned()]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn models_falls_back_to_explicitly_enabled_policy_models_when_the_picker_catalog_is_empty()
+-> TestResult {
+    let enabled_id = provider_model_ids()[0].clone();
+    let supports = json!({"supports": {"tool_calls": true}});
+    let credential = refresh_for_catalog(
+        vec![
+            json!({"id": enabled_id, "model_picker_enabled": false, "policy": {"state": "enabled"}, "capabilities": supports}),
+            json!({"id": "policy-disabled-model", "model_picker_enabled": false, "policy": {"state": "disabled"}, "capabilities": supports}),
+            json!({"id": "unconfigured-model", "model_picker_enabled": false, "capabilities": supports}),
+            json!({"id": "tool-incapable-model", "model_picker_enabled": false, "policy": {"state": "enabled"},
+                   "capabilities": {"supports": {"tool_calls": false}}}),
+        ],
+        "proxy.individual.githubcopilot.com",
+        provider_model_ids(),
+    )
+    .await?;
+    assert_eq!(
+        ids(&credential, "availableModelIds"),
+        std::slice::from_ref(&enabled_id)
+    );
+    let models = models_with(credential);
+    let available = models
+        .get_available(Some("github-copilot"), AuthOperationOptions::default())
+        .await?;
+    assert_eq!(
+        available
+            .iter()
+            .map(|model| model.id.clone())
+            .collect::<Vec<_>>(),
+        [enabled_id]
+    );
+    Ok(())
+}

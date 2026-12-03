@@ -40,7 +40,7 @@ pub trait HighlightEngine {
         language: Option<&str>,
         ignore_illegals: bool,
         language_subset: Option<&[String]>,
-    ) -> String;
+    ) -> Result<String, String>;
     fn supports_language(&self, name: &str) -> bool;
     /// Number of registered grammars.
     fn language_count(&self) -> usize;
@@ -179,12 +179,16 @@ pub fn render_highlighted_html(html: &str, theme: &HighlightTheme) -> String {
     output
 }
 
-pub fn highlight(engine: &dyn HighlightEngine, code: &str, options: &HighlightOptions) -> String {
+pub fn highlight(
+    engine: &dyn HighlightEngine,
+    code: &str,
+    options: &HighlightOptions,
+) -> Result<String, String> {
     let html = engine.highlight(
         code,
         options.language.as_deref(),
         options.ignore_illegals,
         options.language_subset.as_deref(),
-    );
-    render_highlighted_html(&html, &options.theme)
+    )?;
+    Ok(render_highlighted_html(&html, &options.theme))
 }

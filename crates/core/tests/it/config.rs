@@ -197,9 +197,16 @@ fn detects_pnpm_from_windows_pnpm_install_paths() {
     }
     .get_update_instruction(PACKAGE, &mut no_output, |_| true)
     .unwrap();
+    let bin_dir = if cfg!(windows) {
+        " --config.global-bin-dir=C:\\Users\\Admin\\Documents\\pnpm-repository"
+    } else {
+        ""
+    };
     assert_eq!(
         instruction,
-        format!("Run: pnpm install -g --ignore-scripts --config.minimumReleaseAge=0 {PACKAGE}")
+        format!(
+            "Run: pnpm install -g --ignore-scripts --config.minimumReleaseAge=0{bin_dir} {PACKAGE}"
+        )
     );
 }
 

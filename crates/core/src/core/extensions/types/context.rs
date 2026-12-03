@@ -365,6 +365,7 @@ pub struct ExtensionContextActions {
     pub compact: Option<Action<CompactOptions>>,
     pub get_system_prompt: Option<Getter<String>>,
     pub get_system_prompt_options: Option<Getter<SystemPromptOptions>>,
+    pub set_system_prompt_options: Option<Action<SystemPromptOptions>>,
     pub execute_tool: Option<AsyncCallback<NestedToolRequest, AgentToolCallOutcome>>,
     pub get_callable_tools: Option<Getter<Vec<Arc<AgentTool>>>>,
 }

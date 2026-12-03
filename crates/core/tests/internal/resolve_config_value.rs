@@ -5,6 +5,60 @@ use tempfile::tempdir;
 
 use super::*;
 
+#[cfg(windows)]
+fn host_vars() -> Vec<(String, String)> {
+    [
+        (
+            "PATH",
+            r"C:\Program Files\Git\usr\bin;C:\Program Files\Git\bin;C:\Windows\System32;C:\Windows",
+        ),
+        ("SystemRoot", r"C:\Windows"),
+        ("ComSpec", r"C:\Windows\System32\cmd.exe"),
+        ("ProgramFiles", r"C:\Program Files"),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+    .collect()
+}
+
+#[cfg(windows)]
+fn values(env: &[(&str, &str)]) -> ConfigValues {
+    use crate::core::session_environment::SessionEnvironment;
+
+    let host = host_vars();
+    let lookup: HashMap<String, String> = host
+        .iter()
+        .map(|(key, value)| (key.to_ascii_uppercase(), value.clone()))
+        .collect();
+    let map: HashMap<String, String> = env
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect();
+    let context_lookup = lookup.clone();
+    let context = ConfigValues::new(Arc::new(EnvContext::new(
+        move |name: &str| {
+            map.get(name).cloned().or_else(|| {
+                matches!(
+                    name,
+                    "ProgramFiles" | "ProgramFiles(x86)" | "SystemRoot" | "ComSpec"
+                )
+                .then(|| context_lookup.get(&name.to_ascii_uppercase()).cloned())
+                .flatten()
+            })
+        },
+        None,
+    )));
+    context.with_environment(
+        SessionEnvironment::new(
+            tempfile::env::temp_dir(),
+            tempfile::env::temp_dir(),
+            move |name| lookup.get(&name.to_ascii_uppercase()).cloned(),
+        )
+        .with_env_snapshot(host),
+    )
+}
+
+#[cfg(not(windows))]
 fn values(env: &[(&str, &str)]) -> ConfigValues {
     let map: HashMap<String, String> = env
         .iter()

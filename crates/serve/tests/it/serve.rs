@@ -105,7 +105,27 @@ fn environment_with(root: &Path, port: u16, extra: Vec<(String, String)>) -> Ses
             .iter()
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.clone())
+            .or_else(|| host_value(name))
     })
+}
+
+#[cfg(windows)]
+fn host_value(name: &str) -> Option<String> {
+    match name {
+        "PATH" | "Path" => Some(
+            r"C:\Program Files\Git\usr\bin;C:\Program Files\Git\bin;C:\Windows\System32;C:\Windows"
+                .to_owned(),
+        ),
+        "SystemRoot" | "SYSTEMROOT" | "windir" => Some(r"C:\Windows".to_owned()),
+        "ComSpec" => Some(r"C:\Windows\System32\cmd.exe".to_owned()),
+        "ProgramFiles" => Some(r"C:\Program Files".to_owned()),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+fn host_value(_name: &str) -> Option<String> {
+    None
 }
 
 fn host_with(root: &Path, port: u16, event_buffer: usize) -> Arc<Host> {

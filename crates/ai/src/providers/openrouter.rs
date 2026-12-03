@@ -7,8 +7,12 @@ use serde_json::Value;
 
 use crate::{
     auth::{
-        helpers::env_api_key_auth,
-        types::{AuthError, AuthErrorKind, AuthResultValue, Credential, ProviderAuth},
+        helpers::{LazyOAuth, env_api_key_auth},
+        oauth::openrouter::OpenRouterOAuth,
+        types::{
+            AuthContext, AuthError, AuthErrorKind, AuthResultValue, Credential, OAuthAuth,
+            ProviderAuth,
+        },
     },
     models::{CreateProviderOptions, Provider, ProviderApis, RefreshModelsContext},
     models_generated::provider_catalog,
@@ -130,7 +134,7 @@ pub async fn personalize_openrouter_catalog(
         .collect())
 }
 
-pub fn openrouter_provider() -> Arc<dyn Provider> {
+pub fn openrouter_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
     let mut options = CreateProviderOptions::new(
         "openrouter",
         ProviderAuth {
@@ -138,7 +142,18 @@ pub fn openrouter_provider() -> Arc<dyn Provider> {
                 "OpenRouter API key",
                 &["OPENROUTER_API_KEY"],
             ))),
-            oauth: None,
+            oauth: Some(Arc::new(LazyOAuth::new(
+                "OpenRouter OAuth",
+                false,
+                Some("Sign in with OpenRouter".into()),
+                move || {
+                    let context = auth_context.clone();
+                    Box::pin(async move {
+                        OpenRouterOAuth::system(context)
+                            .map(|oauth| Arc::new(oauth) as Arc<dyn OAuthAuth>)
+                    })
+                },
+            ))),
         },
     );
     options.name = Some("OpenRouter".into());

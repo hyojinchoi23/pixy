@@ -769,7 +769,10 @@ async fn honors_core_excludes_file_of_the_session_git_configuration() {
         config.path().join("git").join("config"),
         format!(
             "[core]\n\texcludesfile = \"{}\"\n",
-            home.path().join("my-excludes").display()
+            home.path()
+                .join("my-excludes")
+                .to_string_lossy()
+                .replace('\\', "/")
         ),
     )
     .unwrap();

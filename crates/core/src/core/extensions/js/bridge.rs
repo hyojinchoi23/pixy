@@ -259,6 +259,7 @@ fn call(shared: &Arc<ExtShared>, name: &str, scope: u64, arg: Value) -> Reply {
                 .config_dir_name()
                 .to_owned(),
         )),
+        "exec.maxBuffer" => Ok(Value::from(crate::core::exec::MAX_STRING_LENGTH as u64)),
         "app.agentDir" => crate::config::get_agent_dir(&shared.environment())
             .map(|dir| Value::String(dir.to_string_lossy().into_owned()))
             .map_err(|error| error.to_string()),
@@ -802,6 +803,25 @@ fn ctx_call(shared: &Arc<ExtShared>, name: &str, scope: u64, arg: Value) -> Repl
             None => Value::Null,
         }),
         "systemPrompt" => Ok(json!(ctx.get_system_prompt()?)),
+        "systemPromptOptions" => {
+            let options = ExtensionCommandContext {
+                session: ctx.clone(),
+            }
+            .get_system_prompt_options()?;
+            Ok(events::options_json(&options))
+        }
+        "setSystemPromptOptions" => {
+            let mut options = ExtensionCommandContext {
+                session: ctx.clone(),
+            }
+            .get_system_prompt_options()?;
+            events::apply_options(&mut options, &arg);
+            ExtensionCommandContext {
+                session: ctx.clone(),
+            }
+            .set_system_prompt_options(options)?;
+            Ok(Value::Null)
+        }
         "scopedModels" => Ok(Value::Array(
             ctx.scoped_models()?
                 .iter()

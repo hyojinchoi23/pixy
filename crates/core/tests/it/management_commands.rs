@@ -87,6 +87,7 @@ async fn lists_installs_and_removes_local_packages() {
     assert!(
         listed
             .stdout
+            .replace('\\', "/")
             .starts_with("User packages:\n  ../project/pkg"),
         "{}",
         listed.stdout

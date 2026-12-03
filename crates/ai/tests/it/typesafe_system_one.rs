@@ -623,7 +623,9 @@ async fn type_safe_open_router_vercel_opencode_and_copilot_providers_serve_syste
     let providers: [(Arc<dyn Provider>, &str); 5] = [
         (typesafe_provider(), "https://api.typesafe.ai/v1/systemone"),
         (
-            openrouter_provider(),
+            openrouter_provider(std::sync::Arc::new(
+                pixy_ai::auth::context::EmptyAuthContext,
+            )),
             "https://openrouter.ai/api/v1/systemone",
         ),
         (

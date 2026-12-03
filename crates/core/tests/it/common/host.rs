@@ -1,4 +1,7 @@
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use pixy_core::core::session_environment::SessionEnvironment;
 
@@ -50,4 +53,18 @@ pub fn host_session_environment(
     home: impl Into<PathBuf>,
 ) -> SessionEnvironment {
     environment_from(cwd, home, host_env_vars())
+}
+
+pub fn pwd_text(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if !cfg!(windows) {
+        return text.into_owned();
+    }
+    let plain = text.trim_start_matches(r"\\?\").replace('\\', "/");
+    match plain.split_once(':') {
+        Some((drive, rest)) if drive.len() == 1 => {
+            format!("/{}{rest}", drive.to_ascii_lowercase())
+        }
+        _ => plain,
+    }
 }

@@ -3,6 +3,9 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use pixy_ai::{
+    auth::types::{
+        ApiKeyAuth, ApiKeyCredential, AuthContext, AuthFuture, AuthResult, ModelAuth, ProviderAuth,
+    },
     providers::faux::{
         FauxAssistantMessageOptions, FauxModelDefinition, FauxResponseStep, faux_assistant_message,
         faux_tool_call,
@@ -17,10 +20,13 @@ use pixy_core::core::{
         SessionBeforeCompactResult, SessionCompactFailedEvent,
     },
     messages::AgentMessage as CoreMessage,
+    model_config::ConfiguredModel,
+    provider_composer::ModelProvider,
     settings_manager::Settings,
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
 
 use crate::session_support::{
     Factory, Harness, HarnessOptions, create_harness, factory, message_text, role_of, text_result,
@@ -161,6 +167,77 @@ pub fn append_assistant(harness: &Harness, message: &AssistantMessage) -> String
 
 pub fn sync_messages(harness: &Harness) {
     harness.session.refresh_context();
+}
+
+pub type AuthHook = Arc<dyn Fn() + Send + Sync>;
+
+struct AmbientBearer {
+    on_resolve: Option<AuthHook>,
+}
+
+impl ApiKeyAuth for AmbientBearer {
+    fn name(&self) -> &str {
+        "Faux bearer token"
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        _ctx: &'a dyn AuthContext,
+        _credential: Option<&'a ApiKeyCredential>,
+        _signal: &'a CancellationToken,
+    ) -> AuthFuture<'a, Option<AuthResult>> {
+        if let Some(hook) = &self.on_resolve {
+            hook();
+        }
+        Box::pin(async {
+            let mut auth = ModelAuth::default();
+            auth.headers.insert(
+                "Authorization".to_owned(),
+                Some("Bearer ambient-token".to_owned()),
+            );
+            Ok(Some(AuthResult {
+                session_env: None,
+                auth,
+                env: None,
+                source: Some("ambient bearer token".to_owned()),
+            }))
+        })
+    }
+}
+
+pub fn register_ambient_bearer_provider(harness: &Harness, on_resolve: Option<AuthHook>) {
+    let mut provider = ModelProvider::new(
+        &harness.model().provider,
+        "Faux bearer provider",
+        ProviderAuth {
+            api_key: Some(Arc::new(AmbientBearer { on_resolve })),
+            oauth: None,
+        },
+    )
+    .with_api(&harness.model().api)
+    .with_stream({
+        let faux = harness.faux.provider.clone();
+        Arc::new(move |model, context, options| faux.stream_simple(model, context, options))
+    });
+    provider.models = harness
+        .faux
+        .models
+        .iter()
+        .map(|model| {
+            Arc::new(ConfiguredModel {
+                model: model.clone(),
+                input_limits: None,
+                prompt_cache: None,
+                wire_order: None,
+            })
+        })
+        .collect();
+    harness
+        .session
+        .model_runtime()
+        .lock()
+        .register_native_provider(provider)
+        .unwrap();
 }
 
 pub fn seed_compactable_session(harness: &Harness) {
@@ -517,6 +594,45 @@ async fn manually_compacts_with_a_custom_stream_fn_when_registry_auth_is_absent(
 
     assert!(result.summary.contains("summary from custom stream"));
     assert_eq!(requests.len(), 1);
+}
+
+#[tokio::test]
+async fn manually_compacts_with_provider_resolved_bearer_auth() {
+    let harness = create_harness(HarnessOptions {
+        without_configured_auth: true,
+        ..Default::default()
+    })
+    .await;
+    register_ambient_bearer_provider(&harness, None);
+    seed_compactable_session(&harness);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = seen.clone();
+    harness.set_responses(vec![FauxResponseStep::Factory(Arc::new(move |request| {
+        sink.lock().push((
+            request.options.stream.api_key.clone(),
+            request.options.stream.headers.clone(),
+        ));
+        Box::pin(async {
+            Ok(faux_assistant_message(
+                "summary with bearer auth",
+                FauxAssistantMessageOptions::default(),
+            ))
+        })
+    }))]);
+
+    let result = harness.session.compact(None).await.unwrap();
+
+    assert!(result.summary.contains("summary with bearer auth"));
+    let seen = seen.lock();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].0, None);
+    let mut expected = pixy_ai::types::ProviderHeaders::new();
+    expected.insert(
+        "Authorization".to_owned(),
+        Some("Bearer ambient-token".to_owned()),
+    );
+    assert_eq!(seen[0].1, expected);
+    assert_eq!(harness.faux.get_pending_response_count(), 0);
 }
 
 #[tokio::test]

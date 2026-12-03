@@ -311,9 +311,7 @@
     "Editor component > Autocomplete > debounces # autocomplete while typing": "tests/it/editor_autocomplete.rs::debounces_hash_autocomplete_while_typing",
     "Editor component > Autocomplete > debounces custom triggerCharacters autocomplete while typing": "tests/it/editor_autocomplete.rs::debounces_custom_triggercharacters_autocomplete_while_typing",
     "Editor component > Autocomplete > resets custom triggerCharacters when provider changes": "tests/it/editor_autocomplete.rs::resets_custom_triggercharacters_when_provider_changes",
-    "Editor component > Autocomplete > aborts active @ autocomplete when typing continues": {
-      "deferred": "원본은 느린 비동기 provider 요청이 AbortSignal로 중단되는 것을 센다. 이식본 AutocompleteProvider는 동기 trait이라 진행 중인 요청이 없어 시험할 수 없다. 비동기 provider를 이식하는 단계에서 옮긴다"
-    },
+    "Editor component > Autocomplete > aborts active @ autocomplete when typing continues": "tests/it/editor_autocomplete.rs::aborts_active_at_autocomplete_when_typing_continues",
     "Editor component > Autocomplete > hides autocomplete when backspacing slash command to empty": "tests/it/editor_autocomplete.rs::hides_autocomplete_when_backspacing_slash_command_to_empty",
     "Editor component > Autocomplete > applies exact typed slash-argument value on Enter even when first item is highlighted": "tests/it/editor_autocomplete.rs::applies_exact_typed_slash_argument_value_on_enter_even_when_first_item_is_highlighted",
     "Editor component > Autocomplete > selects first prefix match on Enter when typed arg is not exact match": "tests/it/editor_autocomplete.rs::selects_first_prefix_match_on_enter_when_typed_arg_is_not_exact_match",
@@ -1337,52 +1335,52 @@
   },
   "test/native-clipboard-linux.test.ts": {
     "native Linux clipboard > validates X11 incremental property metadata before accumulating bytes": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > bounds private clipboard work and preserves cleanup: concurrent": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > bounds private clipboard work and preserves cleanup: process-exit": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > bounds private clipboard work and preserves cleanup: worker-exit": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > keeps JS responsive during stalled X11 connection setup: getText": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > keeps JS responsive during stalled X11 connection setup: getImage": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > decodes X11 STRING as Latin-1": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > reads UTF8_STRING when X11 TARGETS is refused": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > returns null for empty X11 clipboards and text-only selections": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > preserves X11 Unicode and incremental text/image transfers": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > reports X11 transfer disconnect as an exception, not an unavailable display": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > reports X11 transfer timeout as an exception, not an unavailable display": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > frees partially received X11 text after invalid metadata": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > frees partially received X11 image after invalid metadata": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > times out stalled X11 text after a partial transfer without blocking JS": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     },
     "native Linux clipboard > times out stalled X11 image after a partial transfer without blocking JS": {
-      "deferred": "Linux X11 네이티브 클립보드 애드온(C 프리빌드)과 Xvfb·xclip 설치가 필요한 시험이다. Rust 이식에는 이 애드온에 해당하는 구현이 아직 없어 구현과 함께 이식한다"
+      "excluded": "대화형 모드, ADR-051·053. 원본에서 이 Linux X11 애드온을 부르는 곳은 tui getNativeClipboard() 뿐이고, 그 호출자는 coding-agent utils/clipboard.ts·utils/clipboard-image.ts이며 이 둘은 modes/interactive/interactive-mode.ts(붙여넣기·복사 명령), interactive/components/login-dialog.ts·auth-url.ts, interactive/tui-renderer.ts에서만 쓰인다. print·JSON·RPC 모드, pixy serve, 도구 경로에서는 부르지 않는다"
     }
   }
 }

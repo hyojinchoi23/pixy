@@ -373,6 +373,7 @@ async fn load_services(
                 no_skills: parsed.no_skills,
                 no_prompt_templates: parsed.no_prompt_templates,
                 no_themes: parsed.no_themes,
+                theme_json_validator: Some(crate::modes::interactive::theme::validate_theme_json),
                 no_context_files: parsed.no_context_files,
                 system_prompt: parsed.system_prompt.clone(),
                 append_system_prompt: parsed.append_system_prompt.clone(),

@@ -1047,22 +1047,14 @@
     "export HTML ANSI hyperlinks > drops links with unsafe schemes and other escape sequences": "tests/it/export_html.rs::drops_links_with_unsafe_schemes_and_other_escape_sequences"
   },
   "test/export-html-cjk.test.ts": {
-    "HTML export CJK emphasis > renders emphasis delimited next to CJK punctuation": {
-      "deferred": "template.js를 실행하는 시험이다. 뷰어 스크립트를 돌릴 JS 엔진(ADR-016의 엔진 trait)이 아직 없어 엔진 단위에서 이식한다."
-    },
-    "HTML export CJK emphasis > keeps CommonMark flanking rules for non-CJK text": {
-      "deferred": "template.js를 실행하는 시험이다. 뷰어 스크립트를 돌릴 JS 엔진(ADR-016의 엔진 trait)이 아직 없어 엔진 단위에서 이식한다."
-    }
+    "HTML export CJK emphasis > renders emphasis delimited next to CJK punctuation": "tests/it/export_html_viewer.rs::renders_emphasis_delimited_next_to_cjk_punctuation",
+    "HTML export CJK emphasis > keeps CommonMark flanking rules for non-CJK text": "tests/it/export_html_viewer.rs::keeps_commonmark_flanking_rules_for_non_cjk_text"
   },
   "test/export-html-cost.test.ts": {
-    "export HTML cost > uses recorded totals while falling back to component sums for old sessions": {
-      "deferred": "template.js를 실행하는 시험이다. 뷰어 스크립트를 돌릴 JS 엔진(ADR-016의 엔진 trait)이 아직 없어 엔진 단위에서 이식한다."
-    }
+    "export HTML cost > uses recorded totals while falling back to component sums for old sessions": "tests/it/export_html_viewer.rs::uses_recorded_totals_while_falling_back_to_component_sums_for_old_sessions"
   },
   "test/export-html-deep-tree.test.ts": {
-    "HTML export deep session tree > builds and flattens a single-child chain deeper than the call stack": {
-      "deferred": "template.js를 실행하는 시험이다. 뷰어 스크립트를 돌릴 JS 엔진(ADR-016의 엔진 trait)이 아직 없어 엔진 단위에서 이식한다."
-    }
+    "HTML export deep session tree > builds and flattens a single-child chain deeper than the call stack": "tests/it/export_html_viewer.rs::builds_and_flattens_a_single_child_chain_deeper_than_the_call_stack"
   },
   "test/export-html-embedded-scripts.test.ts": {
     "HTML export embedded scripts > keeps the dollar sign in the header cost": "tests/it/export_html.rs::keeps_the_dollar_sign_in_the_header_cost",
@@ -1078,15 +1070,9 @@
     "export HTML skill block rendering > shows skill name and user message in the sidebar tree": "tests/it/export_html.rs::shows_skill_name_and_user_message_in_the_sidebar_tree"
   },
   "test/export-html-system-messages.test.ts": {
-    "export HTML system messages > renders system message text the same way the model receives it": {
-      "deferred": "template.js를 실행하는 시험이다. 뷰어 스크립트를 돌릴 JS 엔진(ADR-016의 엔진 trait)이 아직 없어 엔진 단위에서 이식한다."
-    },
-    "export HTML system messages > renders the first system entry on a branch as the prompt and later ones as updates": {
-      "deferred": "template.js를 실행하는 시험이다. 뷰어 스크립트를 돌릴 JS 엔진(ADR-016의 엔진 trait)이 아직 없어 엔진 단위에서 이식한다."
-    },
-    "export HTML system messages > treats a compaction snapshot as earlier system state": {
-      "deferred": "template.js를 실행하는 시험이다. 뷰어 스크립트를 돌릴 JS 엔진(ADR-016의 엔진 trait)이 아직 없어 엔진 단위에서 이식한다."
-    },
+    "export HTML system messages > renders system message text the same way the model receives it": "tests/it/export_html_viewer.rs::renders_system_message_text_the_same_way_the_model_receives_it",
+    "export HTML system messages > renders the first system entry on a branch as the prompt and later ones as updates": "tests/it/export_html_viewer.rs::renders_the_first_system_entry_on_a_branch_as_the_prompt_and_later_ones_as_updates",
+    "export HTML system messages > treats a compaction snapshot as earlier system state": "tests/it/export_html_viewer.rs::treats_a_compaction_snapshot_as_earlier_system_state",
     "export HTML system messages > renders system entries in the transcript": "tests/it/export_html.rs::renders_system_entries_in_the_transcript"
   },
   "test/export-html-whitespace.test.ts": {
@@ -1107,10 +1093,10 @@
   },
   "test/read-line-range-display.test.ts": {
     "read line range display > formats raw read arguments": {
-      "deferred": "read 도구 정의와 TUI 컴포넌트(tool-execution, tree-selector) 및 template.js를 실행할 JS 엔진에 기대는 시험이다. 도구·TUI 이식과 엔진 단위 뒤에 이식한다."
+      "excluded": "read 도구 renderResult(render-utils)와 ToolExecutionComponent·TreeSelectorComponent는 대화형 모드 화면 전용이다(crates/tui에 없음). 대화형 모드, ADR-051·053. 내보내기 뷰어의 같은 함수는 tests/it/export_html_viewer.rs가 따로 확인한다"
     },
     "read line range display > shows string ranges in the TUI, session tree, and HTML export": {
-      "deferred": "read 도구 정의와 TUI 컴포넌트(tool-execution, tree-selector) 및 template.js를 실행할 JS 엔진에 기대는 시험이다. 도구·TUI 이식과 엔진 단위 뒤에 이식한다."
+      "excluded": "read 도구 renderResult(render-utils)와 ToolExecutionComponent·TreeSelectorComponent는 대화형 모드 화면 전용이다(crates/tui에 없음). 대화형 모드, ADR-051·053. 내보내기 뷰어의 같은 함수는 tests/it/export_html_viewer.rs가 따로 확인한다"
     }
   },
   "test/session-context-edit.test.ts": {
@@ -1256,27 +1242,27 @@
   },
   "test/clipboard-paste-file-paths.test.ts": {
     "Finder file paths take precedence over their icon image": {
-      "deferred": "InteractiveMode와 편집기 컴포넌트의 붙여넣기 처리를 시험한다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "InteractiveMode와 편집기의 붙여넣기 처리를 시험한다. 대화형 모드, ADR-051·053"
     },
     "clipboard file paths containing terminal control characters are rejected": {
-      "deferred": "InteractiveMode와 편집기 컴포넌트의 붙여넣기 처리를 시험한다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "InteractiveMode와 편집기의 붙여넣기 처리를 시험한다. 대화형 모드, ADR-051·053"
     },
     "native file-path errors are shown without falling through to the icon image": {
-      "deferred": "InteractiveMode와 편집기 컴포넌트의 붙여넣기 처리를 시험한다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "InteractiveMode와 편집기의 붙여넣기 처리를 시험한다. 대화형 모드, ADR-051·053"
     },
     "clipboard file paths are separated from preceding punctuation": {
-      "deferred": "InteractiveMode와 편집기 컴포넌트의 붙여넣기 처리를 시험한다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "InteractiveMode와 편집기의 붙여넣기 처리를 시험한다. 대화형 모드, ADR-051·053"
     },
     "clipboard file paths are separated from preceding Unicode text": {
-      "deferred": "InteractiveMode와 편집기 컴포넌트의 붙여넣기 처리를 시험한다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "InteractiveMode와 편집기의 붙여넣기 처리를 시험한다. 대화형 모드, ADR-051·053"
     },
     "bash mode shell-quotes file paths and inserts them as arguments": {
-      "deferred": "InteractiveMode와 편집기 컴포넌트의 붙여넣기 처리를 시험한다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "InteractiveMode와 편집기의 붙여넣기 처리를 시험한다. 대화형 모드, ADR-051·053"
     }
   },
   "test/clipboard-image-native-errors.test.ts": {
     "native image errors abort paste without reading text or changing the editor": {
-      "deferred": "InteractiveMode의 handleClipboardPaste가 오류를 표시하는 경로를 시험한다. 대화형 모드는 이 단계 범위 밖이다. 네이티브 오류가 그대로 전파되는 부분은 clipboard_image의 propagates_native_transfer_errors_without_fallback이 덮는다."
+      "excluded": "InteractiveMode의 handleClipboardPaste 오류 표시를 시험한다. 대화형 모드, ADR-051·053"
     }
   },
   "test/clipboard.test.ts": {
@@ -1381,18 +1367,10 @@
     }
   },
   "test/image-resize-callers.test.ts": {
-    "image resize callers > read tool returns text-only output when auto-resize cannot produce a safe image": {
-      "deferred": "read 도구와 파일 처리기가 resizeImage를 부르는 방식을 시험한다. 도구와 CLI 파일 처리 이식 단계에서 옮긴다."
-    },
-    "image resize callers > file processor omits image attachments when auto-resize cannot produce a safe image": {
-      "deferred": "read 도구와 파일 처리기가 resizeImage를 부르는 방식을 시험한다. 도구와 CLI 파일 처리 이식 단계에서 옮긴다."
-    },
-    "image resize callers > passes the current model resize profile to the read tool": {
-      "deferred": "read 도구와 파일 처리기가 resizeImage를 부르는 방식을 시험한다. 도구와 CLI 파일 처리 이식 단계에서 옮긴다."
-    },
-    "image resize callers > can defer resizing file attachments until prompt dispatch": {
-      "deferred": "read 도구와 파일 처리기가 resizeImage를 부르는 방식을 시험한다. 도구와 CLI 파일 처리 이식 단계에서 옮긴다."
-    }
+    "image resize callers > read tool returns text-only output when auto-resize cannot produce a safe image": "tests/it/image_resize_callers.rs::read_tool_returns_text_only_output_when_auto_resize_cannot_produce_a_safe_image",
+    "image resize callers > file processor omits image attachments when auto-resize cannot produce a safe image": "tests/it/image_resize_callers.rs::file_processor_omits_image_attachments_when_auto_resize_cannot_produce_a_safe_image",
+    "image resize callers > passes the current model resize profile to the read tool": "tests/it/image_resize_callers.rs::passes_the_current_model_resize_profile_to_the_read_tool",
+    "image resize callers > can defer resizing file attachments until prompt dispatch": "tests/it/image_resize_callers.rs::can_defer_resizing_file_attachments_until_prompt_dispatch"
   },
   "test/http-dispatcher.test.ts": {
     "http proxy settings > applies httpProxy to HTTP_PROXY and HTTPS_PROXY": "tests/it/http_dispatcher.rs::applies_http_proxy_to_http_proxy_and_https_proxy",
@@ -1422,7 +1400,7 @@
     "bash tool > gives scripts the whole output when it all fits in memory": "tests/it/bash_tool.rs::gives_scripts_the_whole_output_when_it_all_fits_in_memory",
     "bash tool > keeps the end of one over-long line for scripts": "tests/it/bash_tool.rs::keeps_the_end_of_one_over_long_line_for_scripts",
     "bash tool > shows why the full output is missing once, below the output": {
-      "deferred": "bash 도구와 사용자 bash 실행기가 임시 파일 실패를 처리하는 방식을 시험한다. 해당 도구 이식 단계에서 옮긴다."
+      "excluded": "bash 도구 renderResult가 만든 TUI 컴포넌트의 화면 문구를 시험한다. 대화형 모드, ADR-051·053. 같은 실패의 도구 결과 문구는 앞선 시험이 대응한다"
     },
     "user bash executor > keeps the output tail when the temp file open fails": "tests/it/bash_executor.rs::keeps_the_output_tail_when_the_temp_file_open_fails",
     "user bash executor > keeps the output tail when the temp file write fails": "tests/it/bash_executor.rs::keeps_the_output_tail_when_the_temp_file_write_fails",
@@ -1448,9 +1426,7 @@
     "resolvePath > accepts file URLs": "tests/it/utils/paths.rs::accepts_file_urls",
     "resolvePath > throws for invalid file URLs": "tests/it/utils/paths.rs::throws_for_invalid_file_urls",
     "resolvePath > preserves POSIX absolute paths with literal percent sequences": "tests/it/utils/paths.rs::preserves_posix_absolute_paths_with_literal_percent_sequences",
-    "resolvePath > does not treat Windows file URL pathname strings as native paths": {
-      "deferred": "Windows 호스트에서만 도는 시험이다. 이 Rust 이식의 file URL 처리는 url crate를 쓰므로 Windows CI에서 별도로 확인한다."
-    },
+    "resolvePath > does not treat Windows file URL pathname strings as native paths": "tests/it/utils/paths.rs::does_not_treat_windows_file_url_pathname_strings_as_native_paths",
     "normalizeWindowsShellPath > converts Git Bash, MSYS, Cygwin, and WSL drive paths": "tests/it/utils/paths.rs::converts_git_bash_msys_cygwin_and_wsl_drive_paths",
     "normalizeWindowsShellPath > leaves other path forms unchanged": "tests/it/utils/paths.rs::leaves_other_path_forms_unchanged",
     "isLocalPath > returns true for bare names": "tests/it/utils/paths.rs::is_local_path_classifies_sources",
@@ -1489,31 +1465,17 @@
     "Unix shell existence checks > rejects an explicitly configured shell path that fails access(F_OK)": "tests/it/utils/shell_path_exists.rs::rejects_an_explicitly_configured_shell_path_that_fails_access"
   },
   "test/syntax-highlight.test.ts": {
-    "syntax highlight renderer > loads the twenty most common languages at startup and defers the rest": {
-      "deferred": "highlight.js 문법 엔진과 테마 모듈(modes/interactive/theme)에 기대는 시험이다. 엔진은 HighlightEngine trait으로 분리해 두었고, 구현은 테마 이식 단계에서 정한다."
-    },
-    "syntax highlight renderer > maps file extensions of eagerly loaded languages to their language": {
-      "deferred": "highlight.js 문법 엔진과 테마 모듈(modes/interactive/theme)에 기대는 시험이다. 엔진은 HighlightEngine trait으로 분리해 두었고, 구현은 테마 이식 단계에서 정한다."
-    },
+    "syntax highlight renderer > loads the twenty most common languages at startup and defers the rest": "tests/it/utils/syntax_highlight.rs::loads_the_twenty_most_common_languages_at_startup_and_defers_the_rest",
+    "syntax highlight renderer > maps file extensions of eagerly loaded languages to their language": "tests/it/utils/syntax_highlight.rs::maps_file_extensions_of_eagerly_loaded_languages_to_their_language",
     "syntax highlight renderer > renders highlighted spans with the provided theme": "tests/it/utils/syntax_highlight.rs::renders_highlighted_spans_with_the_provided_theme",
     "syntax highlight renderer > decodes HTML entities emitted by highlight.js": "tests/it/utils/syntax_highlight.rs::decodes_html_entities_emitted_by_highlight_js",
     "syntax highlight renderer > inherits parent formatting for unmapped nested scopes": "tests/it/utils/syntax_highlight.rs::inherits_parent_formatting_for_unmapped_nested_scopes",
     "syntax highlight renderer > keeps parent formatting across unscoped nested spans": "tests/it/utils/syntax_highlight.rs::keeps_parent_formatting_across_unscoped_nested_spans",
-    "syntax highlight renderer > highlights code through highlight.js": {
-      "deferred": "highlight.js 문법 엔진과 테마 모듈(modes/interactive/theme)에 기대는 시험이다. 엔진은 HighlightEngine trait으로 분리해 두었고, 구현은 테마 이식 단계에서 정한다."
-    },
-    "theme syntax highlighting > colors each line of Python docstrings independently": {
-      "deferred": "highlight.js 문법 엔진과 테마 모듈(modes/interactive/theme)에 기대는 시험이다. 엔진은 HighlightEngine trait으로 분리해 두었고, 구현은 테마 이식 단계에서 정한다."
-    },
-    "theme syntax highlighting > colors unscoped highlighted code with the theme foreground": {
-      "deferred": "highlight.js 문법 엔진과 테마 모듈(modes/interactive/theme)에 기대는 시험이다. 엔진은 HighlightEngine trait으로 분리해 두었고, 구현은 테마 이식 단계에서 정한다."
-    },
-    "theme syntax highlighting > colors diff additions and deletions in fenced diff blocks": {
-      "deferred": "highlight.js 문법 엔진과 테마 모듈(modes/interactive/theme)에 기대는 시험이다. 엔진은 HighlightEngine trait으로 분리해 두었고, 구현은 테마 이식 단계에서 정한다."
-    },
-    "theme syntax highlighting > keeps cli-highlight default styled scopes mapped to theme styles": {
-      "deferred": "highlight.js 문법 엔진과 테마 모듈(modes/interactive/theme)에 기대는 시험이다. 엔진은 HighlightEngine trait으로 분리해 두었고, 구현은 테마 이식 단계에서 정한다."
-    }
+    "syntax highlight renderer > highlights code through highlight.js": "tests/it/utils/syntax_highlight.rs::highlights_code_through_highlight_js",
+    "theme syntax highlighting > colors each line of Python docstrings independently": "tests/it/utils/syntax_highlight.rs::colors_each_line_of_python_docstrings_independently",
+    "theme syntax highlighting > colors unscoped highlighted code with the theme foreground": "tests/it/utils/syntax_highlight.rs::colors_unscoped_highlighted_code_with_the_theme_foreground",
+    "theme syntax highlighting > colors diff additions and deletions in fenced diff blocks": "tests/it/utils/syntax_highlight.rs::colors_diff_additions_and_deletions_in_fenced_diff_blocks",
+    "theme syntax highlighting > keeps cli-highlight default styled scopes mapped to theme styles": "tests/it/utils/syntax_highlight.rs::keeps_cli_highlight_default_styled_scopes_mapped_to_theme_styles"
   },
   "test/terminal-question.test.ts": {
     "terminal questions > writes to the selected output and cleans up after an answer": "tests/it/utils/terminal_question.rs::writes_to_the_selected_output_and_cleans_up_after_an_answer",
@@ -1622,10 +1584,10 @@
     "codemode renderer > shows the cost of model calls and their total": "tests/it/codemode_renderer.rs::shows_the_cost_of_model_calls_and_their_total",
     "codemode renderer > shows results without a header, such as rejected options": "tests/it/codemode_renderer.rs::shows_results_without_a_header_such_as_rejected_options",
     "codemode renderer > limits collapsed output to wrapped lines, not logical lines": {
-      "deferred": "접힌 출력을 화면 너비로 줄바꿈해 자르는 VisualLinePreview와 Theme 컴포넌트(modes/interactive)가 아직 이식되지 않았다. TUI 컴포넌트 이식 단위 뒤에 옮긴다."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     },
     "codemode renderer > shows the elapsed time while the script runs and the total once it finished": {
-      "deferred": "ToolExecutionComponent와 타이머 렌더(modes/interactive, render-utils)가 아직 이식되지 않았다. TUI 컴포넌트 이식 단위 뒤에 옮긴다."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     }
   },
   "test/codemode-worker-admission.test.ts": {
@@ -1809,37 +1771,25 @@
   },
   "test/bash-execution-width.test.ts": {
     "BashExecutionComponent width handling (#2569) > collapsed preview lines respect render-time width, not construction-time width": {
-      "deferred": "BashExecutionComponent는 대화형 모드 TUI 컴포넌트다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "BashExecutionComponent는 대화형 모드 화면 전용 컴포넌트다(crates/tui에 없음). 대화형 모드, ADR-051·053"
     },
     "BashExecutionComponent width handling (#2569) > re-computes lines when width changes between renders": {
-      "deferred": "BashExecutionComponent는 대화형 모드 TUI 컴포넌트다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "BashExecutionComponent는 대화형 모드 화면 전용 컴포넌트다(crates/tui에 없음). 대화형 모드, ADR-051·053"
     },
     "BashExecutionComponent cancel hint > names the interrupt key, which is the key that cancels the command": {
-      "deferred": "BashExecutionComponent는 대화형 모드 TUI 컴포넌트다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "BashExecutionComponent는 대화형 모드 화면 전용 컴포넌트다(crates/tui에 없음). 대화형 모드, ADR-051·053"
     },
     "BashExecutionComponent cancel hint > follows a remapped interrupt key": {
-      "deferred": "BashExecutionComponent는 대화형 모드 TUI 컴포넌트다. 대화형 모드 이식 단계에서 옮긴다."
+      "excluded": "BashExecutionComponent는 대화형 모드 화면 전용 컴포넌트다(crates/tui에 없음). 대화형 모드, ADR-051·053"
     }
   },
   "test/truncate-to-width.test.ts": {
-    "truncateToWidth > should truncate messages with Unicode characters correctly": {
-      "deferred": "pi-tui의 truncateToWidth를 시험한다. pi-tui 이식 단위(pixy-tui)에서 옮긴다."
-    },
-    "truncateToWidth > should handle emoji characters": {
-      "deferred": "pi-tui의 truncateToWidth를 시험한다. pi-tui 이식 단위(pixy-tui)에서 옮긴다."
-    },
-    "truncateToWidth > should handle mixed ASCII and wide characters": {
-      "deferred": "pi-tui의 truncateToWidth를 시험한다. pi-tui 이식 단위(pixy-tui)에서 옮긴다."
-    },
-    "truncateToWidth > should not truncate messages that fit": {
-      "deferred": "pi-tui의 truncateToWidth를 시험한다. pi-tui 이식 단위(pixy-tui)에서 옮긴다."
-    },
-    "truncateToWidth > should add ellipsis when truncating": {
-      "deferred": "pi-tui의 truncateToWidth를 시험한다. pi-tui 이식 단위(pixy-tui)에서 옮긴다."
-    },
-    "truncateToWidth > should handle the exact crash case from issue report": {
-      "deferred": "pi-tui의 truncateToWidth를 시험한다. pi-tui 이식 단위(pixy-tui)에서 옮긴다."
-    }
+    "truncateToWidth > should truncate messages with Unicode characters correctly": "tests/it/truncate_to_width.rs::should_truncate_messages_with_unicode_characters_correctly",
+    "truncateToWidth > should handle emoji characters": "tests/it/truncate_to_width.rs::should_handle_emoji_characters",
+    "truncateToWidth > should handle mixed ASCII and wide characters": "tests/it/truncate_to_width.rs::should_handle_mixed_ascii_and_wide_characters",
+    "truncateToWidth > should not truncate messages that fit": "tests/it/truncate_to_width.rs::should_not_truncate_messages_that_fit",
+    "truncateToWidth > should add ellipsis when truncating": "tests/it/truncate_to_width.rs::should_add_ellipsis_when_truncating",
+    "truncateToWidth > should handle the exact crash case from issue report": "tests/it/truncate_to_width.rs::should_handle_the_exact_crash_case_from_issue_report"
   },
   "test/bash-executor-truncation.test.ts": {
     "user bash output truncation (#10164) > reports discarded chunks when cancelled=false": "tests/it/bash_executor.rs::reports_discarded_chunks_when_cancelled_false",
@@ -2230,18 +2180,10 @@
     }
   },
   "test/resource-loader-theme.test.ts": {
-    "DefaultResourceLoader theme color mode > uses the true setting over a '256-color' environment": {
-      "deferred": "테마를 TUI 색 모드로 그려 배경 이스케이프를 확인하는 시험이다. Theme 렌더링(modes/interactive/theme)은 TUI 이식 단위 몫이고, 이 단위의 테마 로더는 JSON 이름·충돌·경로 진단만 이식했다."
-    },
-    "DefaultResourceLoader theme color mode > uses the false setting over a 'truecolor' environment": {
-      "deferred": "테마를 TUI 색 모드로 그려 배경 이스케이프를 확인하는 시험이다. Theme 렌더링(modes/interactive/theme)은 TUI 이식 단위 몫이고, 이 단위의 테마 로더는 JSON 이름·충돌·경로 진단만 이식했다."
-    },
-    "DefaultResourceLoader theme color mode > returns to automatic detection after an explicit setting is removed": {
-      "deferred": "테마를 TUI 색 모드로 그려 배경 이스케이프를 확인하는 시험이다. Theme 렌더링(modes/interactive/theme)은 TUI 이식 단위 몫이고, 이 단위의 테마 로더는 JSON 이름·충돌·경로 진단만 이식했다."
-    },
-    "DefaultResourceLoader theme color mode > applies strict validation on initial load and reload": {
-      "deferred": "테마를 TUI 색 모드로 그려 배경 이스케이프를 확인하는 시험이다. Theme 렌더링(modes/interactive/theme)은 TUI 이식 단위 몫이고, 이 단위의 테마 로더는 JSON 이름·충돌·경로 진단만 이식했다."
-    }
+    "DefaultResourceLoader theme color mode > uses the true setting over a '256-color' environment": "tests/it/resource_loader_theme.rs::uses_the_true_setting_over_a_256_color_environment",
+    "DefaultResourceLoader theme color mode > uses the false setting over a 'truecolor' environment": "tests/it/resource_loader_theme.rs::uses_the_false_setting_over_a_truecolor_environment",
+    "DefaultResourceLoader theme color mode > returns to automatic detection after an explicit setting is removed": "tests/it/resource_loader_theme.rs::returns_to_automatic_detection_after_an_explicit_setting_is_removed",
+    "DefaultResourceLoader theme color mode > applies strict validation on initial load and reload": "tests/it/resource_loader_theme.rs::applies_strict_validation_on_initial_load_and_reload"
   },
   "test/skills.test.ts": {
     "skills > loadSkillsFromDir > should load a valid skill": "tests/it/skills.rs::should_load_a_valid_skill",
@@ -2274,12 +2216,8 @@
     "skills > collision handling > should detect name collisions and keep first skill": "tests/it/skills.rs::should_detect_name_collisions_and_keep_first_skill"
   },
   "test/project-trust-saved-decision.test.ts": {
-    "saved project trust for projects without trust-requiring resources > reports a saved Do not trust decision to extensions": {
-      "deferred": "CLI 바이너리를 띄워 TS 확장의 session_start가 ctx.isProjectTrusted()를 쓰는지 보는 시험이다. 진입점 연결(단위 10)과 플러그인 session_start 연결 뒤에 이식한다. resolve 쪽 동작은 같은 파일의 resolveProjectTrusted 시험으로 옮겼다."
-    },
-    "saved project trust for projects without trust-requiring resources > auto-trusts when no decision is saved": {
-      "deferred": "CLI 바이너리를 띄워 TS 확장의 session_start가 ctx.isProjectTrusted()를 쓰는지 보는 시험이다. 진입점 연결(단위 10)과 플러그인 session_start 연결 뒤에 이식한다. resolve 쪽 동작은 같은 파일의 resolveProjectTrusted 시험으로 옮겼다."
-    },
+    "saved project trust for projects without trust-requiring resources > reports a saved Do not trust decision to extensions": "tests/it/project_trust_saved_decision.rs::reports_a_saved_do_not_trust_decision_to_extensions",
+    "saved project trust for projects without trust-requiring resources > auto-trusts when no decision is saved": "tests/it/project_trust_saved_decision.rs::auto_trusts_when_no_decision_is_saved",
     "saved project trust for projects without trust-requiring resources > resolveProjectTrusted honors the saved decision before auto-trust": "tests/it/trust_manager.rs::resolve_project_trusted_honors_the_saved_decision_before_auto_trust"
   },
   "test/sdk-skills.test.ts": {
@@ -2299,16 +2237,16 @@
   },
   "test/trust-selector.test.ts": {
     "TrustSelectorComponent > keeps the saved trusted decision marked while browsing": {
-      "deferred": "TUI 컴포넌트(TrustSelectorComponent) 시험이다. TUI 이식 단위에서 옮긴다."
+      "excluded": "TrustSelectorComponent는 대화형 모드 화면 전용 선택기다(crates/tui에 없음). 대화형 모드, ADR-051·053"
     },
     "TrustSelectorComponent > selects a trust decision": {
-      "deferred": "TUI 컴포넌트(TrustSelectorComponent) 시험이다. TUI 이식 단위에서 옮긴다."
+      "excluded": "TrustSelectorComponent는 대화형 모드 화면 전용 선택기다(crates/tui에 없음). 대화형 모드, ADR-051·053"
     },
     "TrustSelectorComponent > labels saved ancestor decisions as inherited": {
-      "deferred": "TUI 컴포넌트(TrustSelectorComponent) 시험이다. TUI 이식 단위에서 옮긴다."
+      "excluded": "TrustSelectorComponent는 대화형 모드 화면 전용 선택기다(crates/tui에 없음). 대화형 모드, ADR-051·053"
     },
     "TrustSelectorComponent > adds a trust parent option": {
-      "deferred": "TUI 컴포넌트(TrustSelectorComponent) 시험이다. TUI 이식 단위에서 옮긴다."
+      "excluded": "TrustSelectorComponent는 대화형 모드 화면 전용 선택기다(crates/tui에 없음). 대화형 모드, ADR-051·053"
     }
   },
   "test/prompt-templates.test.ts": {
@@ -2425,72 +2363,30 @@
     }
   },
   "test/suite/agent-session-codemode.test.ts": {
-    "AgentSession codemode tool > presents callable tools per codemode.mode": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > summarizes union and multi-line output types instead of inlining them": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > summarizes output fields behind local schema references": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > shows the guidelines of tools that do not fit the inline budget through describeTool()": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > runs nested calls in parallel and returns only the script result": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > routes nested calls through extension hooks": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > adds the usage of nested results to the codemode result": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > keeps structured content that tool_result handlers replace along with the content": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > attaches only the images the script passes to image(), in output order, each after its saved path": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > marks where each text item starts and puts console lines last in one text block": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "AgentSession codemode tool > reports script failures as results that keep partial output and the calls that ran": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "codemode options and store > applies the timeout_ms option and rejects invalid options": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
+    "AgentSession codemode tool > presents callable tools per codemode.mode": "tests/it/agent_session_codemode.rs::presents_callable_tools_per_codemode_mode",
+    "AgentSession codemode tool > summarizes union and multi-line output types instead of inlining them": "tests/it/agent_session_codemode.rs::summarizes_union_and_multi_line_output_types_instead_of_inlining_them",
+    "AgentSession codemode tool > summarizes output fields behind local schema references": "tests/it/agent_session_codemode.rs::summarizes_output_fields_behind_local_schema_references",
+    "AgentSession codemode tool > shows the guidelines of tools that do not fit the inline budget through describeTool()": "tests/it/agent_session_codemode.rs::shows_the_guidelines_of_tools_that_do_not_fit_the_inline_budget_through_describe_tool",
+    "AgentSession codemode tool > runs nested calls in parallel and returns only the script result": "tests/it/agent_session_codemode.rs::runs_nested_calls_in_parallel_and_returns_only_the_script_result",
+    "AgentSession codemode tool > routes nested calls through extension hooks": "tests/it/agent_session_codemode.rs::routes_nested_calls_through_extension_hooks",
+    "AgentSession codemode tool > adds the usage of nested results to the codemode result": "tests/it/agent_session_codemode.rs::adds_the_usage_of_nested_results_to_the_codemode_result",
+    "AgentSession codemode tool > keeps structured content that tool_result handlers replace along with the content": "tests/it/agent_session_codemode.rs::keeps_structured_content_that_tool_result_handlers_replace_along_with_the_content",
+    "AgentSession codemode tool > attaches only the images the script passes to image(), in output order, each after its saved path": "tests/it/agent_session_codemode.rs::attaches_only_the_images_the_script_passes_to_image_in_output_order_each_after_its_saved_path",
+    "AgentSession codemode tool > marks where each text item starts and puts console lines last in one text block": "tests/it/agent_session_codemode.rs::marks_where_each_text_item_starts_and_puts_console_lines_last_in_one_text_block",
+    "AgentSession codemode tool > reports script failures as results that keep partial output and the calls that ran": "tests/it/agent_session_codemode.rs::reports_script_failures_as_results_that_keep_partial_output_and_the_calls_that_ran",
+    "codemode options and store > applies the timeout_ms option and rejects invalid options": "tests/it/agent_session_codemode.rs::applies_the_timeout_ms_option_and_rejects_invalid_options",
     "codemode options and store > limits script memory so runaway allocations fail inside the script": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
+      "excluded": "quickjs-ng는 메모리 부족 오류를 스크립트 안에서 잡을 수 없게 던진다. 한도는 강제하고 샌드박스 오류로 끝낸다(ADR-063)"
     },
-    "codemode options and store > truncates output to the token budget and spills the full text": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "codemode options and store > formats output at the item limit in linear time": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "codemode options and store > resolves bash calls to structured results, also for non-zero exit codes": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "codemode options and store > resolves read calls to text for text files and to image blocks that image() shows": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "codemode options and store > persists store() writes as custom entries for later calls": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "codemode options and store > appends nothing for failed scripts or scripts without writes": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "codemode options and store > runs without a session, starting from an empty store": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "codemode options and store > loads the values written on the current branch": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
-    "codemode options and store > folds store entries from the root, ignoring malformed data": {
-      "deferred": "AgentSession 하니스(createHarness, 세션 도구 구성·프롬프트 실행)에 기대는 시험이다. AgentSession 이식 단위 뒤에 옮긴다."
-    },
+    "codemode options and store > truncates output to the token budget and spills the full text": "tests/it/agent_session_codemode.rs::truncates_output_to_the_token_budget_and_spills_the_full_text",
+    "codemode options and store > formats output at the item limit in linear time": "tests/it/agent_session_codemode.rs::formats_output_at_the_item_limit_in_linear_time",
+    "codemode options and store > resolves bash calls to structured results, also for non-zero exit codes": "tests/it/agent_session_codemode.rs::resolves_bash_calls_to_structured_results_also_for_non_zero_exit_codes",
+    "codemode options and store > resolves read calls to text for text files and to image blocks that image() shows": "tests/it/agent_session_codemode.rs::resolves_read_calls_to_text_for_text_files_and_to_image_blocks_that_image_shows",
+    "codemode options and store > persists store() writes as custom entries for later calls": "tests/it/agent_session_codemode.rs::persists_store_writes_as_custom_entries_for_later_calls",
+    "codemode options and store > appends nothing for failed scripts or scripts without writes": "tests/it/agent_session_codemode.rs::appends_nothing_for_failed_scripts_or_scripts_without_writes",
+    "codemode options and store > runs without a session, starting from an empty store": "tests/it/agent_session_codemode.rs::runs_without_a_session_starting_from_an_empty_store",
+    "codemode options and store > loads the values written on the current branch": "tests/it/agent_session_codemode.rs::loads_the_values_written_on_the_current_branch",
+    "codemode options and store > folds store entries from the root, ignoring malformed data": "tests/it/agent_session_codemode.rs::folds_store_entries_from_the_root_ignoring_malformed_data",
     "codemode models > declares models only for the session's own codemode tool": "tests/it/codemode_models.rs::declares_models_only_for_the_session_own_codemode_tool",
     "codemode models > lists models and classifies with catalog auth, ignoring script-supplied fields": "tests/it/codemode_models.rs::lists_models_and_classifies_with_catalog_auth_ignoring_script_supplied_fields",
     "codemode models > generates images with catalog auth and attaches them through image()": "tests/it/codemode_models.rs::generates_images_with_catalog_auth_and_attaches_them_through_image",
@@ -2683,9 +2579,7 @@
     "AgentSession compaction model overrides > uses model token settings for post-run compaction and extension preparation": "tests/it/agent_session_compaction_model_overrides.rs::uses_model_token_settings_for_post_run_compaction_and_extension_preparation",
     "AgentSession compaction model overrides > uses model token settings for overflow compaction and extension preparation": "tests/it/agent_session_compaction_model_overrides.rs::uses_model_token_settings_for_overflow_compaction_and_extension_preparation",
     "AgentSession compaction model overrides > uses the newly selected model without changing ordinary settings": "tests/it/agent_session_compaction_model_overrides.rs::uses_the_newly_selected_model_without_changing_ordinary_settings",
-    "AgentSession compaction model overrides > captures model identity before awaiting summarization auth": {
-      "deferred": "Rust ModelRuntime에는 getAuth를 가로채는 스파이가 없어 인증 대기 중 모델 교체를 시험할 수 없다. 요약 요청은 시작 시 잡은 Arc<Model>로 만들며, 인증 가로채기 훅을 마련할 때 옮긴다."
-    }
+    "AgentSession compaction model overrides > captures model identity before awaiting summarization auth": "tests/it/agent_session_compaction_model_overrides.rs::captures_model_identity_before_awaiting_summarization_auth"
   },
   "test/suite/agent-session-compaction.test.ts": {
     "AgentSession compaction characterization > manually compacts using an extension-provided summary": "tests/it/agent_session_compaction.rs::manually_compacts_using_an_extension_provided_summary",
@@ -2694,9 +2588,7 @@
     "AgentSession compaction characterization > throws when compacting without a model": "tests/it/agent_session_compaction.rs::throws_when_compacting_without_a_model",
     "AgentSession compaction characterization > throws when compacting without configured auth": "tests/it/agent_session_compaction.rs::throws_when_compacting_without_configured_auth",
     "AgentSession compaction characterization > manually compacts with a custom streamFn when registry auth is absent": "tests/it/agent_session_compaction.rs::manually_compacts_with_a_custom_stream_fn_when_registry_auth_is_absent",
-    "AgentSession compaction characterization > manually compacts with provider-resolved bearer auth": {
-      "deferred": "ambient 베어러 토큰을 resolve로 돌려주는 네이티브 제공자(registerNativeProvider) 시험 구성을 Rust 하네스가 아직 갖추지 못했다. 같은 인증 결과를 요약 요청에 싣는 경로는 get_model_auth 호출로 구현했다."
-    },
+    "AgentSession compaction characterization > manually compacts with provider-resolved bearer auth": "tests/it/agent_session_compaction.rs::manually_compacts_with_provider_resolved_bearer_auth",
     "AgentSession compaction characterization > uses the standalone compaction request context": "tests/it/agent_session_compaction.rs::uses_the_standalone_compaction_request_context",
     "AgentSession compaction characterization > persists usage from pi-generated manual compaction": "tests/it/agent_session_compaction.rs::persists_usage_from_pi_generated_manual_compaction",
     "AgentSession compaction characterization > auto-compacts with a custom streamFn when registry auth is absent": "tests/it/agent_session_compaction.rs::auto_compacts_with_a_custom_stream_fn_when_registry_auth_is_absent",
@@ -2790,9 +2682,7 @@
     "AgentSession model and extension characterization > allows extension tool_result handlers to modify tool results": "tests/it/agent_session_model_extension.rs::allows_extension_tool_result_handlers_to_modify_tool_results",
     "AgentSession model and extension characterization > allows extension context handlers to modify messages before the LLM call": "tests/it/agent_session_model_extension.rs::allows_extension_context_handlers_to_modify_messages_before_the_llm_call",
     "AgentSession model and extension characterization > allows extension input handlers to transform or handle input": "tests/it/agent_session_model_extension.rs::allows_extension_input_handlers_to_transform_or_handle_input",
-    "AgentSession model and extension characterization > allows extension commands to inspect live system prompt options": {
-      "deferred": "확장 명령이 ctx.getSystemPromptOptions()로 받은 객체를 고치면 다음 호출에도 같은 객체로 보이는 공유 참조 의미를 시험한다. Rust의 get_system_prompt_options는 값 복사본을 돌려주므로 같은 시험을 세울 수 없다. 공유 참조로 바꿀지는 ADR-034 판단이 필요해 이번 단위에서 보류한다."
-    },
+    "AgentSession model and extension characterization > allows extension commands to inspect live system prompt options": "tests/it/extension_session_ports.rs::allows_extension_commands_to_inspect_live_system_prompt_options",
     "AgentSession model and extension characterization > allows before_agent_start handlers to inject custom messages and modify the system prompt": "tests/it/agent_session_model_extension.rs::allows_before_agent_start_handlers_to_inject_custom_messages_and_modify_the_system_prompt",
     "AgentSession model and extension characterization > bindExtensions emits session_start and reload emits session_shutdown then session_start": "tests/it/agent_session_model_extension.rs::bind_extensions_emits_session_start_and_reload_emits_session_shutdown_then_session_start"
   },
@@ -2828,19 +2718,19 @@
   },
   "test/llama-ui.test.ts": {
     "llama.cpp Hugging Face search > keeps the browsed model selected when the next search lands": {
-      "deferred": "Hugging Face 검색 화면(HuggingFaceSearch·LlamaView)은 pi-tui 컴포넌트와 KeybindingsManager 위에서 그려지며 대화형 모드 단위가 TUI 렌더링을 옮길 때 함께 이식한다. 이 단위는 화면과 무관한 순수 로직과 manager 흐름만 옮겼다."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     },
     "llama.cpp Hugging Face search > selects the best match when the user did not browse": {
-      "deferred": "Hugging Face 검색 화면(HuggingFaceSearch·LlamaView)은 pi-tui 컴포넌트와 KeybindingsManager 위에서 그려지며 대화형 모드 단위가 TUI 렌더링을 옮길 때 함께 이식한다. 이 단위는 화면과 무관한 순수 로직과 manager 흐름만 옮겼다."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     },
     "llama.cpp Hugging Face search > selects the best match when the browsed model is not in the new results": {
-      "deferred": "Hugging Face 검색 화면(HuggingFaceSearch·LlamaView)은 pi-tui 컴포넌트와 KeybindingsManager 위에서 그려지며 대화형 모드 단위가 TUI 렌더링을 옮길 때 함께 이식한다. 이 단위는 화면과 무관한 순수 로직과 manager 흐름만 옮겼다."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     },
     "llama.cpp Hugging Face search > confirms the highlighted model instead of a typed owner/repository after browsing": {
-      "deferred": "Hugging Face 검색 화면(HuggingFaceSearch·LlamaView)은 pi-tui 컴포넌트와 KeybindingsManager 위에서 그려지며 대화형 모드 단위가 TUI 렌더링을 옮길 때 함께 이식한다. 이 단위는 화면과 무관한 순수 로직과 manager 흐름만 옮겼다."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     },
     "llama.cpp Hugging Face search > confirms a typed owner/repository when the user did not browse": {
-      "deferred": "Hugging Face 검색 화면(HuggingFaceSearch·LlamaView)은 pi-tui 컴포넌트와 KeybindingsManager 위에서 그려지며 대화형 모드 단위가 TUI 렌더링을 옮길 때 함께 이식한다. 이 단위는 화면과 무관한 순수 로직과 manager 흐름만 옮겼다."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     }
   },
   "test/rpc-jsonl.test.ts": {
@@ -2894,10 +2784,10 @@
     "RPC user_bash failure handling (#9068) > 'fails the request without executing b…'": "tests/it/rpc_mode.rs::fails_the_bash_request_without_executing_it_when_a_user_bash_handler_throws",
     "RPC user_bash failure handling (#9068) > 'executes bash normally when a handler…'": "tests/it/rpc_mode.rs::executes_bash_normally_when_a_user_bash_handler_returns_nothing",
     "Interactive user_bash failure handling (#9068) > fails closed for !pwd when a handler returns an empty result": {
-      "deferred": "InteractiveMode의 bash 입력 처리(setupEditorSubmitHandler·handleBashCommand)를 시험한다. 대화형 모드 이식 단계에서 옮긴다. 같은 실패 처리의 RPC 쪽은 rpc_mode.rs의 user_bash 시험이 덮는다."
+      "excluded": "대화형 모드, ADR-051·053: InteractiveMode의 bash 입력 처리(setupEditorSubmitHandler·handleBashCommand)를 시험한다. 같은 실패 처리의 RPC 쪽은 rpc_mode.rs의 user_bash 시험이 덮는다."
     },
     "Interactive user_bash failure handling (#9068) > fails closed for !!pwd when a handler returns an empty result": {
-      "deferred": "InteractiveMode의 bash 입력 처리(setupEditorSubmitHandler·handleBashCommand)를 시험한다. 대화형 모드 이식 단계에서 옮긴다. 같은 실패 처리의 RPC 쪽은 rpc_mode.rs의 user_bash 시험이 덮는다."
+      "excluded": "대화형 모드, ADR-051·053: InteractiveMode의 bash 입력 처리(setupEditorSubmitHandler·handleBashCommand)를 시험한다. 같은 실패 처리의 RPC 쪽은 rpc_mode.rs의 user_bash 시험이 덮는다."
     }
   },
   "test/mcp-extension.test.ts": {
@@ -2937,36 +2827,16 @@
     "MCP servers section > leaves out the last servers when their names alone do not fit": "tests/it/mcp_extension.rs::leaves_out_the_last_servers_when_their_names_alone_do_not_fit"
   },
   "test/suite/agent-session-mcp-oauth.test.ts": {
-    "AgentSession MCP OAuth > signs in through the browser, refreshes expired tokens, and signs out": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    },
-    "AgentSession MCP OAuth > accepts a pasted redirect URL when the browser cannot reach the callback": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    },
-    "AgentSession MCP OAuth > cancels a sign-in waiting on /.well-known/oauth-authorization-server when the session shuts down": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    },
-    "AgentSession MCP OAuth > cancels a sign-in waiting on /token when the session shuts down": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    },
-    "AgentSession MCP OAuth > closes the session without refreshing an expiring token": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    },
-    "AgentSession MCP OAuth > uses the configured callback URL and scope": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    },
-    "AgentSession MCP OAuth > registers with the configured client name": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    },
-    "AgentSession MCP OAuth > adds the listening port to a callback URL without one": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    },
-    "AgentSession MCP OAuth > gives up on pi mcp login after --timeout, also while the authorization server hangs": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    },
-    "AgentSession MCP OAuth > uses credentials from pi mcp login on the next turn": {
-      "deferred": "실제 HTTP로 OAuth를 요구하는 MCP 서버(test/suite/mcp-oauth-server.ts의 startOAuthMcpServer)와 /mcp 로그인·pi mcp login·세션 종료 중 취소를 함께 돌리는 시험이다. Rust에는 이 HTTP 시험 서버 대응이 없어 서버를 이식한 뒤에 옮긴다. 저장소·갱신·로그인 코어 동작은 tests/it/mcp_oauth.rs가 같은 계약으로 덮는다."
-    }
+    "AgentSession MCP OAuth > signs in through the browser, refreshes expired tokens, and signs out": "tests/it/agent_session_mcp_oauth.rs::signs_in_through_the_browser_refreshes_expired_tokens_and_signs_out",
+    "AgentSession MCP OAuth > accepts a pasted redirect URL when the browser cannot reach the callback": "tests/it/agent_session_mcp_oauth.rs::accepts_a_pasted_redirect_url_when_the_browser_cannot_reach_the_callback",
+    "AgentSession MCP OAuth > cancels a sign-in waiting on /.well-known/oauth-authorization-server when the session shuts down": "tests/it/agent_session_mcp_oauth.rs::cancels_a_sign_in_waiting_on_the_authorization_server_metadata_when_the_session_shuts_down",
+    "AgentSession MCP OAuth > cancels a sign-in waiting on /token when the session shuts down": "tests/it/agent_session_mcp_oauth.rs::cancels_a_sign_in_waiting_on_the_token_endpoint_when_the_session_shuts_down",
+    "AgentSession MCP OAuth > closes the session without refreshing an expiring token": "tests/it/agent_session_mcp_oauth.rs::closes_the_session_without_refreshing_an_expiring_token",
+    "AgentSession MCP OAuth > uses the configured callback URL and scope": "tests/it/agent_session_mcp_oauth.rs::uses_the_configured_callback_url_and_scope",
+    "AgentSession MCP OAuth > registers with the configured client name": "tests/it/agent_session_mcp_oauth.rs::registers_with_the_configured_client_name",
+    "AgentSession MCP OAuth > adds the listening port to a callback URL without one": "tests/it/agent_session_mcp_oauth.rs::adds_the_listening_port_to_a_callback_url_without_one",
+    "AgentSession MCP OAuth > gives up on pi mcp login after --timeout, also while the authorization server hangs": "tests/it/agent_session_mcp_oauth.rs::gives_up_on_mcp_login_after_the_timeout_also_while_the_authorization_server_hangs",
+    "AgentSession MCP OAuth > uses credentials from pi mcp login on the next turn": "tests/it/agent_session_mcp_oauth.rs::uses_credentials_from_mcp_login_on_the_next_turn"
   },
   "test/suite/agent-session-mcp.test.ts": {
     "AgentSession MCP integration > keeps MCP tools when --tools names no MCP tool": "tests/it/agent_session_mcp.rs::keeps_mcp_tools_when_tools_names_no_mcp_tool",
@@ -3062,13 +2932,13 @@
   },
   "test/mcp-manager-view.test.ts": {
     "MCP manager status screen > cancels the running operation with the cancel key": {
-      "deferred": "McpManagerView는 pixy-tui의 SelectList·Input·Container와 대화형 모드의 DynamicBorder·AuthUrlComponent·키 힌트·테마에 기대는 화면 시험이다. 대화형 모드 단위에서 화면과 함께 옮긴다(manage 흐름 자체는 McpUi 트레이트 뒤에서 이식됐다)."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     },
     "MCP manager status screen > ignores the cancel key for operations that cannot be cancelled": {
-      "deferred": "McpManagerView는 pixy-tui의 SelectList·Input·Container와 대화형 모드의 DynamicBorder·AuthUrlComponent·키 힌트·테마에 기대는 화면 시험이다. 대화형 모드 단위에서 화면과 함께 옮긴다(manage 흐름 자체는 McpUi 트레이트 뒤에서 이식됐다)."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     },
     "MCP manager menu > captures fullscreen viewport keys only while a menu list is shown": {
-      "deferred": "McpManagerView는 pixy-tui의 SelectList·Input·Container와 대화형 모드의 DynamicBorder·AuthUrlComponent·키 힌트·테마에 기대는 화면 시험이다. 대화형 모드 단위에서 화면과 함께 옮긴다(manage 흐름 자체는 McpUi 트레이트 뒤에서 이식됐다)."
+      "excluded": "대화형 모드, ADR-051·053: 대화형 TUI 화면 시험이라 공통 인터페이스 위에서 따로 이식한다."
     }
   },
   "test/assistant-message.test.ts": {
@@ -5048,279 +4918,143 @@
     "extensions discovery > loadExtensions with no paths loads nothing": "tests/it/extensions_discovery.rs::load_extensions_with_no_paths_loads_nothing"
   },
   "test/extensions-input-event.test.ts": {
-    "Input Event > returns continue when no handlers, undefined return, or explicit continue": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "Input Event > transforms text and preserves images when omitted": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "Input Event > transforms and replaces images when provided": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "Input Event > chains transforms across multiple handlers": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "Input Event > short-circuits on handled and skips subsequent handlers": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "Input Event > passes source correctly for all source types": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "Input Event > passes streamingBehavior correctly": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "Input Event > catches handler errors and continues": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "Input Event > hasHandlers returns correct value": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "Input Event > returns continue when no handlers, undefined return, or explicit continue": "tests/it/extensions_input_event.rs::returns_continue_when_no_handlers_undefined_return_or_explicit_continue",
+    "Input Event > transforms text and preserves images when omitted": "tests/it/extensions_input_event.rs::transforms_text_and_preserves_images_when_omitted",
+    "Input Event > transforms and replaces images when provided": "tests/it/extensions_input_event.rs::transforms_and_replaces_images_when_provided",
+    "Input Event > chains transforms across multiple handlers": "tests/it/extensions_input_event.rs::chains_transforms_across_multiple_handlers",
+    "Input Event > short-circuits on handled and skips subsequent handlers": "tests/it/extensions_input_event.rs::short_circuits_on_handled_and_skips_subsequent_handlers",
+    "Input Event > passes source correctly for all source types": "tests/it/extensions_input_event.rs::passes_source_correctly_for_all_source_types",
+    "Input Event > passes streamingBehavior correctly": "tests/it/extensions_input_event.rs::passes_streaming_behavior_correctly",
+    "Input Event > catches handler errors and continues": "tests/it/extensions_input_event.rs::catches_handler_errors_and_continues",
+    "Input Event > hasHandlers returns correct value": "tests/it/extensions_input_event.rs::has_handlers_returns_the_correct_value"
   },
   "test/git-merge-and-resolve-extension.test.ts": {
-    "git-merge-and-resolve example > skips when not a git repository": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "git-merge-and-resolve example > skips when no upstream is configured": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "git-merge-and-resolve example > re-sends conflicts when in an unfinished merge": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "git-merge-and-resolve example > skips when working tree is dirty and not in a merge": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "git-merge-and-resolve example > skips when fetch fails": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "git-merge-and-resolve example > skips when merge is clean": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "git-merge-and-resolve example > sends conflict report as a follow-up": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "git-merge-and-resolve example > handles empty ours or theirs sections": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "git-merge-and-resolve example > skips message when merge fails but no conflict markers found": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "git-merge-and-resolve example > skips when not a git repository": "tests/it/extension_examples.rs::skips_when_not_a_git_repository",
+    "git-merge-and-resolve example > skips when no upstream is configured": "tests/it/extension_examples.rs::skips_when_no_upstream_is_configured",
+    "git-merge-and-resolve example > re-sends conflicts when in an unfinished merge": "tests/it/extension_examples.rs::re_sends_conflicts_when_in_an_unfinished_merge",
+    "git-merge-and-resolve example > skips when working tree is dirty and not in a merge": "tests/it/extension_examples.rs::skips_when_working_tree_is_dirty_and_not_in_a_merge",
+    "git-merge-and-resolve example > skips when fetch fails": "tests/it/extension_examples.rs::skips_when_fetch_fails",
+    "git-merge-and-resolve example > skips when merge is clean": "tests/it/extension_examples.rs::skips_when_merge_is_clean",
+    "git-merge-and-resolve example > sends conflict report as a follow-up": "tests/it/extension_examples.rs::sends_conflict_report_as_a_follow_up",
+    "git-merge-and-resolve example > handles empty ours or theirs sections": "tests/it/extension_examples.rs::handles_empty_ours_or_theirs_sections",
+    "git-merge-and-resolve example > skips message when merge fails but no conflict markers found": "tests/it/extension_examples.rs::skips_message_when_merge_fails_but_no_conflict_markers_found"
   },
   "test/input-transform-streaming-example.test.ts": {
-    "input-transform-streaming example > skips exec during steering": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "input-transform-streaming example > transforms when idle and text matches trigger": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "input-transform-streaming example > transforms when queued as follow-up": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "input-transform-streaming example > continues when text does not match trigger": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "input-transform-streaming example > continues when git diff is empty": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "input-transform-streaming example > continues when git fails": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "input-transform-streaming example > skips exec during steering": "tests/it/extension_examples.rs::skips_exec_during_steering",
+    "input-transform-streaming example > transforms when idle and text matches trigger": "tests/it/extension_examples.rs::transforms_when_idle_and_text_matches_trigger",
+    "input-transform-streaming example > transforms when queued as follow-up": "tests/it/extension_examples.rs::transforms_when_queued_as_follow_up",
+    "input-transform-streaming example > continues when text does not match trigger": "tests/it/extension_examples.rs::continues_when_text_does_not_match_trigger",
+    "input-transform-streaming example > continues when git diff is empty": "tests/it/extension_examples.rs::continues_when_git_diff_is_empty",
+    "input-transform-streaming example > continues when git fails": "tests/it/extension_examples.rs::continues_when_git_fails"
   },
   "test/plan-mode-extension.test.ts": {
-    "plan-mode example extension > preserves custom active tools while toggling plan mode": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "plan-mode example extension > does not prompt when the assistant response contains no plan": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "plan-mode example extension > queues plan refinement as a follow-up user message": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "plan-mode example extension > queues plan execution as a follow-up custom message": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "plan-mode example extension > preserves custom active tools while toggling plan mode": "tests/it/extension_examples.rs::preserves_custom_active_tools_while_toggling_plan_mode",
+    "plan-mode example extension > does not prompt when the assistant response contains no plan": "tests/it/extension_examples.rs::does_not_prompt_when_the_assistant_response_contains_no_plan",
+    "plan-mode example extension > queues plan refinement as a follow-up user message": "tests/it/extension_examples.rs::queues_plan_refinement_as_a_follow_up_user_message",
+    "plan-mode example extension > queues plan execution as a follow-up custom message": "tests/it/extension_examples.rs::queues_plan_execution_as_a_follow_up_custom_message"
   },
   "test/plan-mode-utils.test.ts": {
-    "isSafeCommand > safe commands > allows basic read commands": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > safe commands > allows git read commands": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > safe commands > allows npm/yarn read commands": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > safe commands > allows other safe commands": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > destructive commands > blocks file modification commands": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > destructive commands > blocks git write commands": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > destructive commands > blocks package manager installs": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > destructive commands > blocks redirects": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > destructive commands > blocks dangerous commands": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > destructive commands > blocks editors": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > edge cases > requires command to be in safe list (not just non-destructive)": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "isSafeCommand > edge cases > handles commands with leading whitespace": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cleanStepText > removes markdown bold/italic": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cleanStepText > removes markdown code": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cleanStepText > removes leading action words": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cleanStepText > capitalizes first letter": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cleanStepText > keeps full text (truncation moved to the widget display)": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cleanStepText > normalizes whitespace": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractTodoItems > extracts numbered items after Plan: header": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractTodoItems > handles bold Plan header": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractTodoItems > handles parenthesis-style numbering": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractTodoItems > returns empty array without Plan header": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractTodoItems > filters out short items": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractTodoItems > keeps steps that start with backticks (code-file steps)": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractTodoItems > extracts only the last Plan: section (thinking draft + text plan)": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractTodoItems > extracts markdown step titles fully": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractDoneSteps > extracts single DONE marker": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractDoneSteps > extracts multiple DONE markers": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractDoneSteps > handles case insensitivity": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractDoneSteps > extracts DONE marker variants": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractDoneSteps > extracts prose completion phrasings": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractDoneSteps > does not match negated or unfinished phrasings": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractDoneSteps > collapses duplicate markers": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extractDoneSteps > ignores malformed markers": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "markCompletedSteps > marks matching items as completed": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "markCompletedSteps > returns count of completed items": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "markCompletedSteps > ignores markers for non-existent steps": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "markCompletedSteps > marks all remaining steps for whole-plan completion phrasings": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "markCompletedSteps > doesn't double-complete already completed items": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "isSafeCommand > safe commands > allows basic read commands": "tests/it/extension_examples.rs::allows_basic_read_commands",
+    "isSafeCommand > safe commands > allows git read commands": "tests/it/extension_examples.rs::allows_git_read_commands",
+    "isSafeCommand > safe commands > allows npm/yarn read commands": "tests/it/extension_examples.rs::allows_npm_yarn_read_commands",
+    "isSafeCommand > safe commands > allows other safe commands": "tests/it/extension_examples.rs::allows_other_safe_commands",
+    "isSafeCommand > destructive commands > blocks file modification commands": "tests/it/extension_examples.rs::blocks_file_modification_commands",
+    "isSafeCommand > destructive commands > blocks git write commands": "tests/it/extension_examples.rs::blocks_git_write_commands",
+    "isSafeCommand > destructive commands > blocks package manager installs": "tests/it/extension_examples.rs::blocks_package_manager_installs",
+    "isSafeCommand > destructive commands > blocks redirects": "tests/it/extension_examples.rs::blocks_redirects",
+    "isSafeCommand > destructive commands > blocks dangerous commands": "tests/it/extension_examples.rs::blocks_dangerous_commands",
+    "isSafeCommand > destructive commands > blocks editors": "tests/it/extension_examples.rs::blocks_editors",
+    "isSafeCommand > edge cases > requires command to be in safe list (not just non-destructive)": "tests/it/extension_examples.rs::requires_command_to_be_in_safe_list_not_just_non_destructive",
+    "isSafeCommand > edge cases > handles commands with leading whitespace": "tests/it/extension_examples.rs::handles_commands_with_leading_whitespace",
+    "cleanStepText > removes markdown bold/italic": "tests/it/extension_examples.rs::removes_markdown_bold_italic",
+    "cleanStepText > removes markdown code": "tests/it/extension_examples.rs::removes_markdown_code",
+    "cleanStepText > removes leading action words": "tests/it/extension_examples.rs::removes_leading_action_words",
+    "cleanStepText > capitalizes first letter": "tests/it/extension_examples.rs::capitalizes_first_letter",
+    "cleanStepText > keeps full text (truncation moved to the widget display)": "tests/it/extension_examples.rs::keeps_full_text_truncation_moved_to_the_widget_display",
+    "cleanStepText > normalizes whitespace": "tests/it/extension_examples.rs::normalizes_whitespace",
+    "extractTodoItems > extracts numbered items after Plan: header": "tests/it/extension_examples.rs::extracts_numbered_items_after_plan_header",
+    "extractTodoItems > handles bold Plan header": "tests/it/extension_examples.rs::handles_bold_plan_header",
+    "extractTodoItems > handles parenthesis-style numbering": "tests/it/extension_examples.rs::handles_parenthesis_style_numbering",
+    "extractTodoItems > returns empty array without Plan header": "tests/it/extension_examples.rs::returns_empty_array_without_plan_header",
+    "extractTodoItems > filters out short items": "tests/it/extension_examples.rs::filters_out_short_items",
+    "extractTodoItems > keeps steps that start with backticks (code-file steps)": "tests/it/extension_examples.rs::keeps_steps_that_start_with_backticks_code_file_steps",
+    "extractTodoItems > extracts only the last Plan: section (thinking draft + text plan)": "tests/it/extension_examples.rs::extracts_only_the_last_plan_section_thinking_draft_plus_text_plan",
+    "extractTodoItems > extracts markdown step titles fully": "tests/it/extension_examples.rs::extracts_markdown_step_titles_fully",
+    "extractDoneSteps > extracts single DONE marker": "tests/it/extension_examples.rs::extracts_single_done_marker",
+    "extractDoneSteps > extracts multiple DONE markers": "tests/it/extension_examples.rs::extracts_multiple_done_markers",
+    "extractDoneSteps > handles case insensitivity": "tests/it/extension_examples.rs::handles_case_insensitivity",
+    "extractDoneSteps > extracts DONE marker variants": "tests/it/extension_examples.rs::extracts_done_marker_variants",
+    "extractDoneSteps > extracts prose completion phrasings": "tests/it/extension_examples.rs::extracts_prose_completion_phrasings",
+    "extractDoneSteps > does not match negated or unfinished phrasings": "tests/it/extension_examples.rs::does_not_match_negated_or_unfinished_phrasings",
+    "extractDoneSteps > collapses duplicate markers": "tests/it/extension_examples.rs::collapses_duplicate_markers",
+    "extractDoneSteps > ignores malformed markers": "tests/it/extension_examples.rs::ignores_malformed_markers",
+    "markCompletedSteps > marks matching items as completed": "tests/it/extension_examples.rs::marks_matching_items_as_completed",
+    "markCompletedSteps > returns count of completed items": "tests/it/extension_examples.rs::returns_count_of_completed_items",
+    "markCompletedSteps > ignores markers for non-existent steps": "tests/it/extension_examples.rs::ignores_markers_for_non_existent_steps",
+    "markCompletedSteps > marks all remaining steps for whole-plan completion phrasings": "tests/it/extension_examples.rs::marks_all_remaining_steps_for_whole_plan_completion_phrasings",
+    "markCompletedSteps > doesn't double-complete already completed items": "tests/it/extension_examples.rs::doesnt_double_complete_already_completed_items"
   },
   "test/subagent-extension.test.ts": {
     "subagent example extension > child lifecycle > keeps a child running across a tool-calling message until process close": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > child lifecycle > distinguishes pending tasks from four active workers": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > child lifecycle > treats signal termination as a failed child with a diagnostic": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > child lifecycle > preserves spawn errors for a nonexistent working directory": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > child lifecycle > escalates SIGTERM to SIGKILL based on close state and preserves partial details": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > child lifecycle > returns aborted task details when the signal is already aborted": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > child lifecycle > does not start queued work after aborting active workers": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > runtime integration > marks a failed subagent invocation as an error tool result while preserving details": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > runtime integration > marks invalid mode combinations as error tool results": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > pi invocation > does not pass a Windows Bun virtual entry path to the child": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > task cwd agent discovery > resolves a relative task cwd against the session cwd for discovery and execution": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > task cwd agent discovery > uses and confirms the project agent from the child task cwd": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > task cwd agent discovery > confirms an external task cwd agent even when the session trust context reports trusted": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > task cwd agent discovery > resolves and confirms each project-agent source for parallel task cwd values": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > model-facing output and rendering > limits 'single' output while retaining complete details": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > model-facing output and rendering > limits 'chain' output while retaining complete details": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > model-facing output and rendering > shows failure diagnostics in collapsed results": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > model-facing output and rendering > preserves provider errors, stderr, and assistant output as distinct evidence": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "subagent example extension > model-facing output and rendering > renders zero-exit model errors as failed chain steps": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     }
   },
   "test/trigger-compact-extension.test.ts": {
-    "trigger-compact example extension > only auto-compacts when context usage crosses the threshold": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "trigger-compact example extension > only auto-compacts when context usage crosses the threshold": "tests/it/extension_examples.rs::only_auto_compacts_when_context_usage_crosses_the_threshold"
   },
   "test/jev-router-example.test.ts": {
     "jev-router example > lets Sol make the first edit and switches to Luna for the rest": {
@@ -5332,257 +5066,133 @@
   },
   "test/suite/regressions/8092-extension-realpath-jiti.test.ts": {
     "regression #8092: extension entries are realpath'd before jiti load > loads an extension whose declared dep is only reachable via the pnpm store": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "node_modules(pnpm 저장소) 해석과 jiti 로딩 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     }
   },
   "test/suite/regressions/8237-node-sea-extension-loading.test.ts": {
     "Node SEA extension loading > loads jiti and bundled virtual modules only when importing an extension": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "jiti 정적 로더와 Node SEA 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     }
   },
   "test/suite/regressions/9540-extension-loader-lazy.test.ts": {
     "extension loader lazy imports > defers ordinary jiti and its virtual modules until importing an extension": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "jiti 지연 로딩 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     }
   },
   "test/suite/regressions/extension-factory-cache.test.ts": {
     "extension factory cache > caches extension modules for cached same-cwd loads but reruns factories": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "jiti 모듈 캐시(loadExtensionsCached) 시험이고 Pixy 호스트는 로드마다 새 VM을 쓴다. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
-    "extension factory cache > does not cache direct loadExtensions calls": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
+    "extension factory cache > does not cache direct loadExtensions calls": "tests/it/extension_session_ports.rs::does_not_cache_direct_load_extensions_calls",
     "extension factory cache > clears the cache on resource loader reload": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "jiti 모듈 캐시(loadExtensionsCached) 시험이고 Pixy 호스트는 로드마다 새 VM을 쓴다. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "extension factory cache > keeps the cache scoped to one cwd": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "jiti 모듈 캐시(loadExtensionsCached) 시험이고 Pixy 호스트는 로드마다 새 VM을 쓴다. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     }
   },
   "test/suite/regressions/8423-extension-factory-failure.test.ts": {
-    "issue #8423 extension factory failure > discards runtime changes and disables the failed API": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "issue #8423 extension factory failure > does not discard a concurrently loaded factory's provider": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "issue #8423 extension factory failure > discards runtime changes and disables the failed API": "tests/it/extension_factory_failure.rs::discards_runtime_changes_and_disables_the_failed_api",
+    "issue #8423 extension factory failure > does not discard a concurrently loaded factory's provider": "tests/it/extension_factory_failure.rs::does_not_discard_a_concurrently_loaded_factorys_provider"
   },
   "test/suite/regressions/11264-pi-events-handler-errors.test.ts": {
-    "issue #11264 pi.events handler errors > reports a throwing handler to the extension error listener instead of stderr": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "issue #11264 pi.events handler errors > drops an error from a handler that fails after its session was disposed": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "issue #11264 pi.events handler errors > reports a throwing handler to the extension error listener instead of stderr": "tests/it/extension_event_bus.rs::reports_a_throwing_handler_to_the_extension_error_listener_instead_of_stderr",
+    "issue #11264 pi.events handler errors > drops an error from a handler that fails after its session was disposed": "tests/it/extension_event_bus.rs::drops_an_error_from_a_handler_that_fails_after_its_session_was_disposed"
   },
   "test/suite/regressions/7193-event-bus-lifecycle.test.ts": {
-    "issue #7193 extension event-bus lifecycle > removes extension-owned event-bus listeners on reload and dispose": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "issue #7193 extension event-bus lifecycle > removes extension-owned event-bus listeners on reload and dispose": "tests/it/extension_event_bus.rs::removes_extension_owned_event_bus_listeners_on_reload_and_dispose"
   },
   "test/suite/regressions/11156-pi-ai-models-virtual-module.test.ts": {
     "pi-ai/models virtual module > exposes the pi-ai /models entrypoint to extensions": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "@earendil-works/pi-ai/models 패키지 내보내기 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "pi-ai/models virtual module > exposes the same module under the legacy @mariozechner scope": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "@earendil-works/pi-ai/models 패키지 내보내기 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     }
   },
   "test/suite/regressions/6162-extension-active-tools-next-turn.test.ts": {
-    "extension active tools next-turn refresh > applies pi.setActiveTools before the next provider request in the same run": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extension active tools next-turn refresh > reports the refreshed system prompt during the run": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "extension active tools next-turn refresh > preserves before_agent_start system prompt overrides when tools change mid-run": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "extension active tools next-turn refresh > applies pi.setActiveTools before the next provider request in the same run": "tests/it/extension_active_tools_next_turn.rs::applies_set_active_tools_before_the_next_provider_request_in_the_same_run",
+    "extension active tools next-turn refresh > reports the refreshed system prompt during the run": "tests/it/extension_active_tools_next_turn.rs::reports_the_refreshed_system_prompt_during_the_run",
+    "extension active tools next-turn refresh > preserves before_agent_start system prompt overrides when tools change mid-run": "tests/it/extension_active_tools_next_turn.rs::preserves_before_agent_start_system_prompt_overrides_when_tools_change_mid_run"
   },
   "test/suite/regressions/6260-inline-extension-naming.test.ts": {
-    "inline extension naming > displays bare factories as <inline:N>": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "inline extension naming > displays named wrappers as <inline:name>": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "inline extension naming > preserves hidden state for named factories": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "inline extension naming > supports mixed bare and named factories": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "inline extension naming > displays bare factories as <inline:N>": "tests/it/inline_extension_naming.rs::displays_bare_factories_as_inline_n",
+    "inline extension naming > displays named wrappers as <inline:name>": "tests/it/inline_extension_naming.rs::displays_named_wrappers_as_inline_name",
+    "inline extension naming > preserves hidden state for named factories": "tests/it/inline_extension_naming.rs::preserves_hidden_state_for_named_factories",
+    "inline extension naming > supports mixed bare and named factories": "tests/it/inline_extension_naming.rs::supports_mixed_bare_and_named_factories"
   },
   "test/suite/regressions/8261-subagent-project-trust.test.ts": {
     "regression #8261: subagent project trust > skips per-call confirmation for trusted projects": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     },
     "regression #8261: subagent project trust > keeps confirmation for untrusted interactive projects": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
+      "excluded": "원본 예제 subagent 확장(Node child_process·process.argv 재실행·SIGTERM 흉내)을 그대로 로드하는 시험. Pi 확장 생태계 호환 범위 밖, ADR-011·061"
     }
   },
   "test/suite/regressions/8964-extension-provider-streaming.test.ts": {
-    "allows an extension command to use ctx.modelRegistry.stream": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "allows an extension command to use ctx.modelRegistry.streamSimple": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "allows an extension command to use ctx.modelRegistry.stream": "tests/it/extension_session_ports.rs::allows_an_extension_command_to_use_ctx_model_registry_stream",
+    "allows an extension command to use ctx.modelRegistry.streamSimple": "tests/it/extension_session_ports.rs::allows_an_extension_command_to_use_ctx_model_registry_stream_simple"
   },
   "test/suite/regressions/2835-tools-allowlist-filters-extension-tools.test.ts": {
-    "regression #2835: tool allowlists filter extension tools > allows only explicitly listed built-in and extension tools": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "regression #2835: tool allowlists filter extension tools > disables all tools when the allowlist is empty": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "regression #2835: tool allowlists filter extension tools > allows only explicitly listed built-in and extension tools": "tests/it/sdk_session_tool_filters.rs::allows_only_explicitly_listed_built_in_and_extension_tools",
+    "regression #2835: tool allowlists filter extension tools > disables all tools when the allowlist is empty": "tests/it/sdk_session_tool_filters.rs::disables_all_tools_when_the_allowlist_is_empty"
   },
   "test/suite/regressions/3592-no-builtin-tools-keeps-extension-tools.test.ts": {
-    "regression #3592: no-builtin-tools keeps extension tools enabled > keeps extension tools active when built-in defaults are disabled": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "regression #3592: no-builtin-tools keeps extension tools enabled > still disables all tools when noTools is all": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "regression #3592: no-builtin-tools keeps extension tools enabled > propagates noTools through service-based session creation": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "regression #3592: no-builtin-tools keeps extension tools enabled > keeps extension tools active when built-in defaults are disabled": "tests/it/sdk_session_tool_filters.rs::keeps_extension_tools_active_when_built_in_defaults_are_disabled",
+    "regression #3592: no-builtin-tools keeps extension tools enabled > still disables all tools when noTools is all": "tests/it/sdk_session_tool_filters.rs::still_disables_all_tools_when_no_tools_is_all",
+    "regression #3592: no-builtin-tools keeps extension tools enabled > propagates noTools through service-based session creation": "tests/it/sdk_session_tool_filters.rs::propagates_no_tools_through_service_based_session_creation"
   },
   "test/suite/regressions/9789-context-handler-system-messages.test.ts": {
-    "context handlers and system messages > keeps the prompt and tools when a handler slices from the compaction summary": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "context handlers and system messages > keeps mid-conversation system messages in place when a handler leaves the conversation unchanged": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "context handlers and system messages > applies in-place edits to event.messages without a return value": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "context handlers and system messages > keeps system messages a handler adds after the replayed head": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "context_with_system handlers > runs after context handlers on the restored transcript and sends its output verbatim": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "context_with_system handlers > reports a handler that drops the leading system message but honors its output": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "context handlers and system messages > keeps the prompt and tools when a handler slices from the compaction summary": "tests/it/context_handler_system_messages.rs::keeps_the_prompt_and_tools_when_a_handler_slices_from_the_compaction_summary",
+    "context handlers and system messages > keeps mid-conversation system messages in place when a handler leaves the conversation unchanged": "tests/it/context_handler_system_messages.rs::keeps_mid_conversation_system_messages_in_place_when_a_handler_leaves_the_conversation_unchanged",
+    "context handlers and system messages > applies in-place edits to event.messages without a return value": "tests/it/context_handler_system_messages.rs::applies_in_place_edits_to_event_messages_without_a_return_value",
+    "context handlers and system messages > keeps system messages a handler adds after the replayed head": "tests/it/context_handler_system_messages.rs::keeps_system_messages_a_handler_adds_after_the_replayed_head",
+    "context_with_system handlers > runs after context handlers on the restored transcript and sends its output verbatim": "tests/it/context_handler_system_messages.rs::context_with_system_runs_after_context_handlers_on_the_restored_transcript_and_sends_its_output_verbatim",
+    "context_with_system handlers > reports a handler that drops the leading system message but honors its output": "tests/it/context_handler_system_messages.rs::reports_a_handler_that_drops_the_leading_system_message_but_honors_its_output"
   },
   "test/cache-warmer.test.ts": {
-    "cache warming > derives eligibility and timing from retention and provider behavior": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cache warming > replays profitable requests and preserves options across repeated refreshes": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cache warming > does not issue refreshes after their safe deadline": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cache warming > rechecks the deadline after an extension decision": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cache warming > applies economic decisions and extension overrides": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cache warming > stops for unsupported requests, context changes, and mode changes": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cache warming > aborts replaced requests and does not record failed refreshes": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "cache warming > formats status and usage entries": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "ExtensionRunner.emitCacheWarmingDecision > uses the last extension override": {
-      "deferred": "TS 확장 로더·확장 API 실행에 기대는 시험이라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    }
+    "cache warming > derives eligibility and timing from retention and provider behavior": "tests/it/cache_warmer.rs::derives_eligibility_and_timing_from_retention_and_provider_behavior",
+    "cache warming > replays profitable requests and preserves options across repeated refreshes": "tests/it/cache_warmer.rs::replays_profitable_requests_and_preserves_options_across_repeated_refreshes",
+    "cache warming > does not issue refreshes after their safe deadline": "tests/it/cache_warmer.rs::does_not_issue_refreshes_after_their_safe_deadline",
+    "cache warming > rechecks the deadline after an extension decision": "tests/it/cache_warmer.rs::rechecks_the_deadline_after_an_extension_decision",
+    "cache warming > applies economic decisions and extension overrides": "tests/it/cache_warmer.rs::applies_economic_decisions_and_extension_overrides",
+    "cache warming > stops for unsupported requests, context changes, and mode changes": "tests/it/cache_warmer.rs::stops_for_unsupported_requests_context_changes_and_mode_changes",
+    "cache warming > aborts replaced requests and does not record failed refreshes": "tests/it/cache_warmer.rs::aborts_replaced_requests_and_does_not_record_failed_refreshes",
+    "cache warming > formats status and usage entries": "tests/it/cache_warmer.rs::formats_status_and_usage_entries",
+    "ExtensionRunner.emitCacheWarmingDecision > uses the last extension override": "tests/it/cache_warmer.rs::emit_cache_warming_decision_uses_the_last_extension_override"
   },
   "test/exec.test.ts": {
-    "execCommand > reports spawn errors in stderr": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > keeps stderr empty when a command exits silently": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > rejects invalid maxBuffer -1 instead of attempting execution": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > rejects invalid maxBuffer 0.5 instead of attempting execution": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > rejects invalid maxBuffer NaN instead of attempting execution": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > rejects invalid maxBuffer Infinity instead of attempting execution": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > rejects invalid maxBuffer -Infinity instead of attempting execution": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > rejects invalid maxBuffer 536870889 instead of attempting execution": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > accepts maxBuffer boundary 0": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > accepts maxBuffer boundary 536870888": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > truncates all output when maxBuffer is zero": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > caps combined output at maxBuffer, terminates the command, and reports truncation": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > keeps complete UTF-8 characters from stdout output € capped at 1 bytes": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > keeps complete UTF-8 characters from stderr output € capped at 1 bytes": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > keeps complete UTF-8 characters from stdout output a€🙂 capped at 5 bytes": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > keeps complete UTF-8 characters from stderr output a€🙂 capped at 5 bytes": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > still flushes incomplete UTF-8 at normal EOF when output was not truncated": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > leaves output up to maxBuffer unchanged": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > returns when a shell's child keeps writing after the shell is terminated": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > signal-terminated commands > reports 128 + SIGTERM for a timeout": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > signal-terminated commands > reports 128 + SIGTERM for an abort": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > signal-terminated commands > reports 128 + the signal number for a command killed by someone else": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "execCommand > force-kills a command that ignores SIGTERM": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    }
+    "execCommand > reports spawn errors in stderr": "tests/it/exec_command.rs::reports_spawn_errors_in_stderr",
+    "execCommand > keeps stderr empty when a command exits silently": "tests/it/exec_command.rs::keeps_stderr_empty_when_a_command_exits_silently",
+    "execCommand > rejects invalid maxBuffer -1 instead of attempting execution": "tests/it/exec_max_buffer_plugin.rs::rejects_invalid_max_buffer_negative_one",
+    "execCommand > rejects invalid maxBuffer 0.5 instead of attempting execution": "tests/it/exec_max_buffer_plugin.rs::rejects_invalid_max_buffer_fraction",
+    "execCommand > rejects invalid maxBuffer NaN instead of attempting execution": "tests/it/exec_max_buffer_plugin.rs::rejects_invalid_max_buffer_nan",
+    "execCommand > rejects invalid maxBuffer Infinity instead of attempting execution": "tests/it/exec_max_buffer_plugin.rs::rejects_invalid_max_buffer_infinity",
+    "execCommand > rejects invalid maxBuffer -Infinity instead of attempting execution": "tests/it/exec_max_buffer_plugin.rs::rejects_invalid_max_buffer_negative_infinity",
+    "execCommand > rejects invalid maxBuffer 536870889 instead of attempting execution": "tests/it/exec_max_buffer_plugin.rs::rejects_invalid_max_buffer_above_the_string_limit",
+    "execCommand > accepts maxBuffer boundary 0": "tests/it/exec_command.rs::accepts_the_boundaries_of_the_cap",
+    "execCommand > accepts maxBuffer boundary 536870888": "tests/it/exec_command.rs::accepts_the_boundaries_of_the_cap",
+    "execCommand > truncates all output when maxBuffer is zero": "tests/it/exec_command.rs::truncates_all_output_when_the_cap_is_zero",
+    "execCommand > caps combined output at maxBuffer, terminates the command, and reports truncation": "tests/it/exec_command.rs::caps_combined_output_terminates_the_command_and_reports_truncation",
+    "execCommand > keeps complete UTF-8 characters from stdout output € capped at 1 bytes": "tests/it/exec_command.rs::keeps_complete_utf8_characters_from_stdout_euro_capped_at_1_byte",
+    "execCommand > keeps complete UTF-8 characters from stderr output € capped at 1 bytes": "tests/it/exec_command.rs::keeps_complete_utf8_characters_from_stderr_euro_capped_at_1_byte",
+    "execCommand > keeps complete UTF-8 characters from stdout output a€🙂 capped at 5 bytes": "tests/it/exec_command.rs::keeps_complete_utf8_characters_from_stdout_mixed_capped_at_5_bytes",
+    "execCommand > keeps complete UTF-8 characters from stderr output a€🙂 capped at 5 bytes": "tests/it/exec_command.rs::keeps_complete_utf8_characters_from_stderr_mixed_capped_at_5_bytes",
+    "execCommand > still flushes incomplete UTF-8 at normal EOF when output was not truncated": "tests/it/exec_command.rs::still_flushes_incomplete_utf8_at_normal_eof_when_output_was_not_truncated",
+    "execCommand > leaves output up to maxBuffer unchanged": "tests/it/exec_command.rs::leaves_output_up_to_the_cap_unchanged",
+    "execCommand > returns when a shell's child keeps writing after the shell is terminated": "tests/it/exec_command.rs::returns_when_a_shells_child_keeps_writing_after_the_shell_is_terminated",
+    "execCommand > signal-terminated commands > reports 128 + SIGTERM for a timeout": "tests/it/exec_command.rs::reports_128_plus_sigterm_for_a_timeout",
+    "execCommand > signal-terminated commands > reports 128 + SIGTERM for an abort": "tests/it/exec_command.rs::reports_128_plus_sigterm_for_an_abort",
+    "execCommand > signal-terminated commands > reports 128 + the signal number for a command killed by someone else": "tests/it/exec_command.rs::reports_128_plus_the_signal_number_for_a_command_killed_by_someone_else",
+    "execCommand > force-kills a command that ignores SIGTERM": "tests/it/exec_command.rs::force_kills_a_command_that_ignores_sigterm"
   },
   "test/exec-runtime-limit.test.ts": {
-    "executes with the default cap when the runtime string limit is below 256 MiB": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "still rejects an explicit cap above the runtime string limit": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    }
+    "executes with the default cap when the runtime string limit is below 256 MiB": "tests/it/exec_max_buffer_plugin.rs::executes_with_the_default_cap_when_the_runtime_string_limit_is_below_the_default",
+    "still rejects an explicit cap above the runtime string limit": "tests/it/exec_command.rs::rejects_a_cap_above_the_string_limit_instead_of_attempting_execution"
   },
   "test/exec-utf8-chunks.test.ts": {
-    "discards pending stdout UTF-8 bytes when either stream exceeds the cap": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    },
-    "discards pending stderr UTF-8 bytes when either stream exceeds the cap": {
-      "deferred": "확장이 쓰는 exec API(core/exec.ts execCommand)는 Rust에 없고 w-ext 단위가 JS 확장 호스트와 함께 이식함"
-    }
+    "discards pending stdout UTF-8 bytes when either stream exceeds the cap": "tests/it/exec_command.rs::discards_pending_stdout_utf8_bytes_when_either_stream_exceeds_the_cap",
+    "discards pending stderr UTF-8 bytes when either stream exceeds the cap": "tests/it/exec_command.rs::discards_pending_stderr_utf8_bytes_when_either_stream_exceeds_the_cap"
   },
   "test/auth-check.test.ts": {
     "auth check command > reports a configured provider as ready": "tests/it/auth_check.rs::reports_a_configured_provider_as_ready",
@@ -5982,12 +5592,8 @@
     "session cwd handling > throws a controlled error before runtime creation when the stored cwd is missing": "tests/it/session_cwd.rs::throws_a_controlled_error_before_runtime_creation_when_the_stored_cwd_is_missing"
   },
   "test/suite/lax-message-content.test.ts": {
-    "lax message content handling > normalizes tool results from untyped tools that omit content": {
-      "deferred": "타입 없는 JS 확장 도구가 content 없이 돌려주는 경로라 w-ext 단위(JS 확장 호스트)가 이식할 때 옮김"
-    },
-    "lax message content handling > normalizes null content in message_end extension replacements": {
-      "deferred": "타입 없는 JS 확장이 message_end에서 content null 메시지로 바꾸는 경로라 w-ext 단위가 이식할 때 옮김"
-    },
+    "lax message content handling > normalizes tool results from untyped tools that omit content": "tests/it/lax_message_content_plugins.rs::normalizes_tool_results_from_untyped_tools_that_omit_content",
+    "lax message content handling > normalizes null content in message_end extension replacements": "tests/it/lax_message_content_plugins.rs::normalizes_null_content_in_message_end_extension_replacements",
     "lax message content handling > normalizes null content in custom messages from extensions": {
       "excluded": "Rust sendCustomMessage의 content는 MessageContent 타입이라 null을 컴파일 단계에서 거부함. 저장된 항목의 null 정규화는 같은 파일의 세션 항목 시험이 확인함"
     },
@@ -6363,12 +5969,8 @@
     "extension provider model lifecycle > applies models.json overrides above native providers": "tests/it/model_runtime_modify_models_compat.rs::applies_models_json_overrides_above_native_providers",
     "extension provider model lifecycle > registers native pi-ai providers with their auth implementation": "tests/it/model_runtime_modify_models_compat.rs::registers_native_pi_ai_providers_with_their_auth_implementation",
     "extension provider model lifecycle > preserves native deferred methods through provider overlays": "tests/it/model_runtime_modify_models_compat.rs::preserves_native_deferred_methods_through_provider_overlays",
-    "extension provider model lifecycle > publishes refreshModels results without forcing ModelsStore persistence": {
-      "deferred": "확장 정리 단위(w-ext)가 확장 공급자 등록의 refreshModels·OAuth modifyModels 설정과 함께 이식함"
-    },
-    "extension provider model lifecycle > applies legacy OAuth modifyModels after async credential initialization": {
-      "deferred": "확장 정리 단위(w-ext)가 확장 공급자 등록의 refreshModels·OAuth modifyModels 설정과 함께 이식함"
-    }
+    "extension provider model lifecycle > publishes refreshModels results without forcing ModelsStore persistence": "tests/it/extension_session_ports.rs::publishes_refresh_models_results_without_forcing_models_store_persistence",
+    "extension provider model lifecycle > applies legacy OAuth modifyModels after async credential initialization": "tests/it/extension_session_ports.rs::applies_legacy_oauth_modify_models_after_async_credential_initialization"
   },
   "test/models-json-error-diagnostic.test.ts": {
     "models.json error > is a warning in the services diagnostics, so SDK runtimes report it too": "tests/it/models_json_error_diagnostic.rs::is_a_warning_in_the_services_diagnostics_so_sdk_runtimes_report_it_too",

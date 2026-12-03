@@ -254,8 +254,13 @@ async fn refuses_a_relative_credentials_path_without_a_session_working_dir() {
 #[tokio::test]
 async fn reads_the_gcloud_well_known_file_from_the_session_home() {
     let home = Home::new("well-known");
+    let well_known = if cfg!(windows) {
+        "appdata/gcloud/application_default_credentials.json"
+    } else {
+        ".config/gcloud/application_default_credentials.json"
+    };
     home.write(
-        ".config/gcloud/application_default_credentials.json",
+        well_known,
         &json!({
             "type": "authorized_user", "client_id": "c", "client_secret": "s", "refresh_token": "r",
         })
@@ -267,6 +272,10 @@ async fn reads_the_gcloud_well_known_file_from_the_session_home() {
         .stream
         .session_env
         .insert("HOME".into(), home.path().to_string_lossy().into_owned());
+    options.stream.session_env.insert(
+        "APPDATA".into(),
+        home.path().join("appdata").to_string_lossy().into_owned(),
+    );
     let message = run(options).await;
     assert_eq!(message["stopReason"], "stop", "{message}");
     assert_eq!(script.requests()[0].url, TOKEN_URL);

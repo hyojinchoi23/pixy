@@ -746,6 +746,14 @@ impl Inner {
         }
     }
 
+    pub(super) fn apply_public_prompt_options(&self, edited: SystemPromptOptions) {
+        let mut state = self.state.lock();
+        if let Some(base) = state.base_system_prompt_options.take() {
+            state.base_system_prompt_options =
+                Some(Inner::merge_extension_prompt_options(&base, edited));
+        }
+    }
+
     async fn prepare_run(
         self: &Arc<Self>,
         trigger: BeforeAgentStartTrigger,

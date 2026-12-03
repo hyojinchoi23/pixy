@@ -98,6 +98,8 @@ enum StashedRenderer {
 pub(super) struct RegState {
     streams: Mutex<HashMap<u64, ProviderStreamState>>,
     next_stream: AtomicU64,
+    model_streams: Mutex<HashMap<u64, Arc<ModelStreamEntry>>>,
+    next_model_stream: AtomicU64,
     auth: Mutex<HashMap<u64, UnboundedSender<AuthRequest>>>,
     next_auth: AtomicU64,
     component_host: Mutex<Option<(u64, u64, u64)>>,
@@ -109,6 +111,11 @@ pub(super) struct RegState {
     native_components: Mutex<HashMap<u64, RenderComponent>>,
     next_native: AtomicU64,
     local_renderers: Mutex<HashMap<usize, u64>>,
+}
+
+struct ModelStreamEntry {
+    stream: tokio::sync::Mutex<AssistantMessageEventStream>,
+    cancel: CancellationToken,
 }
 
 pub struct JsRenderComponent {
@@ -191,6 +198,9 @@ pub(super) fn dispatch(
         "hooks.payload" | "hooks.response" | "hooks.streamEvent" => hook_call(shared, name, arg),
         "models.publish" => models_publish(shared, arg),
         "models.complete" => models_complete(shared, scope, arg),
+        "models.stream" => models_stream_start(shared, scope, arg),
+        "models.streamNext" => models_stream_next(shared, arg),
+        "models.streamCancel" => ready(models_stream_cancel(shared, arg)),
         "models.classify" => models_classify(shared, scope, arg),
         "models.getApiKeyAndHeaders" => models_auth(shared, scope, arg, false),
         "models.getApiKeyForProvider" => models_auth(shared, scope, arg, true),
@@ -1666,48 +1676,125 @@ fn model_ref(arg: &Value) -> (String, String) {
     )
 }
 
-fn models_complete(shared: &Arc<ExtShared>, scope: u64, arg: &Value) -> BridgeReply {
-    let ctx = match shared.context(scope) {
-        Ok(ctx) => ctx,
-        Err(error) => return ready(Err(error)),
-    };
+struct PreparedModelRequest {
+    access: crate::core::model_runtime::OneShotAccess,
+    configured: Arc<crate::core::model_config::ConfiguredModel>,
+    context: TranscriptContext,
+    options: SimpleStreamOptions,
+}
+
+fn prepare_model_request(
+    shared: &Arc<ExtShared>,
+    scope: u64,
+    arg: &Value,
+    signal: Option<CancellationToken>,
+) -> Result<PreparedModelRequest, String> {
+    let ctx = shared.context(scope)?;
     let (provider, id) = model_ref(arg);
-    let found = ctx.with_model_registry(|registry| {
+    let (access, configured) = ctx.with_model_registry(|registry| {
         (
             registry.one_shot_access(&provider),
             registry.find(&provider, &id),
         )
-    });
-    let (access, Some(configured)) = (match found {
-        Ok(found) => found,
-        Err(error) => return ready(Err(error)),
-    }) else {
-        return ready(Err(format!("Unknown model \"{provider}/{id}\"")));
+    })?;
+    let Some(configured) = configured else {
+        return Err(format!("Unknown model \"{provider}/{id}\""));
     };
-    let context: TranscriptContext = match decode(
+    let context: TranscriptContext = decode(
         arg.get("context").cloned().unwrap_or(Value::Null),
         "context",
-    ) {
-        Ok(context) => context,
-        Err(error) => return ready(Err(error)),
-    };
-    let mut options: SimpleStreamOptions = match decode(
+    )?;
+    let mut options: SimpleStreamOptions = decode(
         arg.get("options").cloned().unwrap_or_else(|| json!({})),
         "stream options",
-    ) {
-        Ok(options) => options,
+    )?;
+    options.stream.signal = signal;
+    Ok(PreparedModelRequest {
+        access,
+        configured,
+        context,
+        options,
+    })
+}
+
+fn models_complete(shared: &Arc<ExtShared>, scope: u64, arg: &Value) -> BridgeReply {
+    let request = match prepare_model_request(shared, scope, arg, signal_arg(shared, scope, arg)) {
+        Ok(request) => request,
         Err(error) => return ready(Err(error)),
     };
-    options.stream.signal = signal_arg(shared, scope, arg);
     pending(async move {
-        let prepared = access
-            .prepare_request(configured, options, None)
+        let prepared = request
+            .access
+            .prepare_request(request.configured, request.options, None)
             .await
             .map_err(|error| error.message)?;
-        let stream = prepared.start(context).map_err(|error| error.message)?;
+        let stream = prepared
+            .start(request.context)
+            .map_err(|error| error.message)?;
         let message = stream.result().await.map_err(|error| error.message)?;
         serde_json::to_value(&message).map_err(|error| error.to_string())
     })
+}
+
+fn models_stream_start(shared: &Arc<ExtShared>, scope: u64, arg: &Value) -> BridgeReply {
+    let cancel = signal_arg(shared, scope, arg)
+        .map_or_else(CancellationToken::new, |signal| signal.child_token());
+    let request = match prepare_model_request(shared, scope, arg, Some(cancel.clone())) {
+        Ok(request) => request,
+        Err(error) => return ready(Err(error)),
+    };
+    let shared = shared.clone();
+    pending(async move {
+        let prepared = request
+            .access
+            .prepare_request(request.configured, request.options, None)
+            .await
+            .map_err(|error| error.message)?;
+        let stream = prepared
+            .start(request.context)
+            .map_err(|error| error.message)?;
+        let id = shared.reg.next_model_stream.fetch_add(1, Ordering::Relaxed) + 1;
+        shared.reg.model_streams.lock().insert(
+            id,
+            Arc::new(ModelStreamEntry {
+                stream: tokio::sync::Mutex::new(stream),
+                cancel,
+            }),
+        );
+        Ok(json!({ "id": id }))
+    })
+}
+
+fn models_stream_next(shared: &Arc<ExtShared>, arg: &Value) -> BridgeReply {
+    let id = arg.get("id").and_then(Value::as_u64).unwrap_or_default();
+    let Some(entry) = shared.reg.model_streams.lock().get(&id).cloned() else {
+        return ready(Err("The model stream is no longer available".to_owned()));
+    };
+    let shared = shared.clone();
+    pending(async move {
+        let mut stream = entry.stream.lock().await;
+        match futures::StreamExt::next(&mut *stream).await {
+            Some(event) => Ok(json!({
+                "event": serde_json::to_value(&event).map_err(|error| error.to_string())?,
+            })),
+            None => {
+                shared.reg.model_streams.lock().remove(&id);
+                let message = stream.result().await.map_err(|error| error.message)?;
+                Ok(json!({
+                    "done": true,
+                    "result": serde_json::to_value(&message).map_err(|error| error.to_string())?,
+                }))
+            }
+        }
+    })
+}
+
+fn models_stream_cancel(shared: &Arc<ExtShared>, arg: &Value) -> Reply {
+    let id = arg.get("id").and_then(Value::as_u64).unwrap_or_default();
+    if let Some(entry) = shared.reg.model_streams.lock().remove(&id) {
+        entry.cancel.cancel();
+    }
+    Ok(Value::Null)
 }
 
 fn models_classify(shared: &Arc<ExtShared>, scope: u64, arg: &Value) -> BridgeReply {

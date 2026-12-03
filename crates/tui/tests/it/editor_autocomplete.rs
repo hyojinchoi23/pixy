@@ -3,9 +3,12 @@ use std::cell::{Cell, RefCell};
 use std::fs;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use pixy_tui::autocomplete::{
-    ArgumentCompletions, AutocompleteItem, CombinedAutocompleteProvider, CommandEntry, SlashCommand,
+    AppliedCompletion, ArgumentCompletions, AutocompleteItem, AutocompleteProvider,
+    AutocompleteSuggestions, CombinedAutocompleteProvider, CommandEntry, PendingSuggestions,
+    SlashCommand, SuggestionOptions, SuggestionRequest,
 };
 use tempfile::TempDir;
 
@@ -782,4 +785,91 @@ fn does_not_show_argument_completions_when_command_has_no_argument_completer() {
     editor.handle_input("\t");
     assert_eq!(editor.get_text(), "/help ");
     assert!(!editor.is_showing_autocomplete());
+}
+
+struct SlowPending {
+    clock: Rc<Cell<f64>>,
+    due: f64,
+}
+
+impl PendingSuggestions for SlowPending {
+    fn poll(&mut self) -> Option<Option<AutocompleteSuggestions>> {
+        (self.clock.get() >= self.due)
+            .then(|| suggestions("@main", vec![item("@main.ts", "main.ts")]))
+    }
+}
+
+struct SlowProvider {
+    clock: Rc<Cell<f64>>,
+    aborts: Arc<AtomicUsize>,
+}
+
+impl AutocompleteProvider for SlowProvider {
+    fn get_suggestions(
+        &self,
+        _lines: &[String],
+        _cursor_line: usize,
+        _cursor_col: usize,
+        _options: &SuggestionOptions,
+    ) -> Option<AutocompleteSuggestions> {
+        None
+    }
+
+    fn request_suggestions(
+        &self,
+        _lines: &[String],
+        _cursor_line: usize,
+        _cursor_col: usize,
+        options: &SuggestionOptions,
+    ) -> SuggestionRequest {
+        let aborts = Arc::clone(&self.aborts);
+        options.signal.on_abort(move || {
+            aborts.fetch_add(1, Ordering::SeqCst);
+        });
+        SuggestionRequest::Pending(Box::new(SlowPending {
+            clock: Rc::clone(&self.clock),
+            due: self.clock.get() + 500.0,
+        }))
+    }
+
+    fn apply_completion(
+        &self,
+        lines: &[String],
+        cursor_line: usize,
+        cursor_col: usize,
+        item: &AutocompleteItem,
+        prefix: &str,
+    ) -> AppliedCompletion {
+        apply_completion(lines, cursor_line, cursor_col, item, prefix)
+    }
+}
+
+#[test]
+fn aborts_active_at_autocomplete_when_typing_continues() {
+    let rig = Rig::new(80.0, 24.0);
+    let mut editor = rig.editor();
+    let aborts = Arc::new(AtomicUsize::new(0));
+    editor.set_autocomplete_provider(Rc::new(SlowProvider {
+        clock: Rc::clone(&rig.clock),
+        aborts: Arc::clone(&aborts),
+    }));
+
+    for key in ["@", "m", "a", "i"] {
+        editor.handle_input(key);
+    }
+    rig.advance(20.0);
+    editor.poll();
+    rig.advance(230.0);
+    editor.poll();
+    assert_eq!(aborts.load(Ordering::SeqCst), 0);
+    editor.handle_input("n");
+    rig.advance(50.0);
+    editor.poll();
+    assert_eq!(aborts.load(Ordering::SeqCst), 1);
+    assert!(!editor.is_showing_autocomplete());
+
+    rig.advance(500.0);
+    editor.poll();
+    assert!(editor.is_showing_autocomplete());
+    assert_eq!(aborts.load(Ordering::SeqCst), 1);
 }

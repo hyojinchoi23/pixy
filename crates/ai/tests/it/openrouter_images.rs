@@ -191,7 +191,9 @@ async fn uses_fetch_for_image_generation() {
 #[tokio::test]
 async fn routes_open_router_image_models_by_api_through_the_provider() {
     let mut models = create_models(CreateModelsOptions::default());
-    models.set_provider(openrouter_provider());
+    models.set_provider(openrouter_provider(std::sync::Arc::new(
+        pixy_ai::auth::context::EmptyAuthContext,
+    )));
     let script = json_script(json!({
         "data": [{"b64_json": "ZmFrZS1wbmc=", "media_type": "image/png"}],
     }));

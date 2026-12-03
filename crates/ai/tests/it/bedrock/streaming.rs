@@ -345,6 +345,25 @@ async fn keeps_stream_state_off_partial_blocks_and_finishes_the_tool_call_with_i
 }
 
 #[tokio::test]
+async fn grows_cpu_time_linearly_in_the_argument_text() {
+    let run_size = |size: usize| async move {
+        let (_, text) = write_call(size);
+        let script = Script::constant(move || reply(state_events(&text)));
+        let started = cpu_time::ThreadTime::now();
+        let (_, result) = run(&stream_model(), hello(), script, |_| {}).await;
+        assert_eq!(result["stopReason"], "toolUse", "{result}");
+        started.elapsed().as_secs_f64()
+    };
+    let small = run_size(40_000).await.max(0.001);
+    let large = run_size(400_000).await;
+    assert!(
+        large / small < 25.0,
+        "ten times the text took {:.1}x",
+        large / small
+    );
+}
+
+#[tokio::test]
 async fn reports_the_provider_response_headers_before_stream_consumption() {
     let script = Script::constant(|| {
         crate::provider_support::Reply::chunks(vec![])

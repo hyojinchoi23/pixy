@@ -450,6 +450,17 @@ impl ExtensionCommandContext {
         )
     }
 
+    pub fn set_system_prompt_options(&self, options: SystemPromptOptions) -> ExtensionResult<()> {
+        self.session.context_action(
+            |ctx| {
+                ctx.set_system_prompt_options
+                    .as_ref()
+                    .map(|set| set(options))
+            },
+            (),
+        )
+    }
+
     pub async fn wait_for_idle(&self) -> ExtensionResult<()> {
         if let Some(wait) = &self.actions()?.wait_for_idle {
             wait(()).await;

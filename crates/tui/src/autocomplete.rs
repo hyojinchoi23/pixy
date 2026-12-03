@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ignore::WalkBuilder;
 
@@ -248,12 +248,48 @@ fn build_completion_value(path: &str, is_at_prefix: bool, is_quoted_prefix: bool
     format!("{prefix}\"{path}\"")
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct AbortSignal(Arc<AtomicBool>);
+type AbortListener = Box<dyn FnOnce() + Send>;
+
+#[derive(Default)]
+struct AbortState {
+    aborted: AtomicBool,
+    listeners: Mutex<Vec<AbortListener>>,
+}
+
+impl AbortState {
+    fn lock_listeners(&self) -> std::sync::MutexGuard<'_, Vec<AbortListener>> {
+        self.listeners
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct AbortSignal(Arc<AbortState>);
+
+impl std::fmt::Debug for AbortSignal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AbortSignal")
+            .field("aborted", &self.aborted())
+            .finish()
+    }
+}
 
 impl AbortSignal {
     pub fn aborted(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.0.aborted.load(Ordering::SeqCst)
+    }
+
+    pub fn on_abort(&self, listener: impl FnOnce() + Send + 'static) {
+        {
+            let mut listeners = self.0.lock_listeners();
+            if !self.aborted() {
+                listeners.push(Box::new(listener));
+                return;
+            }
+        }
+        listener();
     }
 }
 
@@ -272,7 +308,16 @@ impl AbortController {
     }
 
     pub fn abort(&self) {
-        self.signal.0.store(true, Ordering::SeqCst);
+        let listeners = {
+            let mut listeners = self.signal.0.lock_listeners();
+            if self.signal.0.aborted.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            std::mem::take(&mut *listeners)
+        };
+        for listener in listeners {
+            listener();
+        }
     }
 }
 
@@ -442,6 +487,15 @@ pub struct SuggestionOptions {
     pub force: bool,
 }
 
+pub trait PendingSuggestions {
+    fn poll(&mut self) -> Option<Option<AutocompleteSuggestions>>;
+}
+
+pub enum SuggestionRequest {
+    Ready(Option<AutocompleteSuggestions>),
+    Pending(Box<dyn PendingSuggestions>),
+}
+
 pub trait AutocompleteProvider {
     fn trigger_characters(&self) -> &[String] {
         &[]
@@ -454,6 +508,16 @@ pub trait AutocompleteProvider {
         cursor_col: usize,
         options: &SuggestionOptions,
     ) -> Option<AutocompleteSuggestions>;
+
+    fn request_suggestions(
+        &self,
+        lines: &[String],
+        cursor_line: usize,
+        cursor_col: usize,
+        options: &SuggestionOptions,
+    ) -> SuggestionRequest {
+        SuggestionRequest::Ready(self.get_suggestions(lines, cursor_line, cursor_col, options))
+    }
 
     fn apply_completion(
         &self,

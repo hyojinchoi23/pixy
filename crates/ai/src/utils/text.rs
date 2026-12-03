@@ -23,7 +23,7 @@ pub fn get_system_message_text(message: &SystemMessage) -> String {
         .join("\n\n")
 }
 
-pub(crate) fn render_system_message_update(message: &SystemMessage) -> String {
+pub fn render_system_message_update(message: &SystemMessage) -> String {
     let mut parts = Vec::new();
     let text = content_text(&message.content);
     if !text.is_empty() {

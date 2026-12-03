@@ -19,4 +19,4 @@ pub(crate) mod sse;
 pub(crate) mod streaming_json;
 pub use streaming_json::ToolCallArgumentsPreview;
 pub(crate) mod text;
-pub use text::get_system_message_text;
+pub use text::{get_system_message_text, render_system_message_update};

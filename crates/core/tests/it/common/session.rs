@@ -59,6 +59,7 @@ pub struct HarnessOptions {
     pub prompt_template_paths: Vec<PathBuf>,
     pub session_manager: Option<SharedSession>,
     pub uses_default_tools: bool,
+    pub tokens_per_second: Option<f64>,
 }
 
 pub struct Harness {
@@ -220,6 +221,7 @@ pub async fn create_harness(options: HarnessOptions) -> Harness {
     let faux = faux_provider(RegisterFauxProviderOptions {
         models: options.models.clone(),
         provider: options.provider.clone(),
+        tokens_per_second: options.tokens_per_second,
         ..Default::default()
     });
     faux.set_responses(Vec::new());

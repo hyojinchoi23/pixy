@@ -7,7 +7,12 @@ use crate::core::{
     session_environment::SessionEnvironment,
 };
 
-const DEFAULT_MAX_BUFFER: usize = 256 * 1024 * 1024;
+pub const MAX_STRING_LENGTH: usize = 536_870_888;
+const DEFAULT_MAX_BUFFER: usize = if MAX_STRING_LENGTH < 256 * 1024 * 1024 {
+    MAX_STRING_LENGTH
+} else {
+    256 * 1024 * 1024
+};
 const FORCE_KILL_DELAY: Duration = Duration::from_secs(5);
 const POST_EXIT_DRAIN: Duration = Duration::from_millis(100);
 
@@ -20,6 +25,42 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
         }
     }
     status.code().unwrap_or(1)
+}
+
+fn spawn_error_message(command: &str, error: &std::io::Error) -> String {
+    let code = match error.kind() {
+        std::io::ErrorKind::NotFound => "ENOENT",
+        std::io::ErrorKind::PermissionDenied => "EACCES",
+        _ => return format!("spawn {command} failed: {error}"),
+    };
+    format!("spawn {command} {code}")
+}
+
+fn incomplete_suffix_len(bytes: &[u8]) -> usize {
+    let Some(last) = bytes.utf8_chunks().last() else {
+        return 0;
+    };
+    let invalid = last.invalid();
+    let needed = match invalid.first() {
+        Some(0xC2..=0xDF) => 2,
+        Some(0xE0..=0xEF) => 3,
+        Some(0xF0..=0xF4) => 4,
+        _ => return 0,
+    };
+    if invalid.len() < needed {
+        invalid.len()
+    } else {
+        0
+    }
+}
+
+fn decode_output(bytes: &[u8], truncated: bool) -> String {
+    let end = if truncated {
+        bytes.len() - incomplete_suffix_len(bytes)
+    } else {
+        bytes.len()
+    };
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
 fn terminate(child: &mut tokio::process::Child) {
@@ -46,12 +87,17 @@ pub async fn exec_command(
 ) -> ExtensionResult<ExecResult> {
     let options = request.options;
     let max_buffer = options.max_buffer.unwrap_or(DEFAULT_MAX_BUFFER);
+    if max_buffer > MAX_STRING_LENGTH {
+        return Err(format!(
+            "RangeError: maxBuffer must be an integer between 0 and {MAX_STRING_LENGTH} bytes"
+        ));
+    }
     let cwd = match options.cwd {
         Some(cwd) if cwd.is_absolute() => cwd,
         Some(cwd) => environment.cwd().join(cwd),
         None => environment.cwd().to_path_buf(),
     };
-    let mut child = Command::new(&request.command)
+    let mut child = match Command::new(&request.command)
         .args(&request.args)
         .current_dir(cwd)
         .env_clear()
@@ -61,7 +107,18 @@ pub async fn exec_command(
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|error| error.to_string())?;
+    {
+        Ok(child) => child,
+        Err(error) => {
+            return Ok(ExecResult {
+                stdout: String::new(),
+                stderr: spawn_error_message(&request.command, &error),
+                code: 1,
+                killed: false,
+                truncated: false,
+            });
+        }
+    };
     let mut stdout = child
         .stdout
         .take()
@@ -139,9 +196,15 @@ pub async fn exec_command(
                 err_open = false;
             }
         }
-        if truncated && !killed && status.is_none() {
+        if truncated && !killed {
             killed = true;
-            force_kill(&mut child);
+            if status.is_none() {
+                terminate(&mut child);
+                escalating = true;
+                escalation
+                    .as_mut()
+                    .reset(tokio::time::Instant::now() + FORCE_KILL_DELAY);
+            }
             out_open = false;
             err_open = false;
         }
@@ -155,8 +218,8 @@ pub async fn exec_command(
         code = 1;
     }
     Ok(ExecResult {
-        stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
+        stdout: decode_output(&stdout_bytes, truncated),
+        stderr: decode_output(&stderr_bytes, truncated),
         code,
         killed,
         truncated,

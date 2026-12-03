@@ -3,10 +3,10 @@ use std::rc::Rc;
 use regress::Regex;
 
 use super::text::len16;
-use super::{AutocompleteMode, Editor, PendingAutocomplete, best_match_index};
+use super::{ActiveAutocomplete, AutocompleteMode, Editor, PendingAutocomplete, best_match_index};
 use crate::autocomplete::{
     AbortController, AutocompleteItem, AutocompleteProvider, AutocompleteSuggestions,
-    SuggestionOptions,
+    SuggestionOptions, SuggestionRequest,
 };
 use crate::components::select_list::{SelectItem, SelectList, SelectListLayoutOptions};
 use crate::utils::{
@@ -204,16 +204,63 @@ impl Editor {
             return;
         };
 
-        let suggestions = provider.get_suggestions(
+        let controller = AbortController::new();
+        let request = provider.request_suggestions(
             &self.state.lines,
             self.state.cursor_line,
             self.state.cursor_col,
             &SuggestionOptions {
-                signal: AbortController::new().signal(),
+                signal: controller.signal(),
                 force,
             },
         );
 
+        match request {
+            SuggestionRequest::Ready(suggestions) => {
+                self.finish_autocomplete_request(provider, suggestions, force, explicit_tab);
+            }
+            SuggestionRequest::Pending(pending) => {
+                self.active_autocomplete = Some(ActiveAutocomplete {
+                    controller,
+                    pending,
+                    force,
+                    explicit_tab,
+                    lines: self.state.lines.clone(),
+                    cursor_line: self.state.cursor_line,
+                    cursor_col: self.state.cursor_col,
+                });
+            }
+        }
+    }
+
+    pub(super) fn poll_active_autocomplete(&mut self) {
+        let Some(mut active) = self.active_autocomplete.take() else {
+            return;
+        };
+        let Some(suggestions) = active.pending.poll() else {
+            self.active_autocomplete = Some(active);
+            return;
+        };
+        let current = !active.controller.signal().aborted()
+            && active.lines == self.state.lines
+            && active.cursor_line == self.state.cursor_line
+            && active.cursor_col == self.state.cursor_col;
+        if !current {
+            return;
+        }
+        let Some(provider) = self.autocomplete_provider.clone() else {
+            return;
+        };
+        self.finish_autocomplete_request(provider, suggestions, active.force, active.explicit_tab);
+    }
+
+    fn finish_autocomplete_request(
+        &mut self,
+        provider: Rc<dyn AutocompleteProvider>,
+        suggestions: Option<AutocompleteSuggestions>,
+        force: bool,
+        explicit_tab: bool,
+    ) {
         let Some(suggestions) = suggestions.filter(|found| !found.items.is_empty()) else {
             self.cancel_autocomplete();
             self.ctx.handle.request_render(false);
@@ -290,6 +337,9 @@ impl Editor {
 
     pub(super) fn cancel_autocomplete_request(&mut self) {
         self.pending_autocomplete = None;
+        if let Some(active) = self.active_autocomplete.take() {
+            active.controller.abort();
+        }
     }
 
     fn clear_autocomplete_ui(&mut self) {

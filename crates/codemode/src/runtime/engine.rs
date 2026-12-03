@@ -431,3 +431,37 @@ impl EngineVm for QuickJsVm {
         })
     }
 }
+
+/// A QuickJS VM that runs plain scripts and hands back each script's completion value as text.
+/// Globals persist between calls, so a caller can load a library once and call into it later.
+pub struct ScriptEvaluator {
+    context: Context,
+    _runtime: Runtime,
+}
+
+impl ScriptEvaluator {
+    pub fn new(memory_limit: Option<usize>, max_stack_size: usize) -> Result<Self, EngineError> {
+        let runtime = Runtime::new().map_err(failed)?;
+        if let Some(limit) = memory_limit {
+            runtime.set_memory_limit(limit);
+        }
+        runtime.set_max_stack_size(max_stack_size);
+        let context = Context::full(&runtime).map_err(failed)?;
+        Ok(Self {
+            context,
+            _runtime: runtime,
+        })
+    }
+
+    /// Runs `source` as a global script. The completion value is returned the way `String(value)` shows it.
+    pub fn eval(&self, source: &str, filename: &str) -> Result<String, EngineError> {
+        self.context.with(|ctx| {
+            let value: rquickjs::Result<Value> =
+                ctx.eval_with_options(source, eval_options(filename));
+            match value {
+                Ok(value) => Ok(coerced(&value)),
+                Err(error) => Err(caught(&ctx, error)),
+            }
+        })
+    }
+}

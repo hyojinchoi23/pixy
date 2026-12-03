@@ -16,6 +16,7 @@ mod sse_decoder;
 mod streaming_json;
 mod system_message_replay;
 mod text;
+mod transcript_tool_boundary;
 mod transform_messages;
 
 pub(super) fn model(props: Value) -> Model {

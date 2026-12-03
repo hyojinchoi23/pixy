@@ -236,6 +236,23 @@ fn throws_for_invalid_file_urls() {
     assert!(resolve_path_in(Path::new("file:///%E0%A4%A"), &cwd(), &home()).is_err());
 }
 
+#[cfg(windows)]
+#[test]
+fn does_not_treat_windows_file_url_pathname_strings_as_native_paths() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("dir").join("SKILL.md");
+    let pathname = url::Url::from_file_path(&file).unwrap().path().to_owned();
+    assert!(
+        pathname.as_bytes()[1].is_ascii_alphabetic() && pathname.as_bytes()[2] == b':',
+        "{pathname}"
+    );
+    let base = Path::new("E:\\project");
+    assert_eq!(
+        resolve_path_in(Path::new(&pathname), base, &home()).unwrap(),
+        pixy_core::utils::paths::normalize_components(&base.join(&pathname))
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn preserves_posix_absolute_paths_with_literal_percent_sequences() {

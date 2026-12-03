@@ -218,6 +218,11 @@ impl ModelProvider {
         self
     }
 
+    pub fn with_api(mut self, api: &str) -> Self {
+        self.api = Some(api.to_owned());
+        self
+    }
+
     pub fn with_stream(mut self, stream: Arc<ProviderStream>) -> Self {
         self.stream_simple = Some(stream);
         self

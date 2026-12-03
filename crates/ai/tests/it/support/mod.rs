@@ -21,4 +21,5 @@ where
         (self.notify)(event);
     }
 }
+pub mod local;
 pub mod one_shot;

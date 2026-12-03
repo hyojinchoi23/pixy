@@ -1,13 +1,17 @@
 use std::sync::Arc;
 
 use crate::{
-    auth::{helpers::env_api_key_auth, types::ProviderAuth},
+    auth::{
+        helpers::{LazyOAuth, env_api_key_auth},
+        oauth::kimi_coding::KimiCodingOAuth,
+        types::{AuthContext, OAuthAuth, ProviderAuth},
+    },
     models::{CreateProviderOptions, Provider, ProviderApis},
     models_generated::provider_models,
     providers::{api_streams::openai_completions_api, builtin},
 };
 
-pub fn kimi_coding_provider() -> Arc<dyn Provider> {
+pub fn kimi_coding_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
     let mut options = CreateProviderOptions::new(
         "kimi-coding",
         ProviderAuth {
@@ -15,7 +19,18 @@ pub fn kimi_coding_provider() -> Arc<dyn Provider> {
                 "Kimi API key",
                 &["KIMI_API_KEY"],
             ))),
-            oauth: None,
+            oauth: Some(Arc::new(LazyOAuth::new(
+                "Kimi Code (subscription)",
+                true,
+                Some("Sign in with Kimi Code".into()),
+                move || {
+                    let context = auth_context.clone();
+                    Box::pin(async move {
+                        KimiCodingOAuth::system(context)
+                            .map(|oauth| Arc::new(oauth) as Arc<dyn OAuthAuth>)
+                    })
+                },
+            ))),
         },
     );
     options.name = Some("Kimi For Coding".into());

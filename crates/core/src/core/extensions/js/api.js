@@ -55,6 +55,36 @@
     return signal;
   };
 
+  let liveSystemPromptOptions;
+  let syncedSystemPromptOptions;
+  const flushSystemPromptOptions = (scope) => {
+    if (liveSystemPromptOptions === undefined) return;
+    const current = JSON.stringify(liveSystemPromptOptions);
+    if (current === syncedSystemPromptOptions) return;
+    syncedSystemPromptOptions = current;
+    try {
+      call("ctx.setSystemPromptOptions", scope, liveSystemPromptOptions);
+    } catch {}
+  };
+  const registerHandler = host.register;
+  host.register = (fn) =>
+    registerHandler((payload, scope) => {
+      const result = fn(payload, scope);
+      if (result !== null && typeof result === "object" && typeof result.then === "function") {
+        return result.then(
+          (value) => {
+            flushSystemPromptOptions(scope);
+            return value;
+          },
+          (error) => {
+            flushSystemPromptOptions(scope);
+            throw error;
+          },
+        );
+      }
+      flushSystemPromptOptions(scope);
+      return result;
+    });
   const components = new Map();
   let nextComponent = 1;
   let nextCustom = 1;
@@ -306,7 +336,81 @@
     const { signal: _signal, onPayload: _p, onResponse: _r, onProviderStreamEvent: _e, ...rest } = options;
     return rest;
   };
-  const makeModelRegistry = (scope) => ({
+  const makeModelRegistry = (scope) => {
+    const streamOf = (model, context, options) => {
+      const queue = [];
+      let finished = false;
+      let cancelled = false;
+      let failure;
+      let outcome;
+      let started;
+      let inflight;
+      let streamId;
+      const start = () => {
+        started ??= callAsync("models.stream", scope, {
+          model: { provider: model.provider, id: model.id },
+          context: normalizeContext(context),
+          options: requestOptions(options),
+          signal: options?.signal?.__ref,
+        }).then((reply) => {
+          streamId = reply.id;
+        });
+        return started;
+      };
+      start().catch(() => {});
+      const settle = (error) => {
+        finished = true;
+        if (error !== undefined) failure = { error };
+      };
+      const pull = () => {
+        inflight ??= start()
+          .then(() => callAsync("models.streamNext", scope, { id: streamId }))
+          .then(
+            (reply) => {
+              if (reply.done) {
+                outcome = { value: reply.result };
+                settle();
+              } else {
+                queue.push(reply.event);
+              }
+            },
+            (error) => settle(error),
+          )
+          .then(() => {
+            inflight = undefined;
+          });
+        return inflight;
+      };
+      const cancel = () => {
+        if (finished || cancelled) return;
+        cancelled = true;
+        finished = true;
+        failure = { error: new Error("The model stream was cancelled") };
+        if (streamId !== undefined) callAsync("models.streamCancel", scope, { id: streamId }).catch(() => {});
+      };
+      const result = async () => {
+        while (!finished) await pull();
+        if (failure) throw failure.error;
+        return outcome.value;
+      };
+      return {
+        result,
+        async *[Symbol.asyncIterator]() {
+          try {
+            while (true) {
+              if (queue.length > 0) yield queue.shift();
+              else if (finished) {
+                if (failure && !cancelled) throw failure.error;
+                return;
+              } else await pull();
+            }
+          } finally {
+            cancel();
+          }
+        },
+      };
+    };
+    return {
     find: (provider, id) => orUndefined(call("models.find", scope, { provider, id })),
     findOfType: (type, provider, id) => orUndefined(call("models.findOfType", scope, { type, provider, id })),
     getAll: () => call("models.getAll", scope, null),
@@ -335,6 +439,8 @@
         options: requestOptions(options),
         signal: options?.signal?.__ref,
       }),
+    stream: (model, context, options) => streamOf(model, context, options),
+    streamSimple: (model, context, options) => streamOf(model, context, options),
     classify: (model, context, options) =>
       callAsync("models.classify", scope, {
         model: { provider: model.provider, id: model.id },
@@ -342,7 +448,8 @@
         options: requestOptions(options),
         signal: options?.signal?.__ref,
       }),
-  });
+    };
+  };
 
   const makeSessionManager = (scope) => ({
     getEntries: () => call("session.entries", scope, null),
@@ -444,7 +551,18 @@
       ctx.switchSession = (sessionPath, options) =>
         callAsync("ctx.switchSession", scope, { sessionPath, withSession: replaced(options?.withSession) });
       ctx.reload = () => callAsync("ctx.reload", scope, null);
-      ctx.getSystemPromptOptions = unsupported("ctx.getSystemPromptOptions");
+      ctx.getSystemPromptOptions = () => {
+        flushSystemPromptOptions(scope);
+        const fresh = call("ctx.systemPromptOptions", scope, null);
+        if (liveSystemPromptOptions === undefined) {
+          liveSystemPromptOptions = fresh;
+        } else {
+          for (const key of Object.keys(liveSystemPromptOptions)) delete liveSystemPromptOptions[key];
+          Object.assign(liveSystemPromptOptions, fresh);
+        }
+        syncedSystemPromptOptions = JSON.stringify(liveSystemPromptOptions);
+        return liveSystemPromptOptions;
+      };
     }
     return ctx;
   };
@@ -684,15 +802,23 @@
       setLabel: (entryId, label) => {
         call("pi.setLabel", 0, { entryId, label });
       },
-      exec: (command, args, options) =>
-        callAsync("pi.exec", 0, {
+      exec: async (command, args, options) => {
+        const maxBuffer = options?.maxBuffer;
+        if (maxBuffer !== undefined) {
+          const limit = call("exec.maxBuffer", 0, null);
+          if (!Number.isInteger(maxBuffer) || maxBuffer < 0 || maxBuffer > limit) {
+            throw new RangeError(`maxBuffer must be an integer between 0 and ${limit} bytes`);
+          }
+        }
+        return callAsync("pi.exec", 0, {
           command,
           args: args ?? [],
           cwd: options?.cwd,
           timeout: options?.timeout,
-          maxBuffer: options?.maxBuffer,
+          maxBuffer,
           signal: options?.signal?.__ref,
-        }),
+        });
+      },
       fs: {
         readFile: (path, options) =>
           callAsync("pi.fs.readFile", 0, { path, encoding: options?.encoding, signal: options?.signal?.__ref }),

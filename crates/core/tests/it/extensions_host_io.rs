@@ -673,7 +673,7 @@ async fn one_factory_on_two_sessions_uses_each_sessions_cwd_and_proxy() {
     let pwd = second.call("exec", json!(["pwd", []]), json!({})).await;
     assert_eq!(
         pwd["ok"]["stdout"].as_str().unwrap().trim(),
-        second.cwd.to_string_lossy()
+        crate::host_support::pwd_text(&second.cwd)
     );
 }
 

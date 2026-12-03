@@ -381,7 +381,7 @@ fn string_list(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn options_json(options: &crate::core::extensions::SystemPromptOptions) -> Value {
+pub(super) fn options_json(options: &crate::core::extensions::SystemPromptOptions) -> Value {
     json!({
         "customPrompt": options.custom_prompt,
         "forceSystemPrompt": options.force_system_prompt,
@@ -401,7 +401,10 @@ fn options_json(options: &crate::core::extensions::SystemPromptOptions) -> Value
     })
 }
 
-fn apply_options(options: &mut crate::core::extensions::SystemPromptOptions, value: &Value) {
+pub(super) fn apply_options(
+    options: &mut crate::core::extensions::SystemPromptOptions,
+    value: &Value,
+) {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
     options.custom_prompt = text("customPrompt");
     options.force_system_prompt = text("forceSystemPrompt");
@@ -536,22 +539,24 @@ impl JsEvent for ToolResultEvent {
 
 impl JsEvent for InputEvent {
     fn payload(&self) -> Value {
-        typed(
-            "input",
-            json!({
-                "text": self.text,
-                "images": self.images.as_deref(),
-                "source": match self.source {
-                    InputSource::Interactive => "interactive",
-                    InputSource::Rpc => "rpc",
-                    InputSource::Extension => "extension",
-                },
-                "streamingBehavior": self.streaming_behavior.map(|behavior| match behavior {
-                    StreamingBehavior::Steer => "steer",
-                    StreamingBehavior::FollowUp => "followUp",
-                }),
-            }),
-        )
+        let mut payload = json!({
+            "text": self.text,
+            "source": match self.source {
+                InputSource::Interactive => "interactive",
+                InputSource::Rpc => "rpc",
+                InputSource::Extension => "extension",
+            },
+        });
+        if let Some(images) = self.images.as_deref() {
+            payload["images"] = json!(images);
+        }
+        if let Some(behavior) = self.streaming_behavior {
+            payload["streamingBehavior"] = json!(match behavior {
+                StreamingBehavior::Steer => "steer",
+                StreamingBehavior::FollowUp => "followUp",
+            });
+        }
+        typed("input", payload)
     }
 
     fn output(result: Value) -> ExtensionResult<Option<InputEventResult>> {
