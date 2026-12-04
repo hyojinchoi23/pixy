@@ -1,9 +1,7 @@
 use std::path::Path;
 
 use pixy_ai::auth::types::AuthErrorKind;
-use pixy_identity::{
-    CLI_UPDATE_SELF_DESCRIPTION, CLI_UPDATE_SELF_TARGET, CLI_UPDATE_TARGETS_USAGE,
-};
+use pixy_identity::CLI_UPDATE_SELF_TARGET;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -94,7 +92,7 @@ fn usage(app: &str, command: PackageCommand) -> String {
         PackageCommand::Install => format!("{app} install <source> [-l] [--approve|--no-approve]"),
         PackageCommand::Remove => format!("{app} remove <source> [-l] [--approve|--no-approve]"),
         PackageCommand::Update => format!(
-            "{app} update {CLI_UPDATE_TARGETS_USAGE} [--self|--extensions|--models|--all] [--extension <source>] [--approve|--no-approve] [--force]"
+            "{app} update [source] [--extensions|--models] [--extension <source>] [--approve|--no-approve]"
         ),
         PackageCommand::List => format!("{app} list [--approve|--no-approve]"),
     }
@@ -146,24 +144,18 @@ Examples:
             "{bold}
   {usage}
 
-{CLI_UPDATE_SELF_DESCRIPTION}, installed packages, or model catalogs.
+Update installed packages or refresh model catalogs.
 
 Options:
-  --self                  {CLI_UPDATE_SELF_DESCRIPTION} only (default when no target is given)
   --extensions            Update installed packages only
   --models                Refresh model catalogs only
-  --all                   {CLI_UPDATE_SELF_DESCRIPTION} and installed packages
   --extension <source>    Update one package only
   -a, --approve           Trust project-local files for this command
   -na, --no-approve       Ignore project-local files for this command
-  --force                 Reinstall {CLI_UPDATE_SELF_TARGET} even if the current version is latest
 
 Short forms:
-  {app} update                {CLI_UPDATE_SELF_DESCRIPTION} only
-  {app} update --all          {CLI_UPDATE_SELF_DESCRIPTION} and all extensions
   {app} update --models       Refresh model catalogs only
   {app} update <source>       Update one package
-  {app} update {CLI_UPDATE_SELF_TARGET}             {CLI_UPDATE_SELF_DESCRIPTION} only (self works as alias to {CLI_UPDATE_SELF_TARGET})
 "
         ),
         PackageCommand::List => format!(
@@ -739,9 +731,7 @@ fn update(
     if matches!(target, UpdateTarget::All | UpdateTarget::SelfOnly) {
         return Ok(fail(
             console,
-            &format!(
-                "Error: Updating {app} itself is not supported yet. Reinstall {app} to update it."
-            ),
+            &format!("Error: Updating {app} itself is not supported yet."),
         ));
     }
     Ok(0)

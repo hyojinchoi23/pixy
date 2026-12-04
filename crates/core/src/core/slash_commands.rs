@@ -67,11 +67,6 @@ pub fn builtin_slash_commands(app_name: &str) -> Vec<BuiltinSlashCommand> {
             None,
         ),
         command(
-            "share",
-            "Share session via a Radius artifact or a GitHub gist".to_owned(),
-            None,
-        ),
-        command(
             "bug",
             "Report a bug to the Pi developers".to_owned(),
             Some("<description>"),

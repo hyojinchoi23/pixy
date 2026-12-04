@@ -88,6 +88,11 @@ pub(crate) enum UserAgentStyle {
     VersionOnly,
 }
 
+/// The compact User-Agent for a versioned Pixy client.
+pub fn versioned_product_user_agent(version: &str) -> String {
+    format!("{PROVIDER_USER_AGENT_VERSION_PREFIX}{version}")
+}
+
 pub(crate) fn product_user_agent(identity: &ClientIdentity, style: UserAgentStyle) -> String {
     match &identity.user_agent {
         Some(UserAgentMode::Named(UserAgentName::Short)) => PROVIDER_USER_AGENT_SHORT.into(),
@@ -100,9 +105,7 @@ pub(crate) fn product_user_agent(identity: &ClientIdentity, style: UserAgentStyl
                     std::env::consts::OS,
                     std::env::consts::ARCH
                 ),
-                UserAgentStyle::VersionOnly => {
-                    format!("{PROVIDER_USER_AGENT_VERSION_PREFIX}{version}")
-                }
+                UserAgentStyle::VersionOnly => versioned_product_user_agent(version),
             }
         }
     }

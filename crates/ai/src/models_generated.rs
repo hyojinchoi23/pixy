@@ -140,10 +140,6 @@ const PROVIDER_DATA: &[(&str, &str)] = &[
         include_str!("../../../packages/ai/src/providers/data/qwen-token-plan.json"),
     ),
     (
-        "radius",
-        include_str!("../../../packages/ai/src/providers/data/radius.json"),
-    ),
-    (
         "together",
         include_str!("../../../packages/ai/src/providers/data/together.json"),
     ),

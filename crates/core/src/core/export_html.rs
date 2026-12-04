@@ -30,8 +30,7 @@ const TEMPLATE_HTML: &str =
     include_str!("../../../../packages/coding-agent/src/core/export-html/template.html");
 const TEMPLATE_CSS: &str =
     include_str!("../../../../packages/coding-agent/src/core/export-html/template.css");
-const TEMPLATE_JS: &str =
-    include_str!("../../../../packages/coding-agent/src/core/export-html/template.js");
+const TEMPLATE_JS: &str = include_str!("export_html/template.js");
 const MARKED_JS: &str =
     include_str!("../../../../packages/coding-agent/src/core/export-html/vendor/marked.min.js");
 const MARKED_CJK_FRIENDLY_JS: &str = include_str!(
@@ -252,9 +251,14 @@ fn generate_html(session_data: &Value, theme: &ExportTheme) -> Result<String, Ex
         .replacen("{{CONTAINER_BG}}", &export.card_bg, 1)
         .replacen("{{INFO_BG}}", &export.info_bg, 1);
 
+    let script = TEMPLATE_JS.replacen(
+        "{{SIDEBAR_WIDTH_STORAGE_KEY}}",
+        pixy_identity::EXPORT_SIDEBAR_WIDTH_STORAGE_KEY,
+        1,
+    );
     Ok(TEMPLATE_HTML
         .replacen("{{CSS}}", &css, 1)
-        .replacen("{{JS}}", TEMPLATE_JS, 1)
+        .replacen("{{JS}}", &script, 1)
         .replacen("{{SESSION_DATA}}", &session_data_base64, 1)
         .replacen("{{MARKED_JS}}", MARKED_JS, 1)
         .replacen("{{MARKED_CJK_FRIENDLY_JS}}", MARKED_CJK_FRIENDLY_JS, 1)

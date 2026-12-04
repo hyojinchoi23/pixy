@@ -8,8 +8,6 @@ use crate::{
     types::{AnyModel, ClassifierModel, ImageModel, Model},
 };
 
-pub use super::radius::radius_provider;
-
 pub fn get_builtin_model(provider: &str, model_id: &str) -> Option<Arc<Model>> {
     provider_catalog(provider)?
         .models
@@ -103,10 +101,6 @@ pub fn builtin_providers(auth_context: Arc<dyn AuthContext>) -> Vec<Arc<dyn Prov
         qwen_token_plan_cn::qwen_token_plan_cn_provider(),
         qwen_token_plan_individual::qwen_token_plan_individual_provider(),
         qwen_token_plan_individual_cn::qwen_token_plan_individual_cn_provider(),
-        radius::radius_provider(super::radius::RadiusProviderOptions {
-            auth_context: Some(auth_context.clone()),
-            ..Default::default()
-        }),
         together::together_provider(),
         typesafe::typesafe_provider(),
         vercel_ai_gateway::vercel_ai_gateway_provider(),

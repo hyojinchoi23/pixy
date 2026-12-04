@@ -3,7 +3,6 @@ use serde_json::Value;
 use super::settings_schema::TuiMode;
 
 pub const TRANSPORT: &str = "auto";
-pub const SESSION_SHARE_DESTINATION: &str = "auto";
 pub const STEERING_MODE: &str = "one-at-a-time";
 pub const FOLLOW_UP_MODE: &str = "one-at-a-time";
 pub const COMPACTION_ENABLED: bool = true;

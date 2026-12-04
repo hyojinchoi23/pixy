@@ -69,7 +69,6 @@ pub enum ClientRegistration {
 /// The Client ID Metadata Documents an application publishes: `<base_url>/client.json`, and for each MCP
 /// server `<base_url>/<callback ID>/client.json`, whose redirect URIs carry the path `<path>/<callback ID>`.
 pub trait McpClientMetadataDocuments: Send + Sync {
-    /// For example `https://pi.dev/oauth`.
     fn base_url(&self) -> String;
 
     /// Whether the documents list `redirect_url`. Loopback redirect URIs match on any port (RFC 8252).
@@ -97,6 +96,7 @@ pub struct McpOAuthClientOptions {
     pub settings: McpOAuthSettings,
     /// `client_name` for dynamic client registration unless `settings.client_name` names another: the application.
     pub client_name: String,
+    pub client_uri: Option<String>,
     /// Omitted: dynamic client registration only.
     pub client_metadata_documents: Option<Arc<dyn McpClientMetadataDocuments>>,
     /// How requests reach the network. Default: a new reqwest client.
@@ -160,6 +160,16 @@ pub fn create_oauth_client_provider(
                     .clone()
                     .unwrap_or_else(|| options.client_name.clone()),
             ),
+            extra: options
+                .client_uri
+                .iter()
+                .map(|uri| {
+                    (
+                        "client_uri".to_owned(),
+                        serde_json::Value::String(uri.clone()),
+                    )
+                })
+                .collect(),
             ..OAuthClientMetadata::default()
         },
         client_metadata_document,

@@ -160,6 +160,7 @@ activeNames.add('telemetry.aiPoll');
 activeNames.add('telemetry.aiRequest');
 activeNames.add('telemetry.aiRequestDuration');
 activeNames.add('telemetry.aiTokens');
+activeNames.add('export.sidebarWidthStorageKey');
 const envInputs = table.filter(({ envRoles }) => envRoles?.includes('input')).map(({ id }) => id);
 const nameSlot = /\{(\w+\.\w+)\}/g;
 
@@ -212,6 +213,7 @@ const systemMessage = /^\{"role":"system","content":"","sections":(\{(?:[^"{}]|"
 
 function convertLines(source, templates, active, file) {
   for (const template of templates) {
+    if (![...template.matchAll(nameSlot)].some(([, id]) => active.has(id))) continue;
     const before = template.replace(nameSlot, (_, id) => originalName(id));
     const after = template.replace(nameSlot, (_, id) => active.has(id) ? productName(id) : originalName(id));
     if (before === after) continue;
@@ -367,3 +369,12 @@ export function convertCaseFile(caseId, file, source, active = activeNames) {
   }
   return source;
 }
+
+activeNames.delete('env.skipVersionCheck');
+activeNames.add('mcp.clientName');
+activeNames.add('mcp.oauthSettingsFunction');
+activeNames.add('mcp.oauthProviderFunction');
+activeNames.add('mcp.configPath');
+activeNames.add('temp.mcpPrefix');
+activeNames.add('external.xaiOAuthReferrer');
+activeNames.delete('env.radiusGateway');

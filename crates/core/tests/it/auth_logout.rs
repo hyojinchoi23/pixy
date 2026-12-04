@@ -42,11 +42,11 @@ async fn requires_exactly_one_provider() {
 
 #[tokio::test]
 async fn removes_a_stored_account_login() {
-    let dir = setup(serde_json::json!({"radius": oauth()}));
-    let result = logout(&dir, &["radius"]).await;
+    let dir = setup(serde_json::json!({"openrouter": oauth()}));
+    let result = logout(&dir, &["openrouter"]).await;
     assert_eq!(result.code, 0, "{}", result.stderr);
-    assert_eq!(result.stdout, "Logged out of Radius.\n");
-    assert!(stored(&dir).get("radius").is_none());
+    assert_eq!(result.stdout, "Logged out of OpenRouter.\n");
+    assert!(stored(&dir).get("openrouter").is_none());
 }
 
 #[tokio::test]
@@ -68,11 +68,11 @@ async fn removes_a_stored_api_key_by_provider_name_and_keeps_other_credentials()
 #[tokio::test]
 async fn succeeds_when_nothing_is_stored_so_it_can_be_repeated() {
     let dir = setup(serde_json::json!({}));
-    let result = logout(&dir, &["radius"]).await;
+    let result = logout(&dir, &["openrouter"]).await;
     assert_eq!(result.code, 0);
     assert_eq!(
         result.stdout,
-        "No stored credentials for Radius. Environment variables and models.json config are unchanged.\n"
+        "No stored credentials for OpenRouter. Environment variables and models.json config are unchanged.\n"
     );
 }
 

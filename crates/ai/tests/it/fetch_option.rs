@@ -1,9 +1,12 @@
 use std::sync::Arc;
 
+use base64::Engine;
 use pixy_ai::{
     api::{
-        azure_openai_responses, google_generative_ai, google_vertex, openai_completions,
-        openai_responses,
+        azure_openai_responses, google_generative_ai, google_vertex,
+        mistral_conversations::{self, MistralOptions},
+        openai_codex_responses::{self, OpenAICodexResponsesOptions},
+        openai_completions, openai_responses,
     },
     types::{AssistantMessageEventStream, SimpleStreamOptions, StreamError},
     utils::http::Fetch,
@@ -141,4 +144,42 @@ async fn keeps_the_default_http_client_for_google_adapters_when_no_fetch_is_give
             .expect("vertex error")
             .contains("upstream rejected request")
     );
+}
+
+#[tokio::test]
+async fn uses_the_injected_fetch_for_mistral_and_codex_sse_http_requests() {
+    let script = rejecting_script();
+    let fetch = script.clone() as Arc<dyn Fetch>;
+    let base = "https://upstream.test/v1";
+
+    let mut mistral = MistralOptions::default();
+    mistral.stream.api_key = Some("test-key".into());
+    mistral.stream.fetch = Some(fetch.clone());
+    mistral_conversations::stream(
+        create_model("mistral-conversations", base),
+        user_context("hello"),
+        mistral,
+    )
+    .result()
+    .await
+    .expect("mistral result");
+
+    let account = base64::engine::general_purpose::STANDARD.encode(
+        json!({"https://api.openai.com/auth": {"chatgpt_account_id": "account"}}).to_string(),
+    );
+    let mut codex = OpenAICodexResponsesOptions::default();
+    codex.stream.api_key = Some(format!("header.{account}.signature"));
+    codex.stream.fetch = Some(fetch);
+    codex.stream.transport = Some("sse".into());
+    codex.stream.max_retries = 0;
+    openai_codex_responses::stream(
+        create_model("openai-codex-responses", base),
+        user_context("hello"),
+        codex,
+    )
+    .result()
+    .await
+    .expect("codex result");
+
+    assert_eq!(script.requests().len(), 2);
 }

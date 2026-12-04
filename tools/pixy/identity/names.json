@@ -13,8 +13,6 @@
   { "id": "env.offline", "kind": "envKey", "product": "PIXY_OFFLINE", "original": "PI_OFFLINE", "envRoles": ["input", "cliOutput"] },
   { "id": "env.packageDir", "kind": "envKey", "product": "PIXY_PACKAGE_DIR", "original": "PI_PACKAGE_DIR", "envRoles": ["input"] },
   { "id": "env.selfUpdateCommand", "kind": "envKey", "product": "PIXY_SELF_UPDATE_COMMAND", "original": "PI_SELF_UPDATE_COMMAND", "envRoles": ["input"] },
-  { "id": "env.shareViewerUrl", "kind": "envKey", "product": "PIXY_SHARE_VIEWER_URL", "original": "PI_SHARE_VIEWER_URL", "envRoles": ["input"] },
-  { "id": "env.skipVersionCheck", "kind": "envKey", "product": "PIXY_SKIP_VERSION_CHECK", "original": "PI_SKIP_VERSION_CHECK", "envRoles": ["input", "cliOutput"] },
   { "id": "env.startupBenchmark", "kind": "envKey", "product": "PIXY_STARTUP_BENCHMARK", "original": "PI_STARTUP_BENCHMARK", "envRoles": ["input"] },
   { "id": "env.timing", "kind": "envKey", "product": "PIXY_TIMING", "original": "PI_TIMING", "envRoles": ["input"] },
   { "id": "env.experimental", "kind": "envKey", "product": "PIXY_EXPERIMENTAL", "original": "PI_EXPERIMENTAL", "envRoles": ["input"] },
@@ -30,7 +28,6 @@
   { "id": "env.bashCommand", "kind": "envKey", "product": "PIXY_BASH_COMMAND", "original": "PI_BASH_COMMAND", "envRoles": ["cliOutput"] },
   { "id": "env.cacheRetention", "kind": "envKey", "product": "PIXY_CACHE_RETENTION", "original": "PI_CACHE_RETENTION", "envRoles": ["input"] },
   { "id": "env.oauthCallbackHost", "kind": "envKey", "product": "PIXY_OAUTH_CALLBACK_HOST", "original": "PI_OAUTH_CALLBACK_HOST", "envRoles": ["input"] },
-  { "id": "env.radiusGateway", "kind": "envKey", "product": "PIXY_RADIUS_GATEWAY", "original": "PI_RADIUS_GATEWAY", "envRoles": ["input"] },
   { "id": "env.codemodeMaxWorkers", "kind": "envKey", "product": "PIXY_CODEMODE_MAX_WORKERS", "original": "PI_CODEMODE_MAX_WORKERS", "envRoles": ["input"] },
   { "id": "env.clearOnShrink", "kind": "envKey", "product": "PIXY_CLEAR_ON_SHRINK", "original": "PI_CLEAR_ON_SHRINK", "envRoles": ["input"] },
   { "id": "env.hardwareCursor", "kind": "envKey", "product": "PIXY_HARDWARE_CURSOR", "original": "PI_HARDWARE_CURSOR", "envRoles": ["input"] },
@@ -176,7 +173,7 @@
   { "id": "telemetry.aiRequest", "kind": "telemetryKey", "product": "pixy.ai.request", "original": "pi.ai.request" },
   { "id": "telemetry.aiRequestDuration", "kind": "telemetryKey", "product": "pixy.ai.request.duration", "original": "pi.ai.request.duration" },
   { "id": "telemetry.aiTokens", "kind": "telemetryKey", "product": "pixy.ai.tokens", "original": "pi.ai.tokens" },
-  { "id": "external.radiusMessagesApi", "kind": "external", "product": "pi-messages", "original": "pi-messages", "evidence": "" },
-  { "id": "external.xaiOAuthReferrer", "kind": "external", "product": "pi", "original": "pi", "evidence": "" },
-  { "id": "external.catalogVersionQuery", "kind": "external", "product": "pi-version", "original": "pi-version", "evidence": "" }
+  { "id": "export.sidebarWidthStorageKey", "kind": "identifier", "product": "pixy-export:v1:sidebar-width", "original": "pi-share:v1:sidebar-width" },
+  { "id": "external.xaiOAuthReferrer", "kind": "oauthValue", "product": "pixy", "original": "pi" },
+  { "id": "external.catalogVersionQuery", "kind": "external", "product": "pi-version", "original": "pi-version", "evidence": "ADR-073 and scripts/model-catalog-protocol.ts: the upstream parser selects the explicit compatibility version by this query key." }
 ]

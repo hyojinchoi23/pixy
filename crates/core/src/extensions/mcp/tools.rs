@@ -75,10 +75,15 @@ pub fn temp_saver(temp_dir: std::path::PathBuf) -> McpOutputSaver {
                 SaveData::Text(text) => text.into_bytes(),
                 SaveData::Bytes(bytes) => bytes,
             };
-            write_output_file(&temp_dir, "pi-mcp", &extension, &bytes)
-                .await
-                .map(|path| path.display().to_string())
-                .map_err(|error| error.to_string())
+            write_output_file(
+                &temp_dir,
+                pixy_identity::TEMP_MCP_PREFIX,
+                &extension,
+                &bytes,
+            )
+            .await
+            .map(|path| path.display().to_string())
+            .map_err(|error| error.to_string())
         }
         .boxed()
     })

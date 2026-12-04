@@ -17,13 +17,15 @@ use pixy_core::{
         },
         session_environment::SessionEnvironment,
     },
+    utils::management_http::{FetchError, FetchRequest, FetchResponse, Fetcher},
+};
+use pixy_identity::{
+    APP_PACKAGE_NAME, EXTERNAL_CATALOG_VERSION_QUERY, PROVIDER_USER_AGENT_VERSION_PREFIX,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::fake_http::{Response, Server};
-
-const VERSION: &str = "1.8.0";
+const VERSION: &str = "0.42.0";
 const LEGACY_REVISION: &str = "sha256-aaaa";
 const MIXED_API_REVISION: &str = "sha256-bbbb";
 const MODEL_ID: &str = "anthropic/claude-sonnet-5";
@@ -65,10 +67,6 @@ fn selected_revision(version: Option<(u64, u64, u64)>) -> Option<&'static str> {
         .map(|(_, revision)| *revision)
 }
 
-fn user_agent_version(agent: &str) -> Option<(u64, u64, u64)> {
-    parse_version(agent.strip_prefix("pi/")?.split_whitespace().next()?)
-}
-
 struct Capture(Mutex<Vec<String>>, u16);
 
 impl Fetch for Capture {
@@ -91,17 +89,24 @@ impl Fetch for Capture {
     }
 }
 
-#[tokio::test]
-async fn negotiates_the_catalog_for_its_version_and_reaches_the_open_router_api() {
-    let requests = Arc::new(Mutex::new(Vec::new()));
-    let seen = requests.clone();
-    let server = Server::start(move |request| {
-        seen.lock().unwrap().push(request.path.clone());
-        let types_typed = request.path.contains("image") || request.path.contains("classifier");
-        let version = request.header("user-agent").and_then(user_agent_version);
-        let Some(revision) = selected_revision(version) else {
-            return Response::json(404, json!({}));
-        };
+#[derive(Default)]
+struct CatalogFetch(Mutex<Vec<FetchRequest>>);
+
+impl Fetcher for CatalogFetch {
+    fn fetch(&self, request: FetchRequest) -> BoxFuture<'_, Result<FetchResponse, FetchError>> {
+        let url = reqwest::Url::parse(&request.url).unwrap();
+        let types_typed = url.query_pairs().any(|(key, value)| {
+            key == "types"
+                && value
+                    .split(',')
+                    .any(|kind| matches!(kind, "image" | "classifier"))
+        });
+        let version = url
+            .query_pairs()
+            .find(|(key, _)| key == EXTERNAL_CATALOG_VERSION_QUERY)
+            .and_then(|(_, value)| parse_version(&value));
+        self.0.lock().unwrap().push(request);
+        let revision = selected_revision(version);
         let legacy = with(
             "openai-completions",
             "https://openrouter.ai/api/v1",
@@ -109,24 +114,34 @@ async fn negotiates_the_catalog_for_its_version_and_reaches_the_open_router_api(
         );
         let mixed = with("anthropic-messages", "https://openrouter.ai/api", json!({}));
         let body = match (revision, types_typed) {
-            (LEGACY_REVISION, _) => json!({MODEL_ID: legacy}),
-            (_, true) => json!([with(
+            (None, _) => json!({}),
+            (Some(LEGACY_REVISION), _) => json!({MODEL_ID: legacy}),
+            (Some(_), true) => json!([with(
                 "anthropic-messages",
                 "https://openrouter.ai/api",
                 json!({"type": "chat"})
             )]),
-            _ => json!({MODEL_ID: mixed}),
+            (Some(_), false) => json!({MODEL_ID: mixed}),
         };
-        Response {
-            status: 200,
-            headers: vec![
-                ("content-type".into(), "application/json".into()),
-                ("last-modified".into(), LAST_MODIFIED.into()),
-                ("x-pi-model-catalog-revision".into(), revision.into()),
-            ],
-            body: body.to_string(),
-        }
-    });
+        Box::pin(async move {
+            Ok(FetchResponse {
+                status: if revision.is_some() { 200 } else { 404 },
+                headers: [
+                    ("content-type".into(), "application/json".into()),
+                    ("last-modified".into(), LAST_MODIFIED.into()),
+                ]
+                .into(),
+                body: Box::pin(futures::stream::once(async move {
+                    Ok(Bytes::from(body.to_string()))
+                })),
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn negotiates_the_catalog_for_its_version_and_reaches_the_open_router_api() {
+    let fetcher = Arc::new(CatalogFetch::default());
     let dir = TempDir::new().unwrap();
     let agent = dir.path().join("agent");
     fs::create_dir_all(&agent).unwrap();
@@ -141,8 +156,10 @@ async fn negotiates_the_catalog_for_its_version_and_reaches_the_open_router_api(
             (name == "PIXY_CODING_AGENT_DIR").then(|| agent.to_string_lossy().into_owned())
         })
         .with_app_config(
-            AppConfig::from_package_json(&json!({"name": "pi", "version": VERSION}).to_string())
-                .unwrap(),
+            AppConfig::from_package_json(
+                &json!({"name": APP_PACKAGE_NAME, "version": VERSION}).to_string(),
+            )
+            .unwrap(),
         )
     };
     let mut runtime = ModelRuntime::create(
@@ -160,7 +177,10 @@ async fn negotiates_the_catalog_for_its_version_and_reaches_the_open_router_api(
     let refresh = runtime
         .refresh_catalogs(CatalogRefreshOptions {
             force: true,
-            catalog_base_url: Some(server.url()),
+            catalog_base_url: Some(format!(
+                "https://catalog.example?{EXTERNAL_CATALOG_VERSION_QUERY}=0.80.7&source=test"
+            )),
+            fetcher: Some(fetcher.clone()),
             providers: Some(vec!["openrouter".into()]),
             provider_fetch: Some(Arc::new(Capture(Mutex::new(Vec::new()), 404))),
             ..Default::default()
@@ -175,12 +195,22 @@ async fn negotiates_the_catalog_for_its_version_and_reaches_the_open_router_api(
             .map(|e| &e.1.message)
             .collect::<Vec<_>>()
     );
-    assert_eq!(
-        *requests.lock().unwrap(),
-        vec!["/api/models/providers/openrouter?types=chat%2Cimage%2Cclassifier"]
-    );
+    {
+        let requests = fetcher.0.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].url,
+            format!(
+                "https://catalog.example/api/models/providers/openrouter?source=test&types=chat%2Cimage%2Cclassifier&{EXTERNAL_CATALOG_VERSION_QUERY}=1.7.1"
+            )
+        );
+        assert!(requests[0].headers.contains(&(
+            "User-Agent".into(),
+            format!("{PROVIDER_USER_AGENT_VERSION_PREFIX}{VERSION}")
+        )));
+    }
 
-    let selected = selected_revision(parse_version(VERSION)).unwrap();
+    let selected = selected_revision(parse_version("1.7.1")).unwrap();
     let (api, base_url) = if selected == LEGACY_REVISION {
         ("openai-completions", "https://openrouter.ai/api/v1")
     } else {

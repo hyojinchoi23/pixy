@@ -8,8 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     api::openai_responses_shared::json_stringify,
-    models::calculate_cost_with,
-    types::{AnyModel, ModelCost, StreamOptions, Usage, UsageCost},
+    types::{AnyModel, StreamOptions},
     utils::{
         error_body::ProviderFailure,
         http::{Fetch, HttpBody, HttpHeaders, HttpRequest, apply_headers, fetch_for_options},
@@ -271,60 +270,6 @@ pub(crate) async fn post_json_request(
         serde_json::from_slice(&bytes).map_err(|error| ProviderFailure::plain(error.to_string()))
     })
     .await
-}
-
-pub(crate) fn parse_pi_usage(value: &Value, cost: &ModelCost) -> Option<Usage> {
-    let object = value.as_object()?;
-    let has_tokens = object.get("input").is_some_and(Value::is_number)
-        || object.get("output").is_some_and(Value::is_number);
-    let raw_cost = object.get("cost").and_then(Value::as_object);
-    let has_provider_cost = raw_cost.is_some_and(|raw| {
-        raw.get("total")
-            .and_then(Value::as_f64)
-            .is_some_and(f64::is_finite)
-    });
-    if !has_tokens && !has_provider_cost {
-        return None;
-    }
-    let count = |name: &str| finite_non_negative(object.get(name)) as i64;
-    let optional = |name: &str| {
-        object
-            .get(name)
-            .and_then(Value::as_f64)
-            .filter(|number| number.is_finite() && *number >= 0.0)
-            .map(|number| number as i64)
-    };
-    let input = count("input");
-    let output = count("output");
-    let cache_read = count("cacheRead");
-    let cache_write = count("cacheWrite");
-    let total_tokens = optional("totalTokens").unwrap_or(input + output + cache_read + cache_write);
-    let mut usage = Usage {
-        input,
-        output,
-        cache_read,
-        cache_write,
-        cache_write_1h: None,
-        reasoning: optional("reasoning"),
-        image_output: optional("imageOutput"),
-        total_tokens,
-        cost: UsageCost::default(),
-    };
-    match raw_cost.filter(|_| has_provider_cost) {
-        Some(raw) => {
-            let part = |name: &str| finite_non_negative(raw.get(name));
-            usage.cost = UsageCost {
-                input: part("input"),
-                output: part("output"),
-                cache_read: part("cacheRead"),
-                cache_write: part("cacheWrite"),
-                total: part("total"),
-                total_from_provider: raw.get("totalFromProvider").and_then(Value::as_bool),
-            };
-        }
-        None => usage.cost = calculate_cost_with(cost, &usage),
-    }
-    Some(usage)
 }
 
 pub(crate) fn new_images_result(model: &crate::types::ImageModel) -> crate::types::AssistantImages {

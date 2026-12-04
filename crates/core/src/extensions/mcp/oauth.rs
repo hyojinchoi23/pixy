@@ -13,22 +13,19 @@ use pixy_mcp::{
     naming::mcp_namespace,
     oauth::{
         ClientRegistration, LoopbackSignInListenOptions, LoopbackSignInWaitOptions,
-        McpAuthProvider, McpAuthProviderOptions, McpAuthorizationResponse,
-        McpClientMetadataDocuments, McpOAuthServerStore, McpOAuthSettings, McpOAuthState,
-        McpOAuthStateStore, McpSignInOptions, McpSignInStart, OAuthCallbackPage, OAuthChallenge,
-        OAuthFailure, OAuthFlowResult, RenderPage, complete_mcp_sign_in, create_mcp_auth_provider,
-        listen_for_loopback_sign_in, start_mcp_sign_in, wait_for_loopback_sign_in,
+        McpAuthProvider, McpAuthProviderOptions, McpAuthorizationResponse, McpOAuthServerStore,
+        McpOAuthSettings, McpOAuthState, McpOAuthStateStore, McpSignInOptions, McpSignInStart,
+        OAuthCallbackPage, OAuthChallenge, OAuthFailure, OAuthFlowResult, RenderPage,
+        complete_mcp_sign_in, create_mcp_auth_provider, listen_for_loopback_sign_in,
+        start_mcp_sign_in, wait_for_loopback_sign_in,
     },
     protocol::jsonrpc::McpFailure,
 };
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::core::{
-    auth_storage::{
-        AuthStorageBackend, AuthStorageContext, FileAuthStorageBackend, InMemoryAuthStorageBackend,
-    },
-    mcp_servers::is_client_metadata_document_callback,
+use crate::core::auth_storage::{
+    AuthStorageBackend, AuthStorageContext, FileAuthStorageBackend, InMemoryAuthStorageBackend,
 };
 
 const REFRESH_LOCK_STALE: Duration = Duration::from_secs(20);
@@ -374,31 +371,14 @@ async fn acquire_refresh_lock(lock_dir: &Path, key: &str) -> Result<RefreshLock,
     Err(OAuthFailure::RefreshLockBusy.into())
 }
 
-pub struct PiClientMetadataDocuments;
-
-impl McpClientMetadataDocuments for PiClientMetadataDocuments {
-    fn base_url(&self) -> String {
-        "https://pi.dev/oauth".to_owned()
+fn app_mcp_oauth_settings(settings: McpOAuthSettings) -> Result<McpOAuthSettings, McpFailure> {
+    if settings.client_registration == Some(ClientRegistration::Cimd) {
+        return Err(McpFailure::other(format!(
+            "{name} does not publish OAuth Client ID Metadata Documents. Use oauth.clientRegistration \"dcr\" or configure a client ID.",
+            name = pixy_identity::APP_DISPLAY_NAME,
+        )));
     }
-
-    fn lists_redirect_url(&self, redirect_url: &str) -> bool {
-        is_client_metadata_document_callback(Some(redirect_url))
-    }
-}
-
-pub fn pi_settings(settings: McpOAuthSettings, app_name: &str) -> McpOAuthSettings {
-    let auto = matches!(
-        settings.client_registration,
-        None | Some(ClientRegistration::Auto)
-    );
-    if auto && app_name != "pi" {
-        McpOAuthSettings {
-            client_registration: Some(ClientRegistration::Dcr),
-            ..settings
-        }
-    } else {
-        settings
-    }
+    Ok(settings)
 }
 
 pub struct McpAuthProviderParams {
@@ -406,20 +386,19 @@ pub struct McpAuthProviderParams {
     pub store: Arc<dyn McpOAuthServerStore>,
     pub settings: Arc<dyn Fn() -> Result<McpOAuthSettings, McpFailure> + Send + Sync>,
     pub on_challenge: Arc<dyn Fn(OAuthChallenge) + Send + Sync>,
-    pub app_name: String,
     pub fetch: Option<SharedFetch>,
 }
 
-pub fn create_pi_mcp_auth_provider(params: McpAuthProviderParams) -> Arc<McpAuthProvider> {
-    let app_name = params.app_name.clone();
+pub fn create_app_mcp_auth_provider(params: McpAuthProviderParams) -> Arc<McpAuthProvider> {
     let settings = params.settings;
     create_mcp_auth_provider(McpAuthProviderOptions {
         server_url: params.server_url,
         store: params.store,
-        client_name: params.app_name,
-        client_metadata_documents: Some(Arc::new(PiClientMetadataDocuments)),
+        client_name: pixy_identity::MCP_CLIENT_NAME.to_owned(),
+        client_uri: Some(pixy_identity::PROVIDER_ATTRIBUTION_URL.to_owned()),
+        client_metadata_documents: None,
         fetch: params.fetch,
-        settings: Arc::new(move || settings().map(|settings| pi_settings(settings, &app_name))),
+        settings: Arc::new(move || settings().and_then(app_mcp_oauth_settings)),
         on_challenge: params.on_challenge,
         redirect_url: None,
     })
@@ -541,19 +520,17 @@ pub struct SignInMcpServerOptions {
     pub challenge: Option<OAuthChallenge>,
     pub prompt: Arc<dyn McpSignInPrompt>,
     pub signal: Option<AbortSignal>,
-    pub app_name: String,
     pub fetch: Option<SharedFetch>,
 }
 
 pub async fn sign_in_mcp_server(options: SignInMcpServerOptions) -> Result<(), McpFailure> {
-    let settings = pi_settings(options.settings, &options.app_name);
-    let documents: Arc<dyn McpClientMetadataDocuments> = Arc::new(PiClientMetadataDocuments);
+    let settings = app_mcp_oauth_settings(options.settings)?;
     let render_page: RenderPage = Arc::new(render_callback_page);
     let loopback = listen_for_loopback_sign_in(LoopbackSignInListenOptions {
         server_url: options.server_url.clone(),
         store: options.store.clone(),
         settings: settings.clone(),
-        client_metadata_documents: Some(documents.clone()),
+        client_metadata_documents: None,
         render_page: Some(render_page),
     })
     .await?;
@@ -562,10 +539,10 @@ pub async fn sign_in_mcp_server(options: SignInMcpServerOptions) -> Result<(), M
             options.server_url.clone(),
             options.store.clone(),
             loopback.redirect_url.clone(),
-            options.app_name.clone(),
+            pixy_identity::MCP_CLIENT_NAME,
         );
         sign_in.settings = settings;
-        sign_in.client_metadata_documents = Some(documents);
+        sign_in.client_uri = Some(pixy_identity::PROVIDER_ATTRIBUTION_URL.to_owned());
         sign_in.challenge = options.challenge.clone();
         sign_in.signal = options.signal.clone();
         sign_in.fetch = options.fetch.clone();

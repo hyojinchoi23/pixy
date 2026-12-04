@@ -8,12 +8,14 @@ use std::{
 use futures::future::BoxFuture;
 use pixy_ai::types::ModelType;
 use pixy_core::{
+    config::AppConfig,
     core::model_runtime::{
         CatalogRefreshOptions, ModelRuntime, ModelsRefreshOptions, SharedRefreshOptions,
         logout_shared, refresh_shared, refresh_shared_catalogs,
     },
     utils::management_http::{FetchError, FetchRequest, FetchResponse, Fetcher},
 };
+use pixy_identity::{EXTERNAL_CATALOG_VERSION_QUERY, PROVIDER_USER_AGENT_VERSION_PREFIX};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::Notify;
@@ -146,14 +148,18 @@ async fn parses_keyed_catalogs_sends_version_headers_observes_the_refresh_ttl_an
     assert_eq!(ids(&runtime), expected);
     assert_eq!(stored_ids(dir.path(), PROVIDER), vec!["dynamic"]);
     assert_eq!(server.seen().len(), 2);
-    assert!(
-        user_agents.lock().unwrap()[0]
-            .as_deref()
-            .is_some_and(|agent| agent.contains("pi/"))
+    assert_eq!(
+        user_agents.lock().unwrap()[0],
+        Some(format!(
+            "{PROVIDER_USER_AGENT_VERSION_PREFIX}{}",
+            AppConfig::default().version()
+        ))
     );
     assert_eq!(
         paths.lock().unwrap()[0],
-        "/api/models/providers/anthropic?types=chat%2Cimage%2Cclassifier"
+        format!(
+            "/api/models/providers/anthropic?types=chat%2Cimage%2Cclassifier&{EXTERNAL_CATALOG_VERSION_QUERY}=1.7.1"
+        )
     );
 }
 

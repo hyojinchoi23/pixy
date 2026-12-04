@@ -408,7 +408,9 @@
     "Anthropic preferred strict tool fallback > sends preferred tools non-strict right away on later requests of a rejected session": "tests/it/anthropic_messages/threads.rs::remembers_preferred_downgrade_by_session_until_cleanup",
     "Anthropic preferred strict tool fallback > tries strict sampling again after the session's resources are cleaned up": "tests/it/anthropic_messages/threads.rs::remembers_preferred_downgrade_by_session_until_cleanup",
     "Anthropic preferred strict tool fallback > surfaces a rejection of a remembered session's required tools without retrying": "tests/it/anthropic_messages/threads.rs::remembers_preferred_downgrade_by_session_until_cleanup",
-    "Anthropic preferred strict tool fallback > preserves prefer through pi-messages so the gateway's Anthropic adapter can fall back": "tests/it/anthropic_messages/threads.rs::preserves_prefer_through_pi_messages_so_the_gateways_anthropic_adapter_can_fall_back"
+    "Anthropic preferred strict tool fallback > preserves prefer through pi-messages so the gateway's Anthropic adapter can fall back": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    }
   },
   "test/anthropic-strict-tool-schema.test.ts": {
     "Anthropic strict tool schemas > only sends the full input schema for strict JSON-schema tools": "tests/it/anthropic_messages/request.rs::sends_only_strict_schemas_in_full",
@@ -468,7 +470,9 @@
   "test/fetch-option.test.ts": {
     "fetch stream option > passes fetch through streamSimple to the Anthropic SDK": "tests/it/anthropic_messages/request.rs::forwards_simple_fetch_and_requires_explicit_auth",
     "fetch stream option > passes fetch through streamSimple to OpenAI SDK adapters": "tests/it/fetch_option.rs::passes_fetch_through_stream_simple_to_the_open_ai_adapters",
-    "fetch stream option > uses fetch for Mistral, Codex SSE, and pi-messages HTTP requests": "tests/it/pi_messages.rs::uses_the_injected_fetch_for_mistral_codex_sse_and_pi_messages_http_requests",
+    "fetch stream option > uses fetch for Mistral, Codex SSE, and pi-messages HTTP requests": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
     "fetch stream option > passes fetch through streamSimple to the Google GenAI SDK adapters": "tests/it/fetch_option.rs::passes_fetch_through_stream_simple_to_the_google_adapters",
     "fetch stream option > keeps the global dispatcher for Google adapters when no fetch is given": "tests/it/fetch_option.rs::keeps_the_default_http_client_for_google_adapters_when_no_fetch_is_given",
     "fetch stream option > uses fetch for image generation": "tests/it/openrouter_images.rs::uses_fetch_for_image_generation"
@@ -520,9 +524,15 @@
     "'mistral-conversations' tool-call argument streaming > shows growing partial arguments, keeps stream state off every partial, and finishes with the exact arguments": "tests/it/streaming_tool_arguments.rs::shows_growing_partial_arguments_keeps_stream_state_off_every_partial_and_finishes_with_the_exact_arguments",
     "'mistral-conversations' tool-call argument streaming > allocates linearly in the argument text": "tests/it/streaming_tool_arguments.rs::grows_cpu_time_linearly_in_the_argument_text",
     "'mistral-conversations' tool-call argument streaming > releases the stream, its partial messages and argument snapshots once the caller drops them": "tests/it/streaming_tool_arguments.rs::releases_the_stream_and_its_resources_once_the_caller_drops_them",
-    "'pi-messages' tool-call argument streaming > shows growing partial arguments, keeps stream state off every partial, and finishes with the exact arguments": "tests/it/pi_messages.rs::shows_growing_partial_arguments_and_finishes_with_the_exact_arguments",
-    "'pi-messages' tool-call argument streaming > allocates linearly in the argument text": "tests/it/streaming_tool_arguments.rs::grows_cpu_time_linearly_in_the_argument_text",
-    "'pi-messages' tool-call argument streaming > releases the stream, its partial messages and argument snapshots once the caller drops them": "tests/it/streaming_tool_arguments.rs::releases_the_stream_and_its_resources_once_the_caller_drops_them",
+    "'pi-messages' tool-call argument streaming > shows growing partial arguments, keeps stream state off every partial, and finishes with the exact arguments": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "'pi-messages' tool-call argument streaming > allocates linearly in the argument text": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "'pi-messages' tool-call argument streaming > releases the stream, its partial messages and argument snapshots once the caller drops them": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
     "'faux' tool-call argument streaming > shows growing partial arguments, keeps stream state off every partial, and finishes with the exact arguments": "tests/it/streaming_tool_arguments.rs::shows_growing_partial_arguments_keeps_stream_state_off_every_partial_and_finishes_with_the_exact_arguments",
     "'faux' tool-call argument streaming > allocates linearly in the argument text": "tests/it/streaming_tool_arguments.rs::grows_cpu_time_linearly_in_the_argument_text",
     "'faux' tool-call argument streaming > releases the stream, its partial messages and argument snapshots once the caller drops them": "tests/it/streaming_tool_arguments.rs::releases_the_stream_and_its_resources_once_the_caller_drops_them",
@@ -964,19 +974,35 @@
     "fauxProvider > records cancellation and returns deferred fetch failures in-band": "tests/it/deferred.rs::faux_records_cancellation_and_returns_deferred_fetch_failures_in_band"
   },
   "test/radius-provider.test.ts": {
-    "Radius provider catalogs > ships a static public catalog for the default gateway": "tests/it/radius_provider.rs::ships_a_static_public_catalog_for_the_default_gateway",
-    "Radius provider catalogs > does not apply the public Radius catalog to custom gateways": "tests/it/radius_provider.rs::does_not_apply_the_public_radius_catalog_to_custom_gateways",
-    "Radius provider catalogs > replaces the static public catalog with refreshed models": "tests/it/radius_provider.rs::replaces_the_static_public_catalog_with_refreshed_models",
-    "Radius provider catalogs > replaces the static public catalog with a cached catalog without network access": "tests/it/radius_provider.rs::replaces_the_static_public_catalog_with_a_cached_catalog_without_network_access",
-    "Radius provider catalogs > exposes no models when the organization disabled all of them": "tests/it/radius_provider.rs::exposes_no_models_when_the_organization_disabled_all_of_them",
-    "Radius provider catalogs > exposes classifier models from /v1/config without listing them in getModels()": "tests/it/radius_provider.rs::exposes_classifier_models_from_config_without_listing_them_in_get_models",
-    "Radius provider catalogs > exposes image models from /v1/config without listing them in getModels()": "tests/it/radius_provider.rs::exposes_image_models_from_config_without_listing_them_in_get_models",
-    "Radius provider catalogs > skips image models whose output omits image and filters unknown modalities": "tests/it/radius_provider.rs::skips_image_models_whose_output_omits_image_and_filters_unknown_modalities",
+    "Radius provider catalogs > ships a static public catalog for the default gateway": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider catalogs > does not apply the public Radius catalog to custom gateways": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider catalogs > replaces the static public catalog with refreshed models": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider catalogs > replaces the static public catalog with a cached catalog without network access": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider catalogs > exposes no models when the organization disabled all of them": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider catalogs > exposes classifier models from /v1/config without listing them in getModels()": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider catalogs > exposes image models from /v1/config without listing them in getModels()": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider catalogs > skips image models whose output omits image and filters unknown modalities": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
     "Radius catalog generation > succeeds with empty image and classifier lists when /v1/config omits them": {
-      "excluded": "카탈로그 생성기(catalog/build.ts)는 scripts와 같은 빌드 도구라 ADR-003에 따라 이식하지 않음"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     },
     "Radius catalog generation > includes decision and image models when /v1/config returns them": {
-      "excluded": "카탈로그 생성기(catalog/build.ts)는 scripts와 같은 빌드 도구라 ADR-003에 따라 이식하지 않음"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     }
   },
   "test/telemetry-options.test.ts": {
@@ -1074,12 +1100,24 @@
     "OpenAI ChatGPT OAuth > refreshes with the credential's issued client ID and stores replacement scopes": "tests/it/openai_chatgpt_oauth.rs::refreshes_with_the_credentials_issued_client_id_and_stores_replacement_scopes"
   },
   "test/radius-oauth.test.ts": {
-    "Radius OAuth > uses gateway endpoints directly for device login": "tests/it/radius_oauth.rs::uses_gateway_endpoints_directly_for_device_login",
-    "Radius OAuth > refreshes directly through the gateway without discovery": "tests/it/radius_oauth.rs::refreshes_directly_through_the_gateway_without_discovery",
-    "Radius OAuth > discovers only the interactive browser authorization endpoint": "tests/it/radius_oauth.rs::discovers_only_the_interactive_browser_authorization_endpoint",
-    "Radius OAuth > rejects an authorization endpoint that is not an http(s) URL": "tests/it/radius_oauth.rs::rejects_an_authorization_endpoint_that_is_not_an_http_url",
-    "Radius OAuth > rejects a device verification URI that is not an http(s) URL": "tests/it/radius_oauth.rs::rejects_a_device_verification_uri_that_is_not_an_http_url",
-    "Radius OAuth > exchanges the browser callback code before showing the sign-in page": "tests/it/radius_oauth.rs::exchanges_the_browser_callback_code_before_showing_the_sign_in_page"
+    "Radius OAuth > uses gateway endpoints directly for device login": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius OAuth > refreshes directly through the gateway without discovery": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius OAuth > discovers only the interactive browser authorization endpoint": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius OAuth > rejects an authorization endpoint that is not an http(s) URL": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius OAuth > rejects a device verification URI that is not an http(s) URL": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius OAuth > exchanges the browser callback code before showing the sign-in page": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    }
   },
   "test/xai-oauth.test.ts": {
     "xAI OAuth device flow > uses the device grant, delays polling, and handles pending and slow_down": "tests/it/xai_oauth.rs::uses_the_device_grant_delays_polling_and_handles_pending_and_slow_down",
@@ -1129,38 +1167,82 @@
     "OpenRouter OAuth > uses the configured OAuth callback host": "tests/it/openrouter_oauth.rs::uses_the_configured_oauth_callback_host"
   },
   "test/pi-messages.test.ts": {
-    "pi-messages > streams text and tool calls and resolves the terminal message": "tests/it/pi_messages.rs::streams_text_and_tool_calls_and_resolves_the_terminal_message",
-    "pi-messages > forwards parsed wire events in order before converting them": "tests/it/pi_messages.rs::forwards_parsed_wire_events_in_order_before_converting_them",
-    "pi-messages > skips wire events whose data is null": "tests/it/pi_messages.rs::skips_wire_events_whose_data_is_null",
-    "pi-messages > appends debug=1 and reports response headers via onResponse": "tests/it/pi_messages.rs::appends_debug_and_reports_response_headers_to_the_response_hook",
-    "pi-messages > surfaces backend error responses with diagnostics": "tests/it/pi_messages.rs::surfaces_backend_error_responses_with_diagnostics",
-    "pi-messages > propagates server-sent error events": "tests/it/pi_messages.rs::propagates_server_sent_error_events",
-    "pi-messages > errors when no API key is provided": "tests/it/pi_messages.rs::errors_when_no_api_key_is_provided",
-    "pi-messages > rejects content indexes that are not the next or an existing block": "tests/it/pi_messages.rs::rejects_content_indexes_that_are_not_the_next_or_an_existing_block",
-    "pi-messages > errors when the stream ends without a terminal event": "tests/it/pi_messages.rs::errors_when_the_stream_ends_without_a_terminal_event",
+    "pi-messages > streams text and tool calls and resolves the terminal message": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi-messages > forwards parsed wire events in order before converting them": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi-messages > skips wire events whose data is null": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi-messages > appends debug=1 and reports response headers via onResponse": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi-messages > surfaces backend error responses with diagnostics": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi-messages > propagates server-sent error events": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi-messages > errors when no API key is provided": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi-messages > rejects content indexes that are not the next or an existing block": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi-messages > errors when the stream ends without a terminal event": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
     "pi-messages api registration > is registered as a builtin api provider": {
-      "excluded": "compat.ts의 프로세스 전역 API 등록소(getApiProvider)는 P1(세션 상태는 세션 소유)에 따라 이식하지 않고 Provider 값이 pi-messages 스트림을 직접 가짐(radius 제공자가 stream 시험으로 확인함)"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     },
     "pi-messages api registration > is a known api usable on models": {
-      "excluded": "TypeScript 타입(Api 합집합)만 확인하는 시험이라 Rust에는 해당 없음"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     }
   },
   "test/pi-decision.test.ts": {
-    "Pi Decision > posts canonical context and options to /decision and returns typed answers with authoritative cost": "tests/it/pi_decision.rs::posts_canonical_context_and_options_and_returns_typed_answers_with_authoritative_cost",
-    "Pi Decision > returns an error result when the backend responds with an error envelope": "tests/it/pi_decision.rs::returns_an_error_result_when_the_backend_responds_with_an_error_envelope",
-    "Pi Decision > reports an error response to onResponse even when its body fails": "tests/it/pi_decision.rs::reports_an_error_response_to_the_response_hook_even_when_its_body_fails",
-    "Pi Decision > rejects out-of-range probabilities and unknown choices": "tests/it/pi_decision.rs::rejects_out_of_range_probabilities_and_unknown_choices",
-    "Pi Decision > forwards images when the model supports image input and rejects them on text-only models": "tests/it/pi_decision.rs::forwards_images_when_the_model_supports_image_input_and_rejects_them_on_text_only_models"
+    "Pi Decision > posts canonical context and options to /decision and returns typed answers with authoritative cost": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Decision > returns an error result when the backend responds with an error envelope": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Decision > reports an error response to onResponse even when its body fails": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Decision > rejects out-of-range probabilities and unknown choices": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Decision > forwards images when the model supports image input and rejects them on text-only models": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    }
   },
   "test/pi-image.test.ts": {
-    "Pi Image > posts canonical context and options to /image and returns output blocks with authoritative cost": "tests/it/pi_image.rs::posts_canonical_context_and_options_and_returns_output_blocks_with_authoritative_cost",
-    "Pi Image > calculates cost from model pricing when usage omits cost": "tests/it/pi_image.rs::calculates_cost_from_model_pricing_when_usage_omits_cost",
-    "Pi Image > accepts provider-reported cost without token counts": "tests/it/pi_image.rs::accepts_provider_reported_cost_without_token_counts",
-    "Pi Image > returns an error result when the backend responds with an error envelope": "tests/it/pi_image.rs::returns_an_error_result_when_the_backend_responds_with_an_error_envelope",
-    "Pi Image > reports an error response to onResponse even when its body fails": "tests/it/pi_image.rs::reports_an_error_response_to_the_response_hook_even_when_its_body_fails",
-    "Pi Image > rejects malformed output blocks": "tests/it/pi_image.rs::rejects_malformed_output_blocks",
-    "Pi Image > forwards input images when supported and rejects them on text-only models": "tests/it/pi_image.rs::forwards_input_images_when_supported_and_rejects_them_on_text_only_models",
-    "Pi Image > reports aborted when signal is aborted": "tests/it/pi_image.rs::reports_aborted_when_the_signal_is_cancelled"
+    "Pi Image > posts canonical context and options to /image and returns output blocks with authoritative cost": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Image > calculates cost from model pricing when usage omits cost": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Image > accepts provider-reported cost without token counts": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Image > returns an error result when the backend responds with an error envelope": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Image > reports an error response to onResponse even when its body fails": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Image > rejects malformed output blocks": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Image > forwards input images when supported and rejects them on text-only models": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Pi Image > reports aborted when signal is aborted": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    }
   },
   "test/llama-cpp-classify.test.ts": {
     "llama.cpp classifier > answers choice, bool and score questions from label log-probabilities": "tests/it/llama_cpp_classify.rs::answers_choice_bool_and_score_questions_from_label_log_probabilities",
@@ -3679,10 +3761,10 @@
       "excluded": "실제 공급자 호출이 필요한 live 시험이다(API 키나 OAuth 자격 증명이 없으면 vitest가 건너뛰어 열거하지 않는다). 이 프로젝트의 시험은 실제 자격 증명·네트워크 호출을 쓰지 않으므로 옮기지 않고, 같은 동작은 모의 서버로 확인한 시험이 맡는다"
     },
     "replayed Claude thinking stays in context > radius keeps it": {
-      "excluded": "실제 공급자 호출이 필요한 live 시험이다(API 키나 OAuth 자격 증명이 없으면 vitest가 건너뛰어 열거하지 않는다). 이 프로젝트의 시험은 실제 자격 증명·네트워크 호출을 쓰지 않으므로 옮기지 않고, 같은 동작은 모의 서버로 확인한 시험이 맡는다"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     },
     "replayed Claude thinking stays in context > radius keeps it when the client supplies the level": {
-      "excluded": "실제 공급자 호출이 필요한 live 시험이다(API 키나 OAuth 자격 증명이 없으면 vitest가 건너뛰어 열거하지 않는다). 이 프로젝트의 시험은 실제 자격 증명·네트워크 호출을 쓰지 않으므로 옮기지 않고, 같은 동작은 모의 서버로 확인한 시험이 맡는다"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     }
   },
   "test/responseid.test.ts": {

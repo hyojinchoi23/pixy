@@ -172,7 +172,7 @@ impl XaiOAuth {
                 &[
                     ("client_id", CLIENT_ID),
                     ("scope", SCOPE),
-                    ("referrer", "pi"),
+                    ("referrer", pixy_identity::EXTERNAL_XAI_OAUTH_REFERRER),
                 ],
                 signal,
             )

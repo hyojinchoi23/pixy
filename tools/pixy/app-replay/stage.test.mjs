@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { deriveApprovedDifference, localHtmlFile } from './approved-differences.mjs';
 import { stageCases } from './stage.mjs';
 
 test('stages the same case IDs and derives only the changed copy', (t) => {
@@ -57,4 +59,52 @@ test('stages the same case IDs and derives only the changed copy', (t) => {
   assert.equal(readFileSync(join(derived, 'untouched.out/output'), 'utf8'), 'a [..] b\n');
   assert.deepEqual(JSON.parse(readFileSync(join(derived, 'rust-anything.cases.json'), 'utf8')).cases, { untouched: ledger.cases.untouched });
   assert.equal(readFileSync(join(source, `${benchmark}.toml`), 'utf8'), input);
+});
+
+test('stages the ADR-073 differences for help and local HTML only for Pixy', (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
+  t.after(() => rmSync(work, { recursive: true }));
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const original = stageCases(root, join(work, 'original'));
+  const pixy = stageCases(root, join(work, 'pixy'), { pixy: true });
+  const helpFile = 'edge-help.stdout';
+  const help = readFileSync(join(original, helpFile), 'utf8');
+  assert.match(help, /^  PI_SHARE_VIEWER_URL /m);
+  const pixyHelp = readFileSync(join(pixy, helpFile), 'utf8');
+  assert.doesNotMatch(pixyHelp, /SHARE_VIEWER_URL|\/share command/);
+  assert.match(pixyHelp, /--export <file> \[output\]/);
+  assert.throws(() => deriveApprovedDifference(helpFile, pixyHelp, new Set()), /ADR-073/);
+
+  const originalHtml = readFileSync(join(original, localHtmlFile), 'utf8');
+  const localHtml = readFileSync(join(pixy, localHtmlFile), 'utf8');
+  assert.match(originalHtml, /pi-share-base-url/);
+  assert.doesNotMatch(localHtml, /pi-share-base-url|pi-url-params|gistId/);
+  assert.match(localHtml, /pixy-export:v1:sidebar-width/);
+  assert.match(localHtml, /copyToClipboard\(buildLocalMessageUrl\(entryId\), btn\)/);
+  const recordedData = /<script id="session-data"[^>]*>[^<]+<\/script>/;
+  assert.match(originalHtml, recordedData);
+  assert.equal(localHtml.match(recordedData)[0], originalHtml.match(recordedData)[0]);
+});
+
+test('omits only Radius from the recorded provider list and removes its help example', (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
+  t.after(() => rmSync(work, { recursive: true }));
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const original = stageCases(root, join(work, 'original'));
+  const pixy = stageCases(root, join(work, 'pixy'), { pixy: true });
+  const file = 'edge-auth-login-unknown.stderr';
+  const recorded = readFileSync(join(original, file), 'utf8');
+  const derived = readFileSync(join(pixy, file), 'utf8');
+  assert.notEqual(derived, recorded);
+  assert.equal(derived, recorded.replace(', radius, ', ', '));
+  const input = 'edge-auth-login-unknown.toml';
+  const recordedInput = readFileSync(join(original, input), 'utf8');
+  assert.match(recordedInput, /^status\.code = 1$/m);
+  assert.equal(readFileSync(join(pixy, input), 'utf8'), recordedInput);
+  assert.throws(
+    () => deriveApprovedDifference(file, recorded.replace('openai, openai-codex', 'openai-codex, openai'), new Set()),
+    /ADR-073/,
+  );
+  assert.throws(() => deriveApprovedDifference(file, derived, new Set()), /ADR-073/);
+  assert.doesNotMatch(readFileSync(join(pixy, 'edge-help.stdout'), 'utf8'), /mcp__radius__|Codemode with only the tools of one MCP server/);
 });

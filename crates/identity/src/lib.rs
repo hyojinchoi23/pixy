@@ -14,8 +14,6 @@ pub const CLI_UPDATE_SELF_TARGET: &str = "pixy";
 pub const ENV_OFFLINE: &str = "PIXY_OFFLINE";
 pub const ENV_PACKAGE_DIR: &str = "PIXY_PACKAGE_DIR";
 pub const ENV_SELF_UPDATE_COMMAND: &str = "PIXY_SELF_UPDATE_COMMAND";
-pub const ENV_SHARE_VIEWER_URL: &str = "PIXY_SHARE_VIEWER_URL";
-pub const ENV_SKIP_VERSION_CHECK: &str = "PIXY_SKIP_VERSION_CHECK";
 pub const ENV_STARTUP_BENCHMARK: &str = "PIXY_STARTUP_BENCHMARK";
 pub const ENV_TIMING: &str = "PIXY_TIMING";
 pub const ENV_EXPERIMENTAL: &str = "PIXY_EXPERIMENTAL";
@@ -31,7 +29,6 @@ pub const ENV_REASONING_LEVEL: &str = "PIXY_REASONING_LEVEL";
 pub const ENV_BASH_COMMAND: &str = "PIXY_BASH_COMMAND";
 pub const ENV_CACHE_RETENTION: &str = "PIXY_CACHE_RETENTION";
 pub const ENV_OAUTH_CALLBACK_HOST: &str = "PIXY_OAUTH_CALLBACK_HOST";
-pub const ENV_RADIUS_GATEWAY: &str = "PIXY_RADIUS_GATEWAY";
 pub const ENV_CODEMODE_MAX_WORKERS: &str = "PIXY_CODEMODE_MAX_WORKERS";
 pub const ENV_CLEAR_ON_SHRINK: &str = "PIXY_CLEAR_ON_SHRINK";
 pub const ENV_HARDWARE_CURSOR: &str = "PIXY_HARDWARE_CURSOR";
@@ -179,6 +176,9 @@ pub const TELEMETRY_AI_POLL: &str = "pixy.ai.poll";
 pub const TELEMETRY_AI_REQUEST: &str = "pixy.ai.request";
 pub const TELEMETRY_AI_REQUEST_DURATION: &str = "pixy.ai.request.duration";
 pub const TELEMETRY_AI_TOKENS: &str = "pixy.ai.tokens";
+pub const EXPORT_SIDEBAR_WIDTH_STORAGE_KEY: &str = "pixy-export:v1:sidebar-width";
+pub const EXTERNAL_XAI_OAUTH_REFERRER: &str = "pixy";
+pub const EXTERNAL_CATALOG_VERSION_QUERY: &str = "pi-version";
 
 pub const EXTENSION_BRIDGE_TAGS: &[(&str, &str)] = &[
     ("appendEntry", EXTENSION_BRIDGE_APPEND_ENTRY),
@@ -257,8 +257,6 @@ pub enum EnvKey {
     Offline,
     PackageDir,
     SelfUpdateCommand,
-    ShareViewerUrl,
-    SkipVersionCheck,
     StartupBenchmark,
     Timing,
     Experimental,
@@ -274,7 +272,6 @@ pub enum EnvKey {
     BashCommand,
     CacheRetention,
     OauthCallbackHost,
-    RadiusGateway,
     CodemodeMaxWorkers,
     ClearOnShrink,
     HardwareCursor,
@@ -296,8 +293,6 @@ impl EnvKey {
             Self::Offline => ENV_OFFLINE,
             Self::PackageDir => ENV_PACKAGE_DIR,
             Self::SelfUpdateCommand => ENV_SELF_UPDATE_COMMAND,
-            Self::ShareViewerUrl => ENV_SHARE_VIEWER_URL,
-            Self::SkipVersionCheck => ENV_SKIP_VERSION_CHECK,
             Self::StartupBenchmark => ENV_STARTUP_BENCHMARK,
             Self::Timing => ENV_TIMING,
             Self::Experimental => ENV_EXPERIMENTAL,
@@ -313,7 +308,6 @@ impl EnvKey {
             Self::BashCommand => ENV_BASH_COMMAND,
             Self::CacheRetention => ENV_CACHE_RETENTION,
             Self::OauthCallbackHost => ENV_OAUTH_CALLBACK_HOST,
-            Self::RadiusGateway => ENV_RADIUS_GATEWAY,
             Self::CodemodeMaxWorkers => ENV_CODEMODE_MAX_WORKERS,
             Self::ClearOnShrink => ENV_CLEAR_ON_SHRINK,
             Self::HardwareCursor => ENV_HARDWARE_CURSOR,

@@ -95,11 +95,9 @@ fn builtin_models_registers_every_builtin_provider_with_models() {
         assert!(!list.is_empty(), "{}", provider.id());
         assert!(list.iter().all(|model| model.provider() == provider.id()));
     }
-    let balanced = builtin("radius", "balanced");
-    assert_eq!(
-        (balanced.api.as_str(), balanced.provider.as_str()),
-        ("pi-messages", "radius")
-    );
+    assert!(providers.iter().all(|provider| provider.id() != "radius"));
+    assert!(!get_builtin_providers().contains(&"radius"));
+    assert!(get_all_builtin_models("radius").is_empty());
 }
 
 #[test]
@@ -1110,7 +1108,7 @@ fn builtin_providers_have_unique_ids() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), providers.len());
-    assert_eq!(ids.len(), 43);
+    assert_eq!(ids.len(), 42);
     assert_eq!(ids, {
         let mut catalog: Vec<String> = get_builtin_providers()
             .into_iter()

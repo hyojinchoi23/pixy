@@ -495,13 +495,6 @@ impl Ext {
             Ok(credentials) => credentials,
             Err(error) => return Some(format!("Sign-in failed: {error}")),
         };
-        let app_name = self
-            .state
-            .lock()
-            .environment
-            .as_ref()
-            .map(|environment| environment.app_config().app_name().to_owned())
-            .unwrap_or_default();
         let settings = match connection.oauth_settings() {
             Ok(settings) => settings,
             Err(error) => return Some(format!("Sign-in failed: {}", error.message())),
@@ -513,7 +506,6 @@ impl Ext {
             challenge: connection.challenge(),
             prompt,
             signal: Some(signal),
-            app_name,
             fetch: match self.state.lock().environment.as_ref() {
                 Some(environment) => {
                     super::runtime::environment_fetch(&self.options.fetch, environment)

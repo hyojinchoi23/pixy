@@ -117,7 +117,7 @@ async fn uses_the_device_grant_delays_polling_and_handles_pending_and_slow_down(
                     form["scope"],
                     "openid profile email offline_access grok-cli:access api:access"
                 );
-                assert_eq!(form["referrer"], "pi");
+                assert_eq!(form["referrer"], pixy_identity::EXTERNAL_XAI_OAUTH_REFERRER);
                 json_response(200, device_code(json!({})))
             }
             TOKEN_URL => {

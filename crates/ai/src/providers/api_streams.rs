@@ -18,9 +18,7 @@ use crate::{
         openai_completions::{self, OpenAICompletionsOptions},
         openai_decisions,
         openai_responses::{self, OpenAIResponsesOptions},
-        openrouter_chat_images, openrouter_images, pi_decision, pi_image,
-        pi_messages::{self, PiMessagesOptions},
-        typesafe_system_one,
+        openrouter_chat_images, openrouter_images, typesafe_system_one,
     },
     models::{ApiStreamOptions, ProviderClassifier, ProviderImages, ProviderStreams},
     types::{
@@ -170,14 +168,6 @@ pub fn pending_api(api: &'static str) -> Arc<dyn ProviderStreams> {
     Arc::new(PendingApi(api))
 }
 
-pub fn pi_messages_api() -> Arc<dyn ProviderStreams> {
-    Arc::new(TypedStreams::<PiMessagesOptions> {
-        stream: pi_messages::stream,
-        stream_simple: pi_messages::stream_simple,
-        with_stream: |options, stream| options.stream = stream,
-    })
-}
-
 struct TypedImages(
     fn(Arc<ImageModel>, ImagesContext, ImagesOptions) -> BoxFuture<'static, AssistantImages>,
 );
@@ -212,23 +202,11 @@ impl ProviderClassifier for TypedClassifier {
     }
 }
 
-pub fn pi_image_api() -> Arc<dyn ProviderImages> {
-    Arc::new(TypedImages(|model, context, options| {
-        Box::pin(pi_image::generate_images(model, context, options))
-    }))
-}
-
 pub fn openrouter_chat_images_api() -> Arc<dyn ProviderImages> {
     Arc::new(TypedImages(|model, context, options| {
         Box::pin(openrouter_chat_images::generate_images(
             model, context, options,
         ))
-    }))
-}
-
-pub fn pi_decision_api() -> Arc<dyn ProviderClassifier> {
-    Arc::new(TypedClassifier(|model, context, options| {
-        Box::pin(pi_decision::classify(model, context, options))
     }))
 }
 

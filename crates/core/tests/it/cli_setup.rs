@@ -31,5 +31,6 @@ fn lists_the_builtin_commands_with_the_app_name() {
         (quit.name, quit.description.as_str()),
         ("quit", "Quit pixy")
     );
-    assert_eq!(commands.len(), 24);
+    assert_eq!(commands.len(), 23);
+    assert!(!commands.iter().any(|command| command.name == "share"));
 }

@@ -138,7 +138,7 @@ Options for add:
   --oauth-client-name <name>
                           Client name sent when registering with the OAuth server
   --oauth-client-registration <mode>
-                          auto (default), cimd, or dcr
+                          auto (default) or dcr
   --exposure <mode>       codemode (default), deferred, direct, or hidden
   --description <text>    What the server offers, shown in the system prompt
 
@@ -943,8 +943,9 @@ async fn list(
     let app = app_name(options);
     if reports.is_empty() && loaded.errors.is_empty() {
         (output.log)(&format!(
-            "No MCP servers configured. Add them to {} or .pi/mcp.json.",
-            options.agent_dir.join("mcp.json").display()
+            "No MCP servers configured. Add them to {} or {}.",
+            options.agent_dir.join("mcp.json").display(),
+            pixy_identity::MCP_CONFIG_PATH
         ));
     }
     for report in &reports {
@@ -1132,7 +1133,6 @@ async fn login(
             interactive,
         }),
         signal: Some(timeout.signal()),
-        app_name: app_name(options),
         fetch: super::runtime::environment_fetch(&options.fetch, &options.environment),
     })
     .await;

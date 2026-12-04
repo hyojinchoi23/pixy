@@ -658,6 +658,11 @@ async fn connects_to_servers_that_only_speak_mcp_2026_07_28_asking_for_log_messa
         methods_of(&requests),
         ["initialize", "server/discover", "tools/list", "tools/call"]
     );
+    let initialize = requests.lock()[0].1.clone();
+    assert_eq!(
+        initialize["clientInfo"]["name"],
+        pixy_identity::MCP_CLIENT_NAME
+    );
     let discover = requests.lock()[1].1.clone();
     assert_eq!(
         discover["_meta"]["io.modelcontextprotocol/protocolVersion"],
@@ -665,7 +670,7 @@ async fn connects_to_servers_that_only_speak_mcp_2026_07_28_asking_for_log_messa
     );
     assert_eq!(
         discover["_meta"]["io.modelcontextprotocol/clientInfo"]["name"],
-        "pi"
+        pixy_identity::MCP_CLIENT_NAME
     );
     assert_eq!(
         discover["_meta"]["io.modelcontextprotocol/clientCapabilities"]["roots"],

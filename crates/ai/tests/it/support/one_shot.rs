@@ -1,13 +1,12 @@
 use std::sync::{Arc, Mutex};
 
-use bytes::Bytes;
-use futures::{future::BoxFuture, stream};
+use futures::future::BoxFuture;
 use pixy_ai::{
     types::{
         AnyModel, ClassifierContext, ClassifierModel, ClassifierOptions, ImageModel, ImagesContext,
         ImagesOptions, StreamError, StreamHooks,
     },
-    utils::http::{Fetch, HttpHeaders, HttpRequest, HttpResponse, HttpResponseInfo},
+    utils::http::{Fetch, HttpHeaders, HttpResponseInfo},
 };
 use serde_json::{Value, json};
 
@@ -96,31 +95,6 @@ pub fn status_script(
     })
 }
 
-pub struct BrokenBody {
-    pub status: u16,
-    pub headers: HttpHeaders,
-}
-
-impl Fetch for BrokenBody {
-    fn fetch<'a>(
-        &'a self,
-        _request: &'a HttpRequest,
-    ) -> BoxFuture<'a, Result<HttpResponse, StreamError>> {
-        let info = HttpResponseInfo {
-            status: self.status,
-            headers: self.headers.clone(),
-        };
-        Box::pin(async move {
-            Ok(HttpResponse {
-                info,
-                body: Some(Box::pin(stream::once(async {
-                    Err::<Bytes, _>(StreamError::new("body stream failed"))
-                }))),
-            })
-        })
-    }
-}
-
 #[derive(Default)]
 pub struct Observed {
     pub payloads: Mutex<Vec<Value>>,
@@ -160,22 +134,5 @@ impl StreamHooks for Observed {
                 .push((response.status, response.headers.clone()));
             Ok(())
         })
-    }
-}
-
-pub fn plain_numbers(value: Value) -> Value {
-    match value {
-        Value::Number(number) => match number.as_f64() {
-            Some(float) if float.fract() == 0.0 && float.abs() < 9e15 => json!(float as i64),
-            _ => Value::Number(number),
-        },
-        Value::Array(items) => Value::Array(items.into_iter().map(plain_numbers).collect()),
-        Value::Object(fields) => Value::Object(
-            fields
-                .into_iter()
-                .map(|(key, value)| (key, plain_numbers(value)))
-                .collect(),
-        ),
-        other => other,
     }
 }

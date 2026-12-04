@@ -341,7 +341,12 @@ async fn assert_embeds_unchanged(path: &str) {
 
 #[tokio::test]
 async fn embeds_template_js_unchanged() {
-    assert_embeds_unchanged("template.js").await;
+    let template = include_str!("../../src/core/export_html/template.js").replace(
+        "{{SIDEBAR_WIDTH_STORAGE_KEY}}",
+        pixy_identity::EXPORT_SIDEBAR_WIDTH_STORAGE_KEY,
+    );
+    let html = export_empty_session(&dark_theme()).await;
+    assert!(html.contains(&template));
 }
 
 #[tokio::test]

@@ -1,9 +1,7 @@
 use std::cmp::Ordering;
 
-use crate::core::radius::RADIUS_PROVIDER_ID;
-
 /// Ids of the preferred partner providers, most preferred first.
-pub const PREFERRED_PROVIDER_IDS: [&str; 2] = [RADIUS_PROVIDER_ID, "openrouter"];
+pub const PREFERRED_PROVIDER_IDS: [&str; 1] = ["openrouter"];
 
 pub fn is_preferred_provider(provider_id: &str) -> bool {
     PREFERRED_PROVIDER_IDS.contains(&provider_id)

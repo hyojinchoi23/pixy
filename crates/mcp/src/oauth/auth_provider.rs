@@ -31,6 +31,7 @@ pub struct McpAuthProviderOptions {
     pub store: Arc<dyn McpOAuthServerStore>,
     /// `client_name` for dynamic client registration unless the settings name another: the application.
     pub client_name: String,
+    pub client_uri: Option<String>,
     pub client_metadata_documents: Option<Arc<dyn McpClientMetadataDocuments>>,
     /// How requests reach the network. Default: a new reqwest client.
     pub fetch: Option<SharedFetch>,
@@ -131,6 +132,7 @@ impl McpAuthProvider {
                         store: options.store.clone(),
                         settings: (options.settings)()?,
                         client_name: options.client_name.clone(),
+                        client_uri: options.client_uri.clone(),
                         client_metadata_documents: options.client_metadata_documents.clone(),
                         fetch: options.fetch.clone(),
                     };

@@ -198,16 +198,6 @@ pub fn get_debug_log_path(environment: &SessionEnvironment) -> io::Result<PathBu
         .join(format!("{}-debug.log", environment.app_config().app_name())))
 }
 
-pub fn get_share_viewer_url(gist_id: &str, environment: &SessionEnvironment) -> String {
-    let base = environment
-        .env("PI_SHARE_VIEWER_URL")
-        .filter(|value| !value.is_empty());
-    format!(
-        "{}#{gist_id}",
-        base.as_deref().unwrap_or("https://pi.dev/session/")
-    )
-}
-
 pub fn get_configured_self_update_argv(
     setting: Option<&[String]>,
     environment: &SessionEnvironment,

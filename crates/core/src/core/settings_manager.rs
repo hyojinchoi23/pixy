@@ -727,13 +727,6 @@ impl SettingsManager {
         }
     }
 
-    pub fn get_session_share_destination(&self) -> &str {
-        match self.get_str("sessionShareDestination") {
-            Some(value @ ("gist" | "radius")) => value,
-            _ => defaults::SESSION_SHARE_DESTINATION,
-        }
-    }
-
     fn compaction_token_setting(
         &self,
         field: &str,
@@ -1313,10 +1306,6 @@ impl SettingsManager {
 
     pub fn set_default_project_trust(&mut self, value: &str) {
         self.set_global("defaultProjectTrust", Some(json!(value)));
-    }
-
-    pub fn set_session_share_destination(&mut self, value: &str) {
-        self.set_global("sessionShareDestination", Some(json!(value)));
     }
 
     pub fn set_shell_path(&mut self, value: Option<&str>) {

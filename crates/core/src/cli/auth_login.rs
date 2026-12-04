@@ -9,15 +9,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     cli::auth_terminal::LoginTerminal,
-    core::{
-        model_runtime::{
-            CatalogRefreshOptions, CredentialOperationError, ModelRuntime, SharedRefreshOptions,
-            login_shared, refresh_shared, refresh_shared_catalogs,
-        },
-        radius::RADIUS_PROVIDER_ID,
-        radius_mcp::plan_radius_mcp_server,
+    core::model_runtime::{
+        CatalogRefreshOptions, CredentialOperationError, ModelRuntime, SharedRefreshOptions,
+        login_shared, refresh_shared, refresh_shared_catalogs,
     },
-    extensions::mcp::config::add_mcp_server_config,
     utils::web_url::{display_url, web_url},
 };
 
@@ -27,9 +22,7 @@ pub struct AuthLoginOptions<'a> {
     pub runtime: &'a parking_lot::Mutex<ModelRuntime>,
     pub terminal: Arc<dyn LoginTerminal>,
     pub app_name: String,
-    pub config_dir_name: String,
     pub agent_dir: PathBuf,
-    pub cwd: PathBuf,
     pub device_id: Arc<dyn Fn() -> String + Send + Sync>,
     pub signal: CancellationToken,
     pub offline: bool,
@@ -367,34 +360,6 @@ impl AuthInteraction for LoginInteraction {
     }
 }
 
-fn configure_radius_mcp_server(
-    provider_name: &str,
-    provider_id: &str,
-    options: &AuthLoginOptions<'_>,
-) {
-    let Some(plan) = plan_radius_mcp_server(
-        provider_id,
-        &options.agent_dir,
-        &options.cwd,
-        &options.config_dir_name,
-        &options.runtime.lock().radius_gateway(provider_id),
-    ) else {
-        return;
-    };
-    match add_mcp_server_config(&plan.path, &plan.name, &plan.config) {
-        Ok(replaced) => options.terminal.write(&format!(
-            "{} MCP server \"{}\" in {} to use the {provider_name} login.",
-            if replaced { "Updated" } else { "Added" },
-            plan.name,
-            plan.path.display()
-        )),
-        Err(message) => options.terminal.error(&format!(
-            "Could not update {}: {message}",
-            plan.path.display()
-        )),
-    }
-}
-
 async fn refresh_provider_catalog(
     provider_name: &str,
     provider_id: &str,
@@ -591,8 +556,5 @@ async fn login_flow(args: &[String], mut options: AuthLoginOptions<'_>) -> i32 {
         options.agent_dir.join("auth.json").display()
     ));
     refresh_provider_catalog(&provider.name, &provider.id, &mut options).await;
-    if provider.id == RADIUS_PROVIDER_ID {
-        configure_radius_mcp_server(&provider.name, &provider.id, &options);
-    }
     0
 }

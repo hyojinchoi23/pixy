@@ -318,7 +318,7 @@ fn bound_body(
 
 /// Fetch a management HTTP resource with a bounded immediate retry.
 ///
-/// This is a transport-level helper for idempotent management requests (version checks, catalogs, and
+/// This is a transport-level helper for idempotent management requests (catalogs and
 /// downloads). Caller cancellation and `timeout` are terminal. `attempt_timeout` aborts only the current
 /// attempt so a hung connection can be retried.
 pub async fn fetch_with_retry(

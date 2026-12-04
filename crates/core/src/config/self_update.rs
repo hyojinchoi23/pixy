@@ -16,19 +16,6 @@ pub enum InstallMethod {
     Unknown,
 }
 
-impl InstallMethod {
-    fn name(self) -> &'static str {
-        match self {
-            Self::BunBinary => "bun-binary",
-            Self::Npm => "npm",
-            Self::Pnpm => "pnpm",
-            Self::Yarn => "yarn",
-            Self::Bun => "bun",
-            Self::Unknown => "unknown",
-        }
-    }
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub struct SelfUpdateCommand {
     pub install: SelfUpdateCommandStep,
@@ -345,48 +332,6 @@ impl Installation<'_> {
         Ok((self.managed_by_global_package_manager(npm_command, read)?
             && writable_install(self.package_dir))
         .then_some(command))
-    }
-
-    pub fn get_self_update_unavailable_instruction(
-        &self,
-        installed: &str,
-        target: SelfUpdatePackageTarget<'_>,
-        npm_command: Option<&[String]>,
-        read: &mut ReadCommandOutput<'_>,
-        writable: impl Fn(&Path) -> bool,
-    ) -> io::Result<String> {
-        if self.method == InstallMethod::BunBinary {
-            return Ok(
-                "Download from: https://github.com/earendil-works/pi/releases/latest".to_owned(),
-            );
-        }
-        if let Some(command) = self.command_for_method(installed, target, npm_command, read)
-            && self.managed_by_global_package_manager(npm_command, read)?
-            && !(writable(self.package_dir) && self.package_dir.parent().is_some_and(writable))
-        {
-            return Ok(format!(
-                "This installation is managed by a global {} install, but the install path is not writable. Update it yourself with: {}",
-                self.method.name(),
-                command.display
-            ));
-        }
-        Ok(format!(
-            "Update {} using the package manager, wrapper, or source checkout that provides this installation.",
-            target.install_spec
-        ))
-    }
-
-    pub fn get_update_instruction(
-        &self,
-        package_name: &str,
-        read: &mut ReadCommandOutput<'_>,
-        writable: impl Fn(&Path) -> bool,
-    ) -> io::Result<String> {
-        let target = package_name.into();
-        if let Some(command) = self.command_for_method(package_name, target, None, read) {
-            return Ok(format!("Run: {}", command.display));
-        }
-        self.get_self_update_unavailable_instruction(package_name, target, None, read, writable)
     }
 }
 

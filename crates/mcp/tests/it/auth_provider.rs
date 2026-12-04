@@ -85,6 +85,7 @@ fn provider(
         server_url: options.server_url.clone(),
         store: options.store.clone(),
         client_name: options.client_name.clone(),
+        client_uri: None,
         client_metadata_documents: documents,
         fetch: Some(server.fetch()),
         settings: Arc::new(move || Ok(settings.clone())),

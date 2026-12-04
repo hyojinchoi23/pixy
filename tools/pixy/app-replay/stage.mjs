@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { deriveApprovedDifference, localHtmlFile } from './approved-differences.mjs';
 import { activeNames, convertCaseFile, convertPackageConfig, packageConfigFixture } from './rename.mjs';
+import { applySelfUpdateRemoval } from './self-update-removal.mjs';
 
 const appCases = join('rust', 'app-cases');
 const reports = new Set(['drift-report.md', 'replay-report.md']);
@@ -23,7 +25,7 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
   if (JSON.stringify(ids.sort()) !== JSON.stringify([...metadata.recorded].sort())) {
     throw new Error('app case TOML IDs differ from rust-anything.json');
   }
-  if (!pixy || active.size === 0) return destination;
+  if (!pixy) return destination;
 
   const ledgerPath = join(destination, 'rust-anything.cases.json');
   const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
@@ -33,12 +35,15 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
     const config = packageConfigFixture(id, readFileSync(join(destination, toml), 'utf8'), active);
     const files = new Set([toml, `${id}.stdout`, `${id}.stderr`, `${id}.in/pkg/package.json`, `${id}.out/home/session.jsonl`]);
     if (config) files.add(config);
+    if (id === 'edge-export') files.add(localHtmlFile);
     let caseChanged = false;
     for (const file of files) {
       const path = join(destination, file);
       if (!existsSync(path)) continue;
       const original = readFileSync(path, 'utf8');
       let converted = convertCaseFile(id, file, original, active);
+      converted = deriveApprovedDifference(file, converted, active);
+      converted = applySelfUpdateRemoval(file, converted, active);
       if (file === config) converted = convertPackageConfig(converted, file);
       if (converted === original) continue;
       writeFileSync(path, converted);

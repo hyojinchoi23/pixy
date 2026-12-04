@@ -3,11 +3,7 @@ use std::io::{self, Write};
 use indexmap::IndexMap;
 use pixy_ai::types::ThinkingLevel;
 
-use pixy_identity::{
-    CLI_UPDATE_COMMAND, CLI_UPDATE_SELF_DESCRIPTION, CLI_UPDATE_SELF_DESCRIPTION_LOWERCASE,
-    CLI_UPDATE_TARGETS_USAGE, ENV_OFFLINE, ENV_SELF_UPDATE_COMMAND, EnvKey,
-    product_env::current_env_name,
-};
+use pixy_identity::{ENV_OFFLINE, EnvKey, product_env::current_env_name};
 
 use crate::{
     config::AppConfig,
@@ -403,7 +399,7 @@ pub fn print_help(
             "  {app_name} install <source> [-l]     Install extension source and add to settings\n",
             "  {app_name} remove <source> [-l]      Remove extension source from settings\n",
             "  {app_name} uninstall <source> [-l]   Alias for remove\n",
-            "  {app_name} update {update_targets}   {update_self}, extensions, or model catalogs\n",
+            "  {app_name} update [source]   Update extensions or refresh model catalogs\n",
             "  {app_name} list                      List installed extensions from settings\n",
             "  {app_name} config [-l]               Open TUI to enable/disable package resources (Tab switches scope)\n",
             "  {app_name} auth <command>            Log in or out, print credentials, or check provider readiness\n",
@@ -519,9 +515,6 @@ pub fn print_help(
             "  # Add codemode to the default tools\n",
             "  {app_name} --tools +codemode\n",
             "\n",
-            "  # Codemode with only the tools of one MCP server\n",
-            "  {app_name} --tools read,bash,codemode,'mcp__radius__*'\n",
-            "\n",
             "  # Disable one tool while keeping the rest available\n",
             "  {app_name} --exclude-tools ask_question\n",
             "\n",
@@ -579,8 +572,6 @@ pub fn print_help(
             "  {env_session_dir:<32} - Session storage directory (overridden by --session-dir)\n",
             "  {env_package_dir}                   - Override package directory (for Nix/Guix store paths)\n",
             "  {env_offline}                       - Disable startup network operations when set to 1/true/yes\n",
-            "  {env_self_update}           - Command {update_command} runs to {update_self_lowercase} ({{packageName}}, {{version}}, {{installSpec}})\n",
-            "  PI_SHARE_VIEWER_URL              - Base URL for /share command (default: https://pi.dev/session/)\n",
             "\n",
             "Built-in Tool Names:\n",
             "  read       - Read file contents\n",
@@ -598,11 +589,6 @@ pub fn print_help(
         env_session_dir = env_session_dir,
         env_package_dir = current_env_name(EnvKey::PackageDir),
         env_offline = ENV_OFFLINE,
-        env_self_update = ENV_SELF_UPDATE_COMMAND,
-        update_targets = CLI_UPDATE_TARGETS_USAGE,
-        update_self = CLI_UPDATE_SELF_DESCRIPTION,
-        update_command = CLI_UPDATE_COMMAND,
-        update_self_lowercase = CLI_UPDATE_SELF_DESCRIPTION_LOWERCASE,
         extension_flags_text = extension_flags_text
     )
 }

@@ -33,8 +33,6 @@ pub mod project_trust;
 pub mod prompt_templates;
 pub mod provider_composer;
 pub mod provider_matching;
-pub mod radius;
-pub mod radius_mcp;
 mod remote_catalog_provider;
 mod resolve_config_value;
 pub use resolve_config_value::{resolve_config_value_or_throw, resolve_headers_or_throw};

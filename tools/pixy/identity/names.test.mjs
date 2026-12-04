@@ -53,10 +53,12 @@ test('renders only product values and escapes control characters for Rust', () =
   const rendered = renderRust([
     selfTarget,
     { id: 'external.candidate', kind: 'external', product: 'external-candidate', original: 'upstream', evidence: '' },
+    table.find(({ id }) => id === 'external.catalogVersionQuery'),
     { id: 'tui.marker', kind: 'marker', product: '\x1b_pixy:c\x07', original: '\x1b_pi:c\x07' },
   ]);
   assert.equal(rendered, [
     'pub const CLI_UPDATE_SELF_TARGET: &str = "pixy";',
+    'pub const EXTERNAL_CATALOG_VERSION_QUERY: &str = "pi-version";',
     'pub const TUI_MARKER: &str = "\\u{1b}_pixy:c\\u{7}";',
     '',
   ].join('\n'));

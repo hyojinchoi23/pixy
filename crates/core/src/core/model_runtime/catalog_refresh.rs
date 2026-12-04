@@ -14,16 +14,12 @@ use pixy_ai::{
     },
     env_api_keys::get_env_api_key,
     models::{ModelsPublication, PublishFn, RefreshModelsContext},
-    providers::{
-        openrouter::personalize_openrouter_catalog,
-        radius_config::{
-            DEFAULT_RADIUS_GATEWAY, get_radius_all_models_from_config, load_radius_gateway_config,
-            normalize_radius_gateway_url,
-        },
-    },
+    providers::openrouter::personalize_openrouter_catalog,
     types::AnyModel,
     utils::http::{Fetch, ReqwestFetch},
 };
+pub use pixy_identity::CATALOG_BASE_URL as DEFAULT_CATALOG_BASE_URL;
+use pixy_identity::EXTERNAL_CATALOG_VERSION_QUERY;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -36,19 +32,16 @@ use crate::{
         remote_catalog_provider::{CatalogMode, RestoredCatalog, restore_catalog},
         runtime_credentials::RuntimeCredentials,
     },
-    utils::{
-        management_http::{
-            FetchError, FetchRequest, FetchResponse, FetchRetryOptions, Fetcher, ReqwestFetcher,
-            fetch_with_retry,
-        },
-        pi_user_agent::get_pi_user_agent,
+    utils::management_http::{
+        FetchError, FetchRequest, FetchResponse, FetchRetryOptions, Fetcher, ReqwestFetcher,
+        fetch_with_retry,
     },
 };
 
-pub const DEFAULT_CATALOG_BASE_URL: &str = "https://pi.dev";
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(4);
 const REFRESH_INTERVAL_MS: f64 = 4.0 * 60.0 * 60.0 * 1000.0;
 const MODEL_TYPES: &str = "chat,image,classifier";
+const CATALOG_COMPATIBILITY_VERSION: &str = "1.7.1";
 
 #[derive(Clone, Default)]
 pub struct CatalogRefreshOptions {
@@ -73,7 +66,6 @@ pub struct CatalogOutcome {
 
 struct Job {
     provider: ModelProvider,
-    gateway: Option<String>,
     base_url: Option<String>,
     mode: CatalogMode,
 }
@@ -112,43 +104,14 @@ impl ModelRuntime {
     }
 
     fn catalog_jobs(&self) -> Vec<Job> {
-        let radius_gateway = |id: &str| {
-            let config = self.config.get_provider(id)?;
-            (config.oauth.is_some())
-                .then(|| config.base_url.clone())
-                .flatten()
-                .map(|url| {
-                    let trimmed = url.trim_end_matches('/');
-                    trimmed.strip_suffix("/v1").unwrap_or(trimmed).to_owned()
-                })
-        };
-        let mut jobs: Vec<Job> = self
-            .builtins
+        self.builtins
             .values()
             .map(|provider| Job {
-                gateway: radius_gateway(&provider.id),
                 base_url: self.config_base_url(&provider.id),
-                mode: super::catalog_mode(&self.config, &provider.id),
+                mode: super::catalog_mode(&provider.id),
                 provider: provider.clone(),
             })
-            .collect();
-        for id in self.config.get_provider_ids() {
-            if self.builtins.contains_key(id) {
-                continue;
-            }
-            let Some(gateway) = radius_gateway(id) else {
-                continue;
-            };
-            if let Some(provider) = self.providers.get(id) {
-                jobs.push(Job {
-                    provider: provider.clone(),
-                    gateway: Some(gateway),
-                    base_url: self.config_base_url(id),
-                    mode: super::catalog_mode(&self.config, id),
-                });
-            }
-        }
-        jobs
+            .collect()
     }
 
     pub fn apply_catalog_refresh(&mut self, outcome: CatalogOutcome) {
@@ -177,7 +140,7 @@ impl ModelRuntime {
                 .get(&id)
                 .map(|provider| (provider.models.clone(), provider.other_models.clone()))
                 .unwrap_or_default();
-            let mode = super::catalog_mode(&self.config, &id);
+            let mode = super::catalog_mode(&id);
             match restore_catalog(&id, mode, &baseline, &baseline_other, entry) {
                 Ok(Some(restored)) => {
                     self.local_catalogs.insert(id, restored);
@@ -192,7 +155,7 @@ impl ModelRuntime {
         changed
     }
 
-    /// Reads the local catalogs, then asks pi.dev (and OpenRouter, Radius) for newer ones and
+    /// Reads the local catalogs, then asks pi.dev and OpenRouter for newer ones and
     /// applies what came back. Per-provider failures are returned, not raised.
     pub async fn refresh_catalogs(
         &mut self,
@@ -269,7 +232,7 @@ pub(super) async fn read_local_catalog(
             runtime.models_store.clone(),
             builtin.models.clone(),
             builtin.other_models.clone(),
-            super::catalog_mode(&runtime.config, id),
+            super::catalog_mode(id),
             runtime
                 .catalog_generations
                 .lock()
@@ -405,7 +368,19 @@ fn catalog_url(base: &str, provider_id: &str) -> Result<String, AuthError> {
         .map_err(|()| source_error("Invalid catalog URL"))?
         .clear()
         .extend(["api", "models", "providers", provider_id]);
-    url.query_pairs_mut().append_pair("types", MODEL_TYPES);
+    let base_query: Vec<_> = url
+        .query_pairs()
+        .into_owned()
+        .filter(|(key, _)| key != EXTERNAL_CATALOG_VERSION_QUERY)
+        .collect();
+    url.query_pairs_mut()
+        .clear()
+        .extend_pairs(base_query)
+        .append_pair("types", MODEL_TYPES)
+        .append_pair(
+            EXTERNAL_CATALOG_VERSION_QUERY,
+            CATALOG_COMPATIBILITY_VERSION,
+        );
     Ok(url.to_string())
 }
 
@@ -497,7 +472,10 @@ impl CatalogRefresher {
         let mut request = FetchRequest::new(catalog_url(base, provider_id)?);
         request.headers = vec![
             ("accept".into(), "application/json".into()),
-            ("User-Agent".into(), get_pi_user_agent(&self.version)),
+            (
+                "User-Agent".into(),
+                pixy_ai::utils::identity::versioned_product_user_agent(&self.version),
+            ),
         ];
         if let Some(validator) = validator {
             request
@@ -706,44 +684,6 @@ impl CatalogRefresher {
         Ok(Update::Entry(entry))
     }
 
-    async fn refresh_radius(
-        &self,
-        provider: &ModelProvider,
-        gateway: Option<&str>,
-        options: &CatalogRefreshOptions,
-        provider_fetch: &dyn Fetch,
-    ) -> AuthResultValue<Update> {
-        let id = provider.id.as_str();
-        let signal = &options.signal;
-        let Some(credential) = self.refresh_credential(provider, signal).await? else {
-            return Ok(Update::Unchanged);
-        };
-        let api_key = match &credential {
-            Credential::ApiKey(key) => key.key.clone(),
-            Credential::OAuth(oauth) => Some(oauth.access.clone()),
-        };
-        let gateway = normalize_radius_gateway_url(gateway.unwrap_or(DEFAULT_RADIUS_GATEWAY));
-        let config =
-            load_radius_gateway_config(&gateway, api_key.as_deref(), signal, provider_fetch)
-                .await
-                .map_err(source_error)?;
-        if signal.is_cancelled() {
-            return Ok(Update::Unchanged);
-        }
-        let entry = ModelsStoreEntry {
-            models: get_radius_all_models_from_config(id, &config)
-                .iter()
-                .filter_map(|model| serde_json::to_value(model).ok())
-                .collect(),
-            last_modified: None,
-            checked_at: Some(now_ms()),
-            etag: None,
-        };
-        self.validate(provider, CatalogMode::Gateway, &entry)?;
-        self.write(id, &entry, signal).await?;
-        Ok(Update::Entry(entry))
-    }
-
     pub async fn run(mut self, options: CatalogRefreshOptions) -> CatalogOutcome {
         let default_fetcher: Arc<dyn Fetcher>;
         let fetcher: &dyn Fetcher = match &options.fetcher {
@@ -843,11 +783,6 @@ impl CatalogRefresher {
                 }
             };
             let result = async {
-                if job.mode == CatalogMode::Gateway {
-                    return self
-                        .refresh_radius(provider, job.gateway.as_deref(), &options, provider_fetch)
-                        .await;
-                }
                 if job.mode == CatalogMode::Personalized {
                     return self
                         .refresh_openrouter(

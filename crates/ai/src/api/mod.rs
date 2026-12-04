@@ -16,9 +16,6 @@ pub mod openai_decisions;
 pub mod openai_responses;
 pub mod openrouter_chat_images;
 pub mod openrouter_images;
-pub mod pi_decision;
-pub mod pi_image;
-pub mod pi_messages;
 pub mod system_one_shared;
 pub mod typesafe_system_one;
 

@@ -19,8 +19,6 @@ use pixy_core::{
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
-use crate::fake_http::{Response, Server};
-
 static ONE_LOGIN_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Default)]
@@ -129,142 +127,13 @@ async fn login(
             runtime,
             terminal,
             app_name: "pixy".into(),
-            config_dir_name: ".pixy".into(),
             agent_dir: root.join("agent"),
-            cwd: root.join("project"),
             device_id: Arc::new(|| "device-1".into()),
             signal: CancellationToken::new(),
             offline,
         },
     )
     .await
-}
-
-pub(crate) fn gateway() -> Server {
-    let polls = Arc::new(Mutex::new(0));
-    Server::start(
-        move |request| match (request.method.as_str(), request.path.as_str()) {
-            ("POST", "/v1/oauth/device") => Response::json(
-                200,
-                serde_json::json!({
-                    "device_code": "dev-123",
-                    "user_code": "ABCD-1234",
-                    "verification_uri": "https://example.com/verify",
-                    "expires_in": 60,
-                    "interval": 1,
-                }),
-            ),
-            ("POST", "/v1/oauth/token") => {
-                let mut count = polls.lock().unwrap();
-                *count += 1;
-                if *count == 1 {
-                    Response::json(400, serde_json::json!({"error": "authorization_pending"}))
-                } else {
-                    Response::json(
-                        200,
-                        serde_json::json!({
-                            "access_token": "radius-access",
-                            "refresh_token": "radius-refresh",
-                            "expires_in": 3600,
-                            "scope": "gateway offline_access",
-                        }),
-                    )
-                }
-            }
-            ("GET", "/v1/config") => Response::json(
-                200,
-                serde_json::json!({
-                    "baseUrl": "https://gateway.invalid/v1",
-                    "models": [{
-                        "id": "gw-model",
-                        "name": "Gateway Model",
-                        "reasoning": true,
-                        "input": ["text"],
-                        "contextWindow": 1000,
-                        "maxTokens": 100,
-                        "cost": {"input": 1, "output": 1, "cacheRead": 0, "cacheWrite": 0},
-                    }],
-                }),
-            ),
-            _ => Response::json(404, serde_json::json!({})),
-        },
-    )
-}
-
-pub(crate) fn write_radius_models(root: &Path, server: &Server) {
-    let agent = root.join("agent");
-    fs::create_dir_all(&agent).unwrap();
-    let models = serde_json::json!({"providers": {"radius": {
-        "name": "Radius",
-        "baseUrl": format!("{}/v1", server.url()),
-        "oauth": "radius",
-    }}});
-    fs::write(agent.join("models.json"), models.to_string()).unwrap();
-}
-
-#[tokio::test]
-async fn signs_in_with_a_device_code_against_a_fake_gateway_and_configures_radius_mcp() {
-    let dir = TempDir::new().unwrap();
-    let server = gateway();
-    write_radius_models(dir.path(), &server);
-    let runtime = runtime(dir.path()).await;
-    let terminal = Scripted::new(&[]);
-
-    let code = login(
-        dir.path(),
-        &runtime,
-        terminal.clone(),
-        &["radius", "--no-browser"],
-        false,
-    )
-    .await;
-
-    let lines = terminal.lines.lock().unwrap().clone();
-    let errors = terminal.errors.lock().unwrap().clone();
-    assert_eq!(
-        code,
-        0,
-        "{lines:?} {errors:?} {:?}",
-        terminal.prompts.lock().unwrap()
-    );
-    assert!(
-        lines.iter().any(|line| line.contains("ABCD-1234")),
-        "{lines:?}"
-    );
-    assert!(
-        lines
-            .iter()
-            .any(|line| line == "Waiting for authentication...")
-    );
-    assert!(
-        lines
-            .iter()
-            .any(|line| line.starts_with("Logged in to Radius. Credentials saved to")),
-        "{lines:?}"
-    );
-    assert!(terminal.opened.lock().unwrap().is_empty());
-    let auth: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(dir.path().join("agent/auth.json")).unwrap())
-            .unwrap();
-    assert_eq!(auth["radius"]["type"], "oauth");
-    assert_eq!(auth["radius"]["access"], "radius-access");
-    let mcp: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(dir.path().join("agent/mcp.json")).unwrap())
-            .unwrap();
-    assert_eq!(mcp["mcpServers"]["radius"]["auth"]["provider"], "radius");
-    assert_eq!(
-        mcp["mcpServers"]["radius"]["url"],
-        format!("{}/mcp", server.url())
-    );
-    assert!(
-        lines
-            .iter()
-            .any(|line| line.starts_with("Added MCP server \"radius\"")),
-        "{lines:?}"
-    );
-    let store = fs::read_to_string(dir.path().join("agent/models-store.json")).unwrap();
-    assert!(store.contains("gw-model"), "{store}");
-    assert!(server.seen().contains(&"GET /v1/config".to_owned()));
 }
 
 #[tokio::test]
@@ -406,9 +275,7 @@ async fn cancels_the_login_on_sigint() {
             runtime: &runtime,
             terminal,
             app_name: "pixy".into(),
-            config_dir_name: ".pixy".into(),
             agent_dir: dir.path().join("agent"),
-            cwd: dir.path().join("project"),
             device_id: Arc::new(|| "device-1".into()),
             signal: signal.clone(),
             offline: true,
@@ -495,9 +362,7 @@ fn gated_options<'a>(
         runtime,
         terminal,
         app_name: "pixy".into(),
-        config_dir_name: ".pixy".into(),
         agent_dir: root.join("agent"),
-        cwd: root.join("project"),
         device_id: Arc::new(|| "device-1".into()),
         signal: CancellationToken::new(),
         offline: true,
@@ -715,7 +580,7 @@ async fn answers_two_prompts_from_one_piped_stdin_chunk() {
 mod scripted_providers {
     use std::{
         collections::VecDeque,
-        path::{Path, PathBuf},
+        path::Path,
         sync::{Arc, Mutex},
     };
 
@@ -1090,7 +955,7 @@ mod scripted_providers {
         runtime: parking_lot::Mutex<ModelRuntime>,
     }
 
-    async fn setup_with_id(auth: ProviderAuth, provider_id: &str) -> Setup {
+    async fn setup(auth: ProviderAuth) -> Setup {
         let dir = TempDir::new().unwrap();
         let credentials = storage([]);
         let mut runtime = ModelRuntime::create(
@@ -1104,18 +969,14 @@ mod scripted_providers {
         )
         .await
         .unwrap();
-        let mut provider = ModelProvider::new(provider_id, "Login Test", auth);
-        provider.models = vec![Arc::new(model(model_value(provider_id, "test-model")))];
+        let mut provider = ModelProvider::new(PROVIDER_ID, "Login Test", auth);
+        provider.models = vec![Arc::new(model(model_value(PROVIDER_ID, "test-model")))];
         runtime.register_native_provider(provider).unwrap();
         Setup {
             dir,
             credentials,
             runtime: parking_lot::Mutex::new(runtime),
         }
-    }
-
-    async fn setup(auth: ProviderAuth) -> Setup {
-        setup_with_id(auth, PROVIDER_ID).await
     }
 
     async fn run_with(
@@ -1133,9 +994,7 @@ mod scripted_providers {
                 runtime: &setup.runtime,
                 terminal,
                 app_name: APP_EXECUTABLE.into(),
-                config_dir_name: ".pi".into(),
                 agent_dir: agent_dir.to_owned(),
-                cwd: PathBuf::from("/nonexistent-cwd"),
                 device_id: Arc::new(|| "device".into()),
                 signal,
                 offline: false,
@@ -1575,115 +1434,5 @@ mod scripted_providers {
         );
         assert_eq!(terminal.errors(), ["Login cancelled."]);
         assert!(stored(&setup, PROVIDER_ID).await.is_none());
-    }
-
-    async fn keeps_unrelated_mcp_servers_when_occupied(fallback: &str) {
-        let setup = setup_with_id(
-            ProviderAuth {
-                api_key: api_key(KeyLogin::Secret),
-                oauth: None,
-            },
-            "radius",
-        )
-        .await;
-        let agent_dir = TempDir::new().unwrap();
-        let mcp_path = agent_dir.path().join("mcp.json");
-        let mut servers = serde_json::json!({
-            "radius": { "command": "original-one" },
-            "radius-mcp-2": { "command": "original-three" },
-        });
-        servers[fallback] = serde_json::json!({ "command": "original-two" });
-        std::fs::write(
-            &mcp_path,
-            serde_json::json!({ "mcpServers": servers }).to_string(),
-        )
-        .unwrap();
-        let terminal = Script::new(&["sk-test"]);
-        assert_eq!(
-            run_with(
-                &setup,
-                &["radius"],
-                terminal.clone(),
-                CancellationToken::new(),
-                agent_dir.path()
-            )
-            .await,
-            0
-        );
-        let written: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&mcp_path).unwrap()).unwrap();
-        let mut expected = servers.clone();
-        expected["radius-mcp-3"] = serde_json::json!({ "url": "https://radius.pi.dev/mcp", "auth": { "provider": "radius" } });
-        assert_eq!(written["mcpServers"], expected);
-        assert!(terminal.lines().contains(&format!(
-            "Added MCP server \"radius-mcp-3\" in {} to use the Login Test login.",
-            mcp_path.display()
-        )));
-    }
-
-    #[tokio::test]
-    async fn keeps_unrelated_mcp_servers_when_radius_dash_mcp_is_occupied() {
-        keeps_unrelated_mcp_servers_when_occupied("radius-mcp").await;
-    }
-
-    #[tokio::test]
-    async fn keeps_unrelated_mcp_servers_when_radius_underscore_mcp_is_occupied() {
-        keeps_unrelated_mcp_servers_when_occupied("radius_mcp").await;
-    }
-
-    #[tokio::test]
-    async fn configures_the_radius_mcp_server_without_asking_once() {
-        let setup = setup_with_id(
-            ProviderAuth {
-                api_key: api_key(KeyLogin::Secret),
-                oauth: None,
-            },
-            "radius",
-        )
-        .await;
-        let agent_dir = TempDir::new().unwrap();
-        let mcp_path = agent_dir.path().join("mcp.json");
-        let first = Script::new(&["sk-test"]);
-        assert_eq!(
-            run_with(
-                &setup,
-                &["radius"],
-                first.clone(),
-                CancellationToken::new(),
-                agent_dir.path()
-            )
-            .await,
-            0
-        );
-        assert_eq!(first.questions(), ["Enter Login Test API key: "]);
-        assert!(first.lines().contains(&format!(
-            "Added MCP server \"radius\" in {} to use the Login Test login.",
-            mcp_path.display()
-        )));
-        let written: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&mcp_path).unwrap()).unwrap();
-        assert_eq!(
-            written["mcpServers"]["radius"]["auth"],
-            serde_json::json!({ "provider": "radius" })
-        );
-
-        let second = Script::new(&["sk-test"]);
-        assert_eq!(
-            run_with(
-                &setup,
-                &["radius"],
-                second.clone(),
-                CancellationToken::new(),
-                agent_dir.path()
-            )
-            .await,
-            0
-        );
-        assert!(
-            !second
-                .lines()
-                .iter()
-                .any(|line| line.contains("MCP server"))
-        );
     }
 }

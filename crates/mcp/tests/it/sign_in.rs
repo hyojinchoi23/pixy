@@ -98,13 +98,16 @@ fn oauth_failure(error: &McpFailure) -> OAuthFailure {
 #[tokio::test]
 async fn completes_in_a_second_call_with_the_same_store_and_a_persisted_redirect() {
     let server = AuthorizationServer::start(ServerOptions::default());
-    let options = sign_in_options(
+    let mut options = sign_in_options(
         &server,
         McpOAuthSettings {
             scope: Some("issues:read".into()),
             ..McpOAuthSettings::default()
         },
     );
+
+    let client_uri = "https://example.test/mcp-client";
+    options.client_uri = Some(client_uri.to_owned());
 
     let started = start_redirect(&options).await;
     let authorization: McpSignInRedirect =
@@ -117,6 +120,7 @@ async fn completes_in_a_second_call_with_the_same_store_and_a_persisted_redirect
     let registrations = server.registrations();
     assert_eq!(registrations.len(), 1);
     assert_eq!(registrations[0]["client_name"], json!("app"));
+    assert_eq!(registrations[0]["client_uri"], client_uri);
     assert_eq!(registrations[0]["redirect_uris"], json!([ROUTE]));
     assert_eq!(registrations[0]["application_type"], json!("web"));
 

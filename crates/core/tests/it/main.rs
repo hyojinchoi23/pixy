@@ -130,7 +130,6 @@ mod print_mode;
 mod project_trust_saved_decision;
 mod prompt_templates;
 mod provider_matching;
-mod radius;
 mod read_streaming;
 mod read_tool;
 mod remote_catalog_provider;

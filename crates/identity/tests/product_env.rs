@@ -187,11 +187,9 @@ fn core_options_request_only_product_keys() {
     for key in [
         EnvKey::Offline,
         EnvKey::SelfUpdateCommand,
-        EnvKey::SkipVersionCheck,
         EnvKey::StartupBenchmark,
         EnvKey::Timing,
         EnvKey::Experimental,
-        EnvKey::RadiusGateway,
         EnvKey::CodemodeMaxWorkers,
         EnvKey::ClearOnShrink,
         EnvKey::HardwareCursor,

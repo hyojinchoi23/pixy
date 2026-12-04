@@ -34,6 +34,7 @@ pub struct McpSignInOptions {
     pub store: Arc<dyn McpOAuthServerStore>,
     pub settings: McpOAuthSettings,
     pub client_name: String,
+    pub client_uri: Option<String>,
     pub client_metadata_documents: Option<Arc<dyn McpClientMetadataDocuments>>,
     /// How requests reach the network. Default: a new reqwest client.
     pub fetch: Option<SharedFetch>,
@@ -60,6 +61,7 @@ impl McpSignInOptions {
             store,
             settings: McpOAuthSettings::default(),
             client_name: client_name.into(),
+            client_uri: None,
             client_metadata_documents: None,
             fetch: None,
             redirect_url: redirect_url.into(),
@@ -74,6 +76,7 @@ impl McpSignInOptions {
             store: self.store.clone(),
             settings: self.settings.clone(),
             client_name: self.client_name.clone(),
+            client_uri: self.client_uri.clone(),
             client_metadata_documents: self.client_metadata_documents.clone(),
             fetch: self.fetch.clone(),
         }

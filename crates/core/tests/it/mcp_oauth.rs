@@ -11,7 +11,7 @@ use pixy_core::{
     core::auth_storage::InMemoryAuthStorageBackend,
     extensions::mcp::oauth::{
         McpAuthProviderParams, McpOAuthCredentialStore, McpSignInPrompt, SignInMcpServerOptions,
-        create_pi_mcp_auth_provider, sign_in_mcp_server,
+        create_app_mcp_auth_provider, sign_in_mcp_server,
     },
 };
 use pixy_mcp::{
@@ -24,7 +24,6 @@ use pixy_mcp::{
     protocol::jsonrpc::McpFailure,
 };
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::mcp_oauth_support::{AuthorizationServer, ServerOptions};
 
@@ -223,7 +222,6 @@ fn options(
         challenge: None,
         prompt,
         signal: None,
-        app_name: "pi".to_owned(),
         fetch: Some(server.fetch()),
     }
 }
@@ -254,12 +252,11 @@ impl SignedIn {
             Some(self.lock_dir.path().to_owned()),
         ));
         let server_store = store.for_server("test", &self.server.server_url());
-        let provider = create_pi_mcp_auth_provider(McpAuthProviderParams {
+        let provider = create_app_mcp_auth_provider(McpAuthProviderParams {
             server_url: self.server.server_url(),
             store: server_store.clone(),
             settings: Arc::new(|| Ok(McpOAuthSettings::default())),
             on_challenge: Arc::new(|_| {}),
-            app_name: "pi".to_owned(),
             fetch: Some(self.server.fetch()),
         });
         (server_store, provider)
@@ -561,15 +558,13 @@ impl Documents {
     }
 
     async fn sign_in(&self, settings: McpOAuthSettings) -> Result<(), McpFailure> {
-        self.sign_in_with(settings, browser(&self.server)).await
-    }
-
-    async fn sign_in_with(
-        &self,
-        settings: McpOAuthSettings,
-        prompt: Arc<dyn McpSignInPrompt>,
-    ) -> Result<(), McpFailure> {
-        sign_in_mcp_server(options(&self.server, self.store.clone(), prompt, settings)).await
+        sign_in_mcp_server(options(
+            &self.server,
+            self.store.clone(),
+            browser(&self.server),
+            settings,
+        ))
+        .await
     }
 }
 
@@ -607,54 +602,26 @@ async fn registers_dynamically_with_dcr_even_when_the_server_supports_documents(
 }
 
 #[tokio::test]
-async fn uses_pi_s_document_by_default_when_authorization_responses_name_their_issuer() {
-    let documents = Documents::start(ServerOptions {
+async fn registers_with_pixy_metadata_when_the_server_supports_documents() {
+    let server = Documents::start(ServerOptions {
         cimd: true,
         iss_parameter: true,
         ..ServerOptions::default()
     });
-    documents
-        .sign_in(McpOAuthSettings::default())
-        .await
-        .unwrap();
-    let authorization = documents.server.authorizations()[0].clone();
+    server.sign_in(McpOAuthSettings::default()).await.unwrap();
+    let registrations = server.server.registrations();
+    assert_eq!(registrations.len(), 1);
     assert_eq!(
-        param(&authorization, "client_id"),
-        "https://pi.dev/oauth/client.json"
+        registrations[0]["client_name"],
+        pixy_identity::MCP_CLIENT_NAME
     );
-    let redirect = url::Url::parse(&param(&authorization, "redirect_uri")).unwrap();
     assert_eq!(
-        format!("{}{}", redirect.host_str().unwrap(), redirect.path()),
-        "127.0.0.1/callback"
+        registrations[0]["client_uri"],
+        pixy_identity::PROVIDER_ATTRIBUTION_URL
     );
-    assert!(redirect.port().is_some());
-    assert!(documents.server.registrations().is_empty());
-    let requests = documents.server.token_requests();
     assert_eq!(
-        param(&requests[0], "client_id"),
-        "https://pi.dev/oauth/client.json"
-    );
-    assert_eq!(param(&requests[0], "redirect_uri"), redirect.as_str());
-    assert!(
-        documents
-            .store
-            .load()
-            .await
-            .unwrap()
-            .unwrap()
-            .client_information
-            .is_none()
-    );
-    documents
-        .sign_in(McpOAuthSettings::default())
-        .await
-        .unwrap();
-    assert_eq!(documents.server.authorizations().len(), 1);
-    let requests = documents.server.token_requests();
-    assert_eq!(param(&requests[1], "grant_type"), "refresh_token");
-    assert_eq!(
-        param(&requests[1], "client_id"),
-        "https://pi.dev/oauth/client.json"
+        param(&server.server.authorizations()[0], "client_id"),
+        "client-1"
     );
 }
 
@@ -717,154 +684,21 @@ async fn keeps_a_registered_client_by_default() {
 }
 
 #[tokio::test]
-async fn uses_a_document_and_callback_path_specific_to_the_mcp_server_without_the_iss_parameter() {
+async fn rejects_cimd_without_contacting_the_authorization_server() {
     let documents = Documents::start(ServerOptions {
         cimd: true,
-        iss_parameter: false,
         ..ServerOptions::default()
     });
-    documents.sign_in(cimd()).await.unwrap();
-    let digest = Sha256::digest(documents.server.server_url().as_bytes());
-    let id = base64::Engine::encode(
-        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
-        &digest[..9],
-    );
-    let authorization = documents.server.authorizations()[0].clone();
+    let error = documents.sign_in(cimd()).await.unwrap_err();
     assert_eq!(
-        param(&authorization, "client_id"),
-        format!("https://pi.dev/oauth/{id}/client.json")
-    );
-    let redirect = url::Url::parse(&param(&authorization, "redirect_uri")).unwrap();
-    assert_eq!(redirect.path(), format!("/callback/{id}"));
-    assert!(documents.server.registrations().is_empty());
-    assert_eq!(
-        param(&documents.server.token_requests()[0], "redirect_uri"),
-        redirect.as_str()
-    );
-}
-
-#[tokio::test]
-async fn replaces_a_registered_client_when_switching_to_the_document() {
-    let documents = Documents::start(ServerOptions {
-        cimd: true,
-        iss_parameter: true,
-        ..ServerOptions::default()
-    });
-    documents.sign_in(dcr()).await.unwrap();
-    assert_eq!(
-        documents
-            .store
-            .load()
-            .await
-            .unwrap()
-            .unwrap()
-            .client_information
-            .unwrap()
-            .client_id,
-        "client-1"
-    );
-    documents.sign_in(cimd()).await.unwrap();
-    let ids: Vec<String> = documents
-        .server
-        .authorizations()
-        .iter()
-        .map(|authorization| param(authorization, "client_id"))
-        .collect();
-    assert_eq!(ids, ["client-1", "https://pi.dev/oauth/client.json"]);
-    assert!(
-        documents
-            .store
-            .load()
-            .await
-            .unwrap()
-            .unwrap()
-            .client_information
-            .is_none()
-    );
-}
-
-#[tokio::test]
-async fn fails_instead_of_registering_when_the_server_does_not_support_documents() {
-    let documents = Documents::start(ServerOptions {
-        cimd: false,
-        iss_parameter: true,
-        ..ServerOptions::default()
-    });
-    let error = documents.sign_in(cimd()).await.err().unwrap();
-    assert!(
-        error
-            .message()
-            .contains("does not support Client ID Metadata Documents"),
-        "{}",
-        error.message()
-    );
-    assert!(documents.server.registrations().is_empty());
-}
-
-#[tokio::test]
-async fn accepts_the_authorization_response_only_on_the_server_specific_redirect_uri() {
-    let documents = Documents::start(ServerOptions {
-        cimd: true,
-        redirect_path: Some("/callback"),
-        ..ServerOptions::default()
-    });
-    let error = documents.sign_in(cimd()).await.err().unwrap();
-    assert!(
-        error.message().contains("arrived on another redirect URI"),
-        "{}",
-        error.message()
-    );
-
-    struct Paste {
-        shown: parking_lot::Mutex<Option<url::Url>>,
-    }
-    impl McpSignInPrompt for Paste {
-        fn show_authorization_url(&self, url: &url::Url) {
-            *self.shown.lock() = Some(url.clone());
-        }
-
-        fn prompt_for_redirect_url(
-            &self,
-            _signal: AbortSignal,
-        ) -> BoxFuture<'static, Option<String>> {
-            let shown = self.shown.lock().clone().unwrap();
-            async move {
-                let pair = |name: &str| {
-                    shown
-                        .query_pairs()
-                        .find(|(key, _)| key == name)
-                        .map(|(_, value)| value.into_owned())
-                        .unwrap_or_default()
-                };
-                let mut redirect = url::Url::parse(&pair("redirect_uri")).unwrap();
-                redirect.set_path("/callback");
-                redirect.set_query(Some(&format!("code=code-1&state={}", pair("state"))));
-                Some(redirect.to_string())
-            }
-            .boxed()
-        }
-    }
-    let by_paste = Documents::start(ServerOptions {
-        cimd: true,
-        ..ServerOptions::default()
-    });
-    let error = by_paste
-        .sign_in_with(
-            cimd(),
-            Arc::new(Paste {
-                shown: parking_lot::Mutex::new(None),
-            }),
+        error.message(),
+        format!(
+            "{} does not publish OAuth Client ID Metadata Documents. Use oauth.clientRegistration \"dcr\" or configure a client ID.",
+            pixy_identity::APP_DISPLAY_NAME,
         )
-        .await
-        .err()
-        .unwrap();
-    assert!(
-        error
-            .message()
-            .contains("does not match this sign-in's redirect URI"),
-        "{}",
-        error.message()
     );
+    assert!(documents.server.authorizations().is_empty());
+    assert!(documents.server.registrations().is_empty());
 }
 
 struct FailingWrites {

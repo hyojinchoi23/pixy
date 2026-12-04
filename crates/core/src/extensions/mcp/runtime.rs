@@ -38,7 +38,7 @@ use super::{
         McpServerEntry, config_auth_provider, config_is_http, config_protocol, config_timeout,
     },
     log::McpServerLog,
-    oauth::{McpAuthProviderParams, McpOAuthCredentialStore, create_pi_mcp_auth_provider},
+    oauth::{McpAuthProviderParams, McpOAuthCredentialStore, create_app_mcp_auth_provider},
     resources::McpResourceServer,
     tools::McpToolCaller,
 };
@@ -378,7 +378,7 @@ impl McpServerConnection {
                 (Some(url), _) => {
                     let settings_weak = weak.clone();
                     let challenge_weak = weak.clone();
-                    Some(ConnAuth::Oauth(create_pi_mcp_auth_provider(
+                    Some(ConnAuth::Oauth(create_app_mcp_auth_provider(
                         McpAuthProviderParams {
                             server_url: url.clone(),
                             store: options.credentials.for_server(&entry.name, url),
@@ -393,7 +393,6 @@ impl McpServerConnection {
                                     inner.state.lock().challenge = Some(challenge);
                                 }
                             }),
-                            app_name: options.environment.app_config().app_name().to_owned(),
                             fetch: environment_fetch(&options.fetch, &options.environment),
                         },
                     )))
@@ -714,8 +713,10 @@ impl McpServerConnection {
         connect_timeout_ms: Option<u64>,
     ) -> Result<Arc<McpClient>, McpFailure> {
         let timeout_ms = self.timeout_ms();
-        let mut options =
-            McpClientOptions::new("pi", self.inner.environment.app_config().version());
+        let mut options = McpClientOptions::new(
+            pixy_identity::MCP_CLIENT_NAME,
+            self.inner.environment.app_config().version(),
+        );
         options.protocol = protocol;
         options.request_timeout_ms = Some(timeout_ms);
         options.connect_timeout_ms = connect_timeout_ms.map(|value| value.min(timeout_ms));

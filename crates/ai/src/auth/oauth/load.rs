@@ -3,21 +3,13 @@ use std::sync::Arc;
 use crate::auth::types::{AuthContext, AuthFuture, OAuthAuth};
 
 use super::{
-    anthropic::AnthropicOAuth,
-    github_copilot::GitHubCopilotOAuth,
-    kimi_coding::KimiCodingOAuth,
-    meta::MetaOAuth,
-    openai_chatgpt::OpenAIChatGPTOAuth,
-    openai_codex::OpenAICodexOAuth,
-    openrouter::OpenRouterOAuth,
-    radius::{RadiusOAuth, RadiusOAuthOptions},
-    xai::XaiOAuth,
+    anthropic::AnthropicOAuth, github_copilot::GitHubCopilotOAuth, kimi_coding::KimiCodingOAuth,
+    meta::MetaOAuth, openai_chatgpt::OpenAIChatGPTOAuth, openai_codex::OpenAICodexOAuth,
+    openrouter::OpenRouterOAuth, xai::XaiOAuth,
 };
 
 pub type OAuthFlow = Arc<dyn OAuthAuth>;
 pub type OAuthFlowLoader = Arc<dyn Fn() -> AuthFuture<'static, OAuthFlow> + Send + Sync>;
-pub type RadiusOAuthLoader =
-    Arc<dyn Fn(RadiusOAuthOptions) -> AuthFuture<'static, OAuthFlow> + Send + Sync>;
 pub type KnownModel = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 #[derive(Clone)]
@@ -30,7 +22,6 @@ pub struct OAuthFlowLoaders {
     pub kimi_coding: OAuthFlowLoader,
     pub meta: OAuthFlowLoader,
     pub xai: OAuthFlowLoader,
-    pub radius: RadiusOAuthLoader,
 }
 
 fn loader<T: OAuthAuth + 'static>(
@@ -66,14 +57,6 @@ impl OAuthFlowLoaders {
             kimi_coding: context_loader(&context, KimiCodingOAuth::system),
             meta: context_loader(&context, MetaOAuth::system),
             xai: context_loader(&context, XaiOAuth::system),
-            radius: {
-                let context = context.clone();
-                Arc::new(move |options| {
-                    let result = RadiusOAuth::system(options, &*context)
-                        .map(|flow| Arc::new(flow) as OAuthFlow);
-                    Box::pin(async move { result })
-                })
-            },
         }
     }
 
@@ -107,9 +90,5 @@ impl OAuthFlowLoaders {
 
     pub fn load_xai_oauth(&self) -> AuthFuture<'static, OAuthFlow> {
         (self.xai)()
-    }
-
-    pub fn load_radius_oauth(&self, options: RadiusOAuthOptions) -> AuthFuture<'static, OAuthFlow> {
-        (self.radius)(options)
     }
 }

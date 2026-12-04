@@ -726,7 +726,6 @@ mod builtin_methods {
                 "openrouter",
                 oauth("openrouter-key", "", 9_007_199_254_740_991.0),
             ),
-            ("radius", oauth("radius-access", "radius-refresh", later())),
         ])
         .await;
 
@@ -734,7 +733,5 @@ mod builtin_methods {
         assert!(runtime.is_using_subscription("anthropic"));
         assert!(runtime.is_using_oauth("openrouter"));
         assert!(!runtime.is_using_subscription("openrouter"));
-        assert!(runtime.is_using_oauth("radius"));
-        assert!(!runtime.is_using_subscription("radius"));
     }
 }

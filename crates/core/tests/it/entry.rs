@@ -1200,39 +1200,6 @@ async fn reads_at_files_from_the_folder_the_command_ran_in() {
 }
 
 #[tokio::test]
-async fn sends_auth_login_requests_through_the_global_http_proxy() {
-    let dir = TempDir::new().unwrap();
-    let gateway = crate::auth_login::gateway();
-    crate::auth_login::write_radius_models(dir.path(), &gateway);
-    let (proxy_port, proxied) = tunnel_proxy();
-    write_global_settings(
-        dir.path(),
-        serde_json::json!({"httpProxy": format!("http:{}127.0.0.1:{proxy_port}", "//")}),
-    );
-
-    let run = run(
-        request(
-            dir.path(),
-            &["auth", "login", "radius", "--no-browser"],
-            true,
-        ),
-        never_read(),
-    )
-    .await;
-
-    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
-    let connects: Vec<String> = proxied.try_iter().collect();
-    assert!(!connects.is_empty());
-    assert!(
-        connects
-            .iter()
-            .all(|line| line.starts_with("CONNECT 127.0.0.1:")),
-        "{connects:?}"
-    );
-    assert!(gateway.seen().contains(&"POST /v1/oauth/device".to_owned()));
-}
-
-#[tokio::test]
 async fn refreshes_model_catalogs_through_the_global_http_proxy() {
     let dir = TempDir::new().unwrap();
     let (proxy_port, proxied) = tunnel_proxy();

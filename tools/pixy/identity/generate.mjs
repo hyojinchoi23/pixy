@@ -25,6 +25,10 @@ function rustName(id) {
   return id.replaceAll('.', '_').replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
 }
 
+function emitsRustConstant({ kind, evidence }) {
+  return kind !== 'external' || Boolean(evidence.trim());
+}
+
 function unique(seen, value, label, id) {
   if (seen.has(value)) throw new Error('duplicate ' + label + ' ' + JSON.stringify(value) + ' at ' + id);
   seen.add(value);
@@ -64,9 +68,8 @@ export function validateNames(entries) {
     if (kind === 'external') {
       fields.push('evidence');
       if (typeof entry.evidence !== 'string') throw new Error(id + ' requires an evidence field');
-    } else {
-      unique(constants, rustName(id), 'Rust constant', id);
     }
+    if (emitsRustConstant(entry)) unique(constants, rustName(id), 'Rust constant', id);
     if (Object.keys(entry).some((field) => !fields.includes(field))) {
       throw new Error(id + ' has an unexpected field');
     }
@@ -91,7 +94,7 @@ function rustString(value) {
 
 export function renderRust(entries) {
   validateNames(entries);
-  const constants = entries.filter(({ kind }) => kind !== 'external').map(({ id, product }) => {
+  const constants = entries.filter(emitsRustConstant).map(({ id, product }) => {
     const declaration = 'pub const ' + rustName(id) + ': &str =';
     const literal = rustString(product) + ';';
     const separator = declaration.length + 1 + literal.length > 100 ? '\n    ' : ' ';

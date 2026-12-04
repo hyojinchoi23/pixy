@@ -332,19 +332,12 @@ fn apply_models_json(
     provider: &mut ModelProvider,
     config: &ModelsJsonProvider,
 ) -> Result<(), String> {
-    if config.oauth.is_some() && config.base_url.is_none() {
-        return Err(format!(
-            "Provider {}: \"baseUrl\" is required when \"oauth\" is set.",
-            provider.id
-        ));
-    }
     if config.models.is_empty()
         && config.base_url.is_none()
         && config.headers.is_none()
         && config.compat.is_none()
         && config.model_overrides.is_empty()
         && config.api_key.is_none()
-        && config.oauth.is_none()
         && config.auth_header.is_none()
     {
         return Err(format!(
@@ -361,7 +354,7 @@ fn apply_models_json(
         base_url: config.base_url.as_deref(),
     };
     let mut fields = JsonObject::new();
-    if let Some(base_url) = defaults.base_url.filter(|_| config.oauth.is_none()) {
+    if let Some(base_url) = defaults.base_url {
         fields.insert("baseUrl".into(), json!(base_url));
     }
     let provider_compat = if let Some(compat) = &config.compat {
@@ -376,10 +369,7 @@ fn apply_models_json(
             *model = overlay_model(model, &fields)?;
         }
     }
-    let other_base_url = config
-        .base_url
-        .as_deref()
-        .filter(|_| config.oauth.is_none());
+    let other_base_url = config.base_url.as_deref();
     provider.other_models = provider
         .other_models
         .iter()

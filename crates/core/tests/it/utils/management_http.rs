@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use pixy_core::utils::management_http::{FetchRequest, FetchRetryOptions, fetch_with_retry};
+use pixy_core::{
+    core::session_environment::SessionEnvironment,
+    utils::management_http::{FetchRequest, FetchRetryOptions, fetch_with_retry},
+};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -118,4 +121,52 @@ async fn does_not_retry_caller_cancellation() {
     .await;
     assert!(result.is_err());
     assert_eq!(fetcher.calls(), 0);
+}
+
+#[tokio::test]
+async fn tunnels_plain_http_management_requests_with_connect() {
+    assert_eq!(
+        failed_proxy_connect("HTTP_PROXY", "http://origin.invalid/version").await,
+        "CONNECT origin.invalid:80 HTTP/1.1"
+    );
+}
+
+#[tokio::test]
+async fn tunnels_https_management_requests_with_connect() {
+    assert!(
+        failed_proxy_connect("HTTPS_PROXY", "https://origin.invalid/version")
+            .await
+            .starts_with("CONNECT ")
+    );
+}
+
+async fn failed_proxy_connect(proxy_key: &'static str, target: &str) -> String {
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
+
+    use pixy_core::utils::management_http::{Fetcher, ReqwestFetcher};
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buffer = [0_u8; 4096];
+        let read = stream.read(&mut buffer).unwrap();
+        let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+        let _ = sent.send(text.lines().next().unwrap_or("").to_owned());
+        let _ = stream.write_all(
+            b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+        );
+    });
+    let proxy = format!("http://127.0.0.1:{port}");
+    let environment = SessionEnvironment::new("/work", "/home", move |name| {
+        (name == proxy_key).then(|| proxy.clone())
+    });
+    let fetcher = ReqwestFetcher::for_environment(&environment).unwrap();
+
+    assert!(fetcher.fetch(FetchRequest::new(target)).await.is_err());
+    received.recv().unwrap()
 }

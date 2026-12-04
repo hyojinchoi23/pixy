@@ -14,7 +14,6 @@ use super::{model_config::ConfiguredModel, models_store::ModelsStoreEntry};
 pub(crate) enum CatalogMode {
     Overlay,
     Personalized,
-    Gateway,
 }
 
 #[derive(Clone, Default)]
@@ -70,7 +69,7 @@ pub(crate) fn restore_catalog(
         .filter(|model| !is_chat(model))
         .filter_map(|value| AnyModel::from_value(value.clone()))
         .collect();
-    if dynamic.is_empty() && dynamic_other.is_empty() && mode != CatalogMode::Gateway {
+    if dynamic.is_empty() && dynamic_other.is_empty() {
         return Ok(None);
     }
     if mode != CatalogMode::Overlay {

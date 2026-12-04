@@ -54,7 +54,7 @@ fn every_bundled_catalog_entry_parses_and_matches_its_file_counts() {
     }
     assert_eq!(
         (get_builtin_providers().len(), chat, image, classifier),
-        (43, 1656, 76, 90)
+        (42, 1617, 69, 83)
     );
     assert!(model_data_generated_at().is_some_and(|generated_at| generated_at > 1_700_000_000_000));
 }

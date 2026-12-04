@@ -17,11 +17,7 @@ use pixy_ai::{
     auth::{
         context::EnvContext,
         helpers::{LazyOAuth, env_api_key_auth},
-        oauth::{
-            load::OAuthFlowLoaders,
-            openai_codex::OpenAICodexOAuth,
-            radius::{RadiusOAuth, RadiusOAuthOptions},
-        },
+        oauth::{load::OAuthFlowLoaders, openai_codex::OpenAICodexOAuth},
         resolve::{AuthResolutionOverrides, resolve_provider_auth},
         types::{
             ApiKeyAuth, ApiKeyCredential, AuthCheck, AuthContext, AuthError, AuthErrorKind,
@@ -67,7 +63,6 @@ use super::{
     model_config::{ConfiguredModel, ModelConfig, ModelsJsonModel},
     models_store::{
         FileModelsStore, InMemoryCodingAgentModelsStore, ModelsStore, ModelsStoreContext,
-        ModelsStoreEntry,
     },
     provider_composer::{
         AuthSource, AuthStatus, ModelProvider, ModifyModelsHook, ProviderAvailableModels,
@@ -647,7 +642,6 @@ impl ModelRuntime {
             modify_generation: 0,
             pending_modifications: Vec::new(),
         };
-        runtime.apply_radius_config();
         runtime.rebuild_providers(false);
         let refresh = ModelsRefreshOptions {
             allow_network: runtime.allow_model_network,
@@ -658,65 +652,6 @@ impl ModelRuntime {
             runtime.refresh(refresh).await?;
         }
         Ok(runtime)
-    }
-
-    /// The Radius gateway origin a provider signs in to: the `models.json` one, else the default.
-    pub fn radius_gateway(&self, id: &str) -> String {
-        let configured = self
-            .config
-            .get_provider(id)
-            .filter(|entry| entry.oauth.is_some())
-            .and_then(|entry| entry.base_url.as_deref())
-            .map(|url| {
-                let trimmed = url.trim_end_matches('/');
-                trimmed.strip_suffix("/v1").unwrap_or(trimmed).to_owned()
-            });
-        pixy_ai::providers::radius_config::normalize_radius_gateway_url(
-            configured
-                .as_deref()
-                .unwrap_or(pixy_ai::providers::radius_config::DEFAULT_RADIUS_GATEWAY),
-        )
-    }
-
-    /// Gives each provider that `models.json` ties to a Radius gateway the account sign-in for that
-    /// gateway, adding the provider when no built-in one has its id.
-    fn apply_radius_config(&mut self) {
-        let configured: Vec<(String, String, String)> = self
-            .config
-            .get_provider_ids()
-            .filter_map(|id| {
-                let entry = self.config.get_provider(id)?;
-                entry.oauth.as_ref()?;
-                let gateway = entry.base_url.as_deref()?.trim_end_matches('/');
-                let gateway = gateway.strip_suffix("/v1").unwrap_or(gateway).to_owned();
-                Some((
-                    id.to_owned(),
-                    entry.name.clone().unwrap_or_else(|| id.to_owned()),
-                    gateway,
-                ))
-            })
-            .collect();
-        for (id, name, gateway) in configured {
-            let auth = radius_auth(&name, &gateway, self.auth_context.clone());
-            let default_gateway = pixy_ai::providers::radius_config::normalize_radius_gateway_url(
-                pixy_ai::providers::radius_config::DEFAULT_RADIUS_GATEWAY,
-            );
-            let custom = pixy_ai::providers::radius_config::normalize_radius_gateway_url(&gateway)
-                != default_gateway;
-            match self.builtins.get_mut(&id) {
-                Some(provider) => {
-                    provider.auth = auth;
-                    if custom {
-                        provider.models.clear();
-                        provider.other_models.clear();
-                    }
-                }
-                None => {
-                    self.builtins
-                        .insert(id.clone(), ModelProvider::new(&id, &name, auth));
-                }
-            }
-        }
     }
 
     pub async fn refresh(&mut self, options: ModelsRefreshOptions<'_>) -> AuthResultValue<()> {
@@ -742,18 +677,10 @@ impl ModelRuntime {
                     },
                 )
                 .await?;
-            let entry = match entry {
-                Some(entry) => Some(entry),
-                None if catalog_mode(&config, id) == CatalogMode::Gateway => {
-                    self.import_legacy_radius_catalog(id, auth_options.signal.as_ref())
-                        .await?
-                }
-                None => None,
-            };
             let catalog = match entry {
                 Some(entry) => restore_catalog(
                     id,
-                    catalog_mode(&config, id),
+                    catalog_mode(id),
                     &provider.models,
                     &provider.other_models,
                     entry,
@@ -764,7 +691,6 @@ impl ModelRuntime {
         }
         check_signal(auth_options.signal.as_ref())?;
         self.config = config;
-        self.apply_radius_config();
         for (id, models) in catalog_updates {
             if let Some(models) = models {
                 self.local_catalogs.insert(id, models);
@@ -776,38 +702,6 @@ impl ModelRuntime {
         self.rebuild_providers(false);
         self.refresh_availability(options.providers, auth_options)
             .await
-    }
-
-    async fn import_legacy_radius_catalog(
-        &self,
-        id: &str,
-        signal: Option<&CancellationToken>,
-    ) -> AuthResultValue<Option<ModelsStoreEntry>> {
-        let options = || AuthOperationOptions {
-            signal: signal.cloned(),
-        };
-        let credential = self.credentials.read_persistent(id, options()).await?;
-        let Some(Credential::OAuth(credential)) = credential else {
-            return Ok(None);
-        };
-        let legacy = pixy_ai::providers::radius_config::get_radius_models(id, Some(&credential));
-        if legacy.is_empty() {
-            return Ok(None);
-        }
-        let entry = ModelsStoreEntry {
-            models: legacy.iter().map(AnyModel::to_value).collect(),
-            last_modified: None,
-            checked_at: Some(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0.0, |elapsed| elapsed.as_millis() as f64),
-            ),
-            etag: None,
-        };
-        self.models_store
-            .write(id, entry.clone(), options())
-            .await?;
-        Ok(Some(entry))
     }
 
     async fn refresh_extension_models(
@@ -2495,11 +2389,6 @@ fn builtins(
             api_key: Some(Arc::new(cloudflare_auth::cloudflare_workers_ai_auth())),
             oauth: None,
         },
-        "radius" => radius_auth(
-            "Radius",
-            pixy_ai::providers::radius_config::DEFAULT_RADIUS_GATEWAY,
-            context.clone(),
-        ),
         "amazon-bedrock" => amazon_bedrock::provider_auth(),
         "google-vertex" => vertex_provider_auth(),
         "openai-codex" => {
@@ -2609,38 +2498,11 @@ impl ApiKeyAuth for CatalogApiKey {
     }
 }
 
-pub(crate) fn catalog_mode(config: &ModelConfig, id: &str) -> CatalogMode {
+pub(crate) fn catalog_mode(id: &str) -> CatalogMode {
     if id == "openrouter" {
         CatalogMode::Personalized
-    } else if id == "radius"
-        || config
-            .get_provider(id)
-            .is_some_and(|entry| entry.oauth.is_some())
-    {
-        CatalogMode::Gateway
     } else {
         CatalogMode::Overlay
-    }
-}
-
-fn radius_auth(name: &str, gateway: &str, context: Arc<dyn AuthContext>) -> ProviderAuth {
-    let (login_name, gateway) = (name.to_owned(), gateway.to_owned());
-    ProviderAuth {
-        api_key: Some(Arc::new(env_api_key_auth(
-            "Radius API key",
-            &["RADIUS_API_KEY"],
-        ))),
-        oauth: Some(Arc::new(LazyOAuth::new(name, false, None, move || {
-            let options = RadiusOAuthOptions {
-                name: login_name.clone(),
-                gateway: gateway.clone(),
-            };
-            let context = context.clone();
-            Box::pin(async move {
-                RadiusOAuth::system(options, &*context)
-                    .map(|auth| Arc::new(auth) as Arc<dyn OAuthAuth>)
-            })
-        }))),
     }
 }
 
@@ -2680,7 +2542,6 @@ const BUILTIN_PROVIDERS: &[(&str, &str)] = &[
         "qwen-token-plan-individual-cn",
         "Qwen Token Plan Individual CN",
     ),
-    ("radius", "Radius"),
     ("together", "Together"),
     ("typesafe", "TypeSafe"),
     ("vercel-ai-gateway", "Vercel AI Gateway"),

@@ -55,13 +55,16 @@ function URLSearchParams(search) {
 URLSearchParams.prototype.get = function (name) {
   return name in this.values ? this.values[name] : null;
 };
-var window = { location: { search: '' } };
+var requests = [];
+function fetch(url) { requests.push(url); }
+function XMLHttpRequest() { requests.push('xhr'); }
+var navigator = { sendBeacon: function (url) { requests.push(url); } };
+var window = { location: { search: '' }, fetch, XMLHttpRequest, navigator };
 "#;
 
 fn template_js() -> String {
     fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../packages/coding-agent/src/core/export-html/template.js"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core/export_html/template.js"),
     )
     .unwrap()
 }
@@ -159,6 +162,47 @@ fn load_viewer(
         &format!("var __api = (0, eval)({});", js(&patched)),
     );
     evaluator
+}
+
+#[tokio::test]
+async fn exported_message_links_stay_local_without_share_requests() {
+    let directory = tempfile::tempdir().unwrap();
+    let html = export_lines(
+        directory.path(),
+        &[header("local-export", directory.path())],
+    )
+    .await;
+    let evaluator = load_viewer(
+        &html,
+        "function buildLocalMessageUrl(",
+        "return (entryId) => { currentLeafId = 'leaf'; return buildLocalMessageUrl(entryId); }; function buildLocalMessageUrl(",
+        true,
+    );
+    let result: Value = serde_json::from_str(&run(
+        &evaluator,
+        r#"
+window.location.href = 'file:///exported-session.html?previous';
+function URL(href) {
+  this.toString = () => ({ href, params: JSON.parse(this.search) });
+}
+URLSearchParams = function (params) {
+  this.toString = () => JSON.stringify(params);
+};
+JSON.stringify({ link: __api('entry #1'), requests });
+"#,
+    ))
+    .unwrap();
+    assert_eq!(
+        result,
+        json!({
+            "link": {
+                "href": "file:///exported-session.html?previous",
+                "params": { "leafId": "leaf", "targetId": "entry #1" },
+            },
+            "requests": [],
+        })
+    );
+    assert!(html.contains(pixy_identity::EXPORT_SIDEBAR_WIDTH_STORAGE_KEY));
 }
 
 #[tokio::test]

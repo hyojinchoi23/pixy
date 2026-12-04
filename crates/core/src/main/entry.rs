@@ -7,7 +7,7 @@ use std::{
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use pixy_ai::{auth::types::AuthOperationOptions, types::ImageContent};
-use pixy_identity::{ENV_OFFLINE, ENV_SKIP_VERSION_CHECK, ENV_STARTUP_BENCHMARK};
+use pixy_identity::{ENV_OFFLINE, ENV_STARTUP_BENCHMARK};
 use tokio::io::AsyncRead;
 use tokio_util::sync::CancellationToken;
 
@@ -771,8 +771,7 @@ fn normalize_environment(
 ) -> Result<(SessionEnvironment, PathBuf), ()> {
     let mut environment = environment;
     if offline_arg || environment.product_env().offline().is_enabled() {
-        environment =
-            environment.with_env_overrides(&[(ENV_OFFLINE, "1"), (ENV_SKIP_VERSION_CHECK, "1")]);
+        environment = environment.with_env_overrides(&[(ENV_OFFLINE, "1")]);
     }
     environment = environment.with_env_removed(&["OSC7577_TOKEN"]);
     let agent_dir = crate::config::get_agent_dir(&environment)
@@ -1426,10 +1425,7 @@ mod environment_tests {
         let (environment, _) = normalize_environment(true, environment).unwrap();
         let product = environment.product_env();
         assert!(product.offline().is_enabled());
-        assert!(product.skip_version_check());
         let snapshot: HashMap<_, _> = environment.env_snapshot().unwrap().into_iter().collect();
-        for key in [ENV_OFFLINE, ENV_SKIP_VERSION_CHECK] {
-            assert_eq!(snapshot.get(key).map(String::as_str), Some("1"));
-        }
+        assert_eq!(snapshot.get(ENV_OFFLINE).map(String::as_str), Some("1"));
     }
 }

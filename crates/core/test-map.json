@@ -1516,16 +1516,36 @@
     }
   },
   "test/version-check.test.ts": {
-    "version checks > compares package versions": "tests/it/utils/version_check.rs::compares_package_versions",
-    "version checks > returns only newer versions": "tests/it/utils/version_check.rs::returns_only_newer_versions",
-    "version checks > uses the pi.dev version check api with a pi user agent": "tests/it/utils/version_check.rs::uses_the_pi_dev_version_check_api_with_a_pi_user_agent",
-    "version checks > retries a transient version request when explicitly requested": "tests/it/utils/version_check.rs::retries_a_transient_version_request_when_explicitly_requested",
-    "version checks > keeps automatic version checks to one request": "tests/it/utils/version_check.rs::keeps_automatic_version_checks_to_one_request",
-    "version checks > formats nested network error details": "tests/it/utils/version_check.rs::formats_nested_network_error_details",
-    "version checks > returns the active package metadata from the version check api": "tests/it/utils/version_check.rs::returns_the_active_package_metadata_from_the_version_check_api",
-    "version checks > returns update notes from the version check api": "tests/it/utils/version_check.rs::returns_update_notes_from_the_version_check_api",
-    "version checks > skips automatic api calls when version checks are disabled": "tests/it/utils/version_check.rs::skips_automatic_api_calls_when_version_checks_are_disabled",
-    "version checks > allows direct api calls when automatic version checks are disabled": "tests/it/utils/version_check.rs::allows_direct_api_calls_when_automatic_version_checks_are_disabled"
+    "version checks > compares package versions": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "version checks > returns only newer versions": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "version checks > uses the pi.dev version check api with a pi user agent": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "version checks > retries a transient version request when explicitly requested": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "version checks > keeps automatic version checks to one request": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "version checks > formats nested network error details": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "version checks > returns the active package metadata from the version check api": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "version checks > returns update notes from the version check api": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "version checks > skips automatic api calls when version checks are disabled": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "version checks > allows direct api calls when automatic version checks are disabled": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    }
   },
   "test/windows-shell-config.test.ts": {
     "legacy WSL bash detection > resolves \"D:\\\\WinNT\\\\\" / \"d:/WINNT/System32/BASH.EXE\" to legacy WSL=true": "tests/it/utils/windows_shell_config.rs::resolves_legacy_wsl_bash_detection",
@@ -2900,14 +2920,24 @@
     "MCP OAuth sign-in > keeps the granted scope when the server asks for more": "tests/it/mcp_oauth.rs::keeps_the_granted_scope_when_the_server_asks_for_more",
     "MCP OAuth sign-in > uses the configured authorization server metadata URL": "tests/it/mcp_oauth.rs::uses_the_configured_authorization_server_metadata_url",
     "MCP OAuth client ID metadata documents > registers dynamically with dcr, even when the server supports documents": "tests/it/mcp_oauth.rs::registers_dynamically_with_dcr_even_when_the_server_supports_documents",
-    "MCP OAuth client ID metadata documents > uses pi's document by default when authorization responses name their issuer": "tests/it/mcp_oauth.rs::uses_pi_s_document_by_default_when_authorization_responses_name_their_issuer",
+    "MCP OAuth client ID metadata documents > uses pi's document by default when authorization responses name their issuer": {
+      "excluded": "Pi 운영사 서비스, ADR-073: Pixy does not publish the MCP Client ID Metadata Documents used by these cases."
+    },
     "MCP OAuth client ID metadata documents > registers dynamically by default when the server does not support documents": "tests/it/mcp_oauth.rs::registers_dynamically_by_default_when_the_server_does_not_support_documents",
     "MCP OAuth client ID metadata documents > registers dynamically by default with a client name": "tests/it/mcp_oauth.rs::registers_dynamically_by_default_with_a_client_name",
     "MCP OAuth client ID metadata documents > keeps a registered client by default": "tests/it/mcp_oauth.rs::keeps_a_registered_client_by_default",
-    "MCP OAuth client ID metadata documents > uses a document and callback path specific to the MCP server without the iss parameter": "tests/it/mcp_oauth.rs::uses_a_document_and_callback_path_specific_to_the_mcp_server_without_the_iss_parameter",
-    "MCP OAuth client ID metadata documents > replaces a registered client when switching to the document": "tests/it/mcp_oauth.rs::replaces_a_registered_client_when_switching_to_the_document",
-    "MCP OAuth client ID metadata documents > accepts the authorization response only on the server-specific redirect URI": "tests/it/mcp_oauth.rs::accepts_the_authorization_response_only_on_the_server_specific_redirect_uri",
-    "MCP OAuth client ID metadata documents > fails instead of registering when the server does not support documents": "tests/it/mcp_oauth.rs::fails_instead_of_registering_when_the_server_does_not_support_documents"
+    "MCP OAuth client ID metadata documents > uses a document and callback path specific to the MCP server without the iss parameter": {
+      "excluded": "Pi 운영사 서비스, ADR-073: Pixy does not publish the MCP Client ID Metadata Documents used by these cases."
+    },
+    "MCP OAuth client ID metadata documents > replaces a registered client when switching to the document": {
+      "excluded": "Pi 운영사 서비스, ADR-073: Pixy does not publish the MCP Client ID Metadata Documents used by these cases."
+    },
+    "MCP OAuth client ID metadata documents > accepts the authorization response only on the server-specific redirect URI": {
+      "excluded": "Pi 운영사 서비스, ADR-073: Pixy does not publish the MCP Client ID Metadata Documents used by these cases."
+    },
+    "MCP OAuth client ID metadata documents > fails instead of registering when the server does not support documents": {
+      "excluded": "Pi 운영사 서비스, ADR-073: Pixy does not publish the MCP Client ID Metadata Documents used by these cases."
+    }
   },
   "test/mcp-oauth-store.test.ts": {
     "MCP OAuth credential store > keeps separate credentials for servers sharing a SERVER_URL": "tests/it/mcp_oauth.rs::keeps_separate_credentials_for_servers_sharing_a_server_url",
@@ -3127,7 +3157,7 @@
   },
   "test/export-jsonl-share.test.ts": {
     "JSONL share export > adds presentation data without changing conversation IDs or links": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     }
   },
   "test/extension-editor.test.ts": {
@@ -3948,61 +3978,61 @@
     "package commands > shows a friendly error for unknown install options": "tests/it/package_command_paths.rs::shows_a_friendly_error_for_unknown_install_options",
     "package commands > shows a friendly error for missing install source": "tests/it/package_command_paths.rs::shows_a_friendly_error_for_missing_install_source",
     "package commands > allows explicit self-update checks when automatic version checks are disabled": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > retries a transient self-update version check": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > updates installer-managed Pi through a staged immutable release": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > accepts a managed install marker with a UTF-8 BOM": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > removes older managed releases after an update": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > verifies a managed update with the running Node when an older node is first on PATH": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > rejects a concurrent managed update": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > rejects forced managed reinstalls": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > rejects updating the Windows managed install from WSL": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > runs PI_SELF_UPDATE_COMMAND instead of the managed update and the selfUpdateCommand setting": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > runs the global selfUpdateCommand setting only when a newer release exists": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > warns when the pi on PATH does not report the new version": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > fails when the configured self-update command fails": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > keeps the managed release active when its update fails": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > keeps npm self-updates non-managed when the managed environment is inherited": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > uses the current package name when the update check omits packageName": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > installs the active package name from the update check during self-update": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > prints a pnpm metadata hint when self-update fails": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > fails self-update when renamed npm package installation fails": {
-      "excluded": "ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
+      "excluded": "Pi 운영사 서비스, ADR-073. ADR-030: `pi update --self`의 본체 자체 갱신(설치 관리자 릴리스·npm 자체 설치·selfUpdateCommand)은 이식하지 않는다. 배포·갱신 방식은 배포 단계에서 정한다."
     },
     "package commands > suggests the configured source when update input omits the npm prefix": "tests/it/package_command_paths.rs::suggests_the_configured_source_when_update_input_omits_the_npm_prefix"
   },
@@ -4203,16 +4233,16 @@
   },
   "test/session-share.test.ts": {
     "shareSession > keeps concurrent session exports isolated": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     },
     "shareSession > forces gist sharing without checking Radius authentication": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     },
     "shareSession > reports a temp dir it cannot write to": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     },
     "shareSession > reports missing Radius authentication when Radius is forced": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     }
   },
   "test/settings-selector.test.ts": {
@@ -4220,7 +4250,7 @@
       "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
     },
     "SettingsSelectorComponent > cycles through share destinations": {
-      "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
+      "excluded": "Pi 운영사 서비스, ADR-073"
     },
     "SettingsSelectorComponent > toggles individual notices in the notices submenu": {
       "excluded": "대화형 TUI(modes/interactive)는 ADR-051·053에 따라 나중에 공통 인터페이스 위에서 따로 이식함"
@@ -5168,9 +5198,15 @@
     "pi auth login > reports providers configured outside pi": "tests/it/auth_login.rs::reports_providers_configured_outside_pi",
     "pi auth login > Ctrl+C during the catalog refresh skips it and keeps the login": "tests/it/auth_login.rs::ctrl_c_during_the_catalog_refresh_skips_it_and_keeps_the_login",
     "pi auth login > reports cancellation": "tests/it/auth_login.rs::reports_cancellation",
-    "pi auth login > keeps unrelated MCP servers when radius-mcp is occupied": "tests/it/auth_login.rs::keeps_unrelated_mcp_servers_when_radius_dash_mcp_is_occupied",
-    "pi auth login > keeps unrelated MCP servers when radius_mcp is occupied": "tests/it/auth_login.rs::keeps_unrelated_mcp_servers_when_radius_underscore_mcp_is_occupied",
-    "pi auth login > configures the Radius MCP server without asking, once": "tests/it/auth_login.rs::configures_the_radius_mcp_server_without_asking_once"
+    "pi auth login > keeps unrelated MCP servers when radius-mcp is occupied": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi auth login > keeps unrelated MCP servers when radius_mcp is occupied": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "pi auth login > configures the Radius MCP server without asking, once": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    }
   },
   "test/auth-logout.test.ts": {
     "pi auth logout > requires exactly one provider": "tests/it/auth_logout.rs::requires_exactly_one_provider",
@@ -5529,12 +5565,24 @@
     "settings diagnostics > deduplicates diagnostics by type and message": "tests/it/settings_diagnostics.rs::deduplicates_diagnostics_by_type_and_message"
   },
   "test/radius.test.ts": {
-    "Radius provider > restores the legacy credential catalog without network access": "tests/it/radius.rs::restores_the_legacy_credential_catalog_without_network_access",
-    "Radius provider > fetches and stores the catalog for configured Radius auth": "tests/it/radius.rs::fetches_and_stores_the_catalog_for_configured_radius_auth",
-    "Radius provider > does not refresh catalogs over the network by default": "tests/it/radius.rs::does_not_refresh_catalogs_over_the_network_by_default",
-    "Radius provider > does not fetch or make Radius models available without configured auth": "tests/it/radius.rs::does_not_fetch_or_make_radius_models_available_without_configured_auth",
-    "Radius provider > supports custom Radius gateways from models.json": "tests/it/radius.rs::supports_custom_radius_gateways_from_models_json",
-    "Radius provider > requires baseUrl for custom Radius gateways": "tests/it/radius.rs::requires_base_url_for_custom_radius_gateways"
+    "Radius provider > restores the legacy credential catalog without network access": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider > fetches and stores the catalog for configured Radius auth": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider > does not refresh catalogs over the network by default": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider > does not fetch or make Radius models available without configured auth": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider > supports custom Radius gateways from models.json": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    },
+    "Radius provider > requires baseUrl for custom Radius gateways": {
+      "excluded": "Pi 운영사 서비스, ADR-073"
+    }
   },
   "test/keybindings.test.ts": {
     "Windows keybinding defaults > uses Windows keybindings on native Windows": {
@@ -5602,7 +5650,9 @@
     "detectInstallMethod > self-update respects configured npmCommand": "tests/it/config.rs::self_update_respects_configured_npm_command",
     "detectInstallMethod > self-update treats empty npmCommand as unset": "tests/it/config.rs::self_update_treats_empty_npm_command_as_unset",
     "detectInstallMethod > quotes npm self-update display paths": "tests/it/config.rs::quotes_npm_self_update_display_paths",
-    "detectInstallMethod > does not infer Windows npm custom prefixes from package paths": "tests/it/config.rs::does_not_infer_windows_npm_custom_prefixes_from_package_paths",
+    "detectInstallMethod > does not infer Windows npm custom prefixes from package paths": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
     "detectInstallMethod > self-updates bun global installs from bun pm bin": "tests/it/config.rs::self_updates_bun_global_installs_from_bun_pm_bin",
     "detectInstallMethod > self-updates renamed pnpm global installs by removing the old package first": "tests/it/config.rs::self_updates_renamed_pnpm_global_installs_by_removing_the_old_package_first",
     "detectInstallMethod > self-updates pnpm v11 global installs resolved through the store": "tests/it/config.rs::self_updates_pnpm_v11_global_installs_resolved_through_the_store",

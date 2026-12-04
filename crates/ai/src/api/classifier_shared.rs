@@ -124,11 +124,3 @@ pub(crate) fn endpoint_url(base_url: &str, path: &str) -> Result<String, Provide
         .map(String::from)
         .map_err(|_| ProviderFailure::plain("Invalid URL"))
 }
-
-pub(crate) fn image_value(image: &crate::types::ImageContent) -> Value {
-    serde_json::json!({ "type": "image", "data": image.data, "mimeType": image.mime_type })
-}
-
-pub(crate) fn supports_images(model: &ClassifierModel) -> bool {
-    model.input.contains(&crate::types::InputModality::Image)
-}

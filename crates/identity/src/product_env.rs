@@ -13,11 +13,9 @@ pub fn current_env_name(key: EnvKey) -> Cow<'static, str> {
         | EnvKey::PackageDir
         | EnvKey::Offline
         | EnvKey::SelfUpdateCommand
-        | EnvKey::SkipVersionCheck
         | EnvKey::StartupBenchmark
         | EnvKey::Timing
         | EnvKey::Experimental
-        | EnvKey::RadiusGateway
         | EnvKey::CodemodeMaxWorkers
         | EnvKey::ClearOnShrink
         | EnvKey::HardwareCursor
@@ -102,11 +100,6 @@ where
             .filter(|value| !value.as_ref().is_empty())
     }
 
-    pub fn skip_version_check(&self) -> bool {
-        self.get(EnvKey::SkipVersionCheck)
-            .is_some_and(|value| !value.as_ref().is_empty())
-    }
-
     pub fn startup_benchmark(&self) -> bool {
         self.get(EnvKey::StartupBenchmark)
             .is_some_and(|value| truthy_flag(value.as_ref()))
@@ -114,10 +107,6 @@ where
 
     pub fn self_update_command(&self) -> Option<V> {
         self.get(EnvKey::SelfUpdateCommand)
-    }
-
-    pub fn radius_gateway(&self) -> Option<V> {
-        self.get(EnvKey::RadiusGateway)
     }
 
     pub fn codemode_max_workers(&self) -> Option<V> {

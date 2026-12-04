@@ -35,7 +35,6 @@ pub mod terminal_input;
 pub mod terminal_question;
 pub mod text;
 pub mod tool_result_images;
-pub mod version_check;
 pub mod web_url;
 pub mod win32_path;
 pub mod windows_self_update;

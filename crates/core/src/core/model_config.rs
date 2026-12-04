@@ -127,8 +127,6 @@ pub struct ModelsJsonProvider {
     #[serde(default, deserialize_with = "present")]
     pub api: Option<String>,
     #[serde(default, deserialize_with = "present")]
-    pub oauth: Option<RadiusOAuth>,
-    #[serde(default, deserialize_with = "present")]
     pub headers: Option<ConfiguredHeaders>,
     #[serde(default, deserialize_with = "present")]
     pub compat: Option<JsonObject>,
@@ -138,12 +136,6 @@ pub struct ModelsJsonProvider {
     pub models: Vec<ModelsJsonModel>,
     #[serde(default)]
     pub model_overrides: IndexMap<String, ModelFields>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RadiusOAuth {
-    Radius,
 }
 
 #[derive(Clone, Debug, Deserialize)]

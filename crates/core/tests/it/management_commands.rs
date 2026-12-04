@@ -6,8 +6,8 @@ use pixy_core::{
     utils::shell::DetachedChildTracker,
 };
 use pixy_identity::{
-    APP_EXECUTABLE, CLI_AUTH_COMMAND, CLI_AUTH_CREDENTIALS_PATH, CLI_UPDATE_SELF_DESCRIPTION,
-    CLI_UPDATE_SELF_TARGET, CLI_UPDATE_TARGETS_USAGE, ENV_OFFLINE,
+    APP_EXECUTABLE, CLI_AUTH_COMMAND, CLI_AUTH_CREDENTIALS_PATH, CLI_UPDATE_SELF_TARGET,
+    ENV_OFFLINE,
 };
 use tempfile::TempDir;
 
@@ -136,12 +136,17 @@ async fn validates_package_command_arguments() {
     assert!(missing.stderr.contains("Missing install source."));
     let conflict = run(dir.path(), &["update", "--models", "--all"]).await;
     assert!(conflict.stderr.contains("--all cannot be combined"));
-    assert!(conflict.stderr.contains(CLI_UPDATE_TARGETS_USAGE));
+    assert!(conflict.stderr.contains(&format!(
+        "Usage: {APP_EXECUTABLE} update [source] [--extensions|--models] [--extension <source>] [--approve|--no-approve]"
+    )));
     let help = run(dir.path(), &["update", "--help"]).await;
     assert_eq!(help.code, 0);
-    assert!(help.stdout.contains(&format!(
-        "{CLI_UPDATE_SELF_DESCRIPTION}, installed packages, or model catalogs."
-    )));
+    assert!(
+        help.stdout
+            .contains("Update installed packages or refresh model catalogs.")
+    );
+    assert!(!help.stdout.contains("--self"));
+    assert!(!help.stdout.contains("--force"));
 }
 
 #[tokio::test]
@@ -149,7 +154,11 @@ async fn uses_product_update_targets_and_environment_keys_in_the_cli() {
     let dir = TempDir::new().unwrap();
     let help = run(dir.path(), &["--help"]).await;
     assert_eq!(help.code, 0);
-    assert!(help.stdout.contains(CLI_UPDATE_TARGETS_USAGE));
+    assert!(
+        help.stdout
+            .contains(&format!("{APP_EXECUTABLE} update [source]"))
+    );
+    assert!(!help.stdout.contains(pixy_identity::ENV_SELF_UPDATE_COMMAND));
     assert!(help.stdout.contains(&format!("same as {ENV_OFFLINE}=1")));
 
     for target in [CLI_UPDATE_SELF_TARGET, "self"] {

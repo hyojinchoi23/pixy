@@ -225,28 +225,6 @@ fn detects_pnpm_from_windows_pnpm_install_paths() {
     );
     let method = detect_install_method(module, Path::new("node"), InstallRuntime::Other);
     assert_eq!(method, InstallMethod::Pnpm);
-
-    let temp = TempDir::new().unwrap();
-    let environment = environment(temp.path());
-    let instruction = Installation {
-        method,
-        package_dir: module,
-        entrypoint: None,
-        environment: &environment,
-    }
-    .get_update_instruction(PACKAGE, &mut no_output, |_| true)
-    .unwrap();
-    let bin_dir = if cfg!(windows) {
-        " --config.global-bin-dir=C:\\Users\\Admin\\Documents\\pnpm-repository"
-    } else {
-        ""
-    };
-    assert_eq!(
-        instruction,
-        format!(
-            "Run: pnpm install -g --ignore-scripts --config.minimumReleaseAge=0{bin_dir} {PACKAGE}"
-        )
-    );
 }
 
 #[test]
@@ -271,14 +249,6 @@ fn does_not_self_update_unknown_wrapper_installs() {
             .get_self_update_command(PACKAGE, PACKAGE.into(), None, &mut no_output, |_| true)
             .unwrap()
             .is_none()
-    );
-    assert_eq!(
-        installation
-            .get_update_instruction(PACKAGE, &mut no_output, |_| true)
-            .unwrap(),
-        format!(
-            "Update {PACKAGE} using the package manager, wrapper, or source checkout that provides this installation."
-        )
     );
 }
 
@@ -308,20 +278,6 @@ fn does_not_name_pnpm_for_unmanaged_installs_under_pnpm_home() {
             .get_self_update_command(PACKAGE, PACKAGE.into(), None, &mut no_output, |_| true)
             .unwrap()
             .is_none()
-    );
-    assert_eq!(
-        installation
-            .get_self_update_unavailable_instruction(
-                PACKAGE,
-                PACKAGE.into(),
-                None,
-                &mut no_output,
-                |_| true
-            )
-            .unwrap(),
-        format!(
-            "Update {PACKAGE} using the package manager, wrapper, or source checkout that provides this installation."
-        )
     );
 }
 
@@ -532,31 +488,6 @@ fn quotes_npm_self_update_display_paths() {
             "npm --prefix \"{}\" install -g --ignore-scripts --min-release-age=0 {PACKAGE}",
             prefix.display()
         )
-    );
-}
-
-#[test]
-fn does_not_infer_windows_npm_custom_prefixes_from_package_paths() {
-    let package = "C:\\Users\\Admin\\npm prefix\\node_modules\\@earendil-works\\pi-coding-agent";
-    let module = format!("{package}\\dist");
-    let method =
-        detect_install_method(Path::new(&module), Path::new("node"), InstallRuntime::Other);
-    assert_eq!(method, InstallMethod::Npm);
-    let temp = TempDir::new().unwrap();
-    let environment = environment(temp.path());
-
-    let instruction = Installation {
-        method,
-        package_dir: Path::new(package),
-        entrypoint: None,
-        environment: &environment,
-    }
-    .get_update_instruction(PACKAGE, &mut no_output, |_| true)
-    .unwrap();
-
-    assert_eq!(
-        instruction,
-        format!("Run: npm install -g --ignore-scripts --min-release-age=0 {PACKAGE}")
     );
 }
 
@@ -821,18 +752,6 @@ fn does_not_self_update_when_the_npm_install_path_is_not_writable() {
             .get_self_update_command(PACKAGE, PACKAGE.into(), None, &mut no_output, |_| false)
             .unwrap()
             .is_none()
-    );
-    assert!(
-        installation
-            .get_self_update_unavailable_instruction(
-                PACKAGE,
-                PACKAGE.into(),
-                None,
-                &mut no_output,
-                |_| false
-            )
-            .unwrap()
-            .contains("the install path is not writable")
     );
 }
 

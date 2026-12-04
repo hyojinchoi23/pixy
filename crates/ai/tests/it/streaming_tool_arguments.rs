@@ -7,7 +7,6 @@ use pixy_ai::{
         mistral_conversations::{self, MistralOptions},
         openai_completions::{self, OpenAICompletionsOptions},
         openai_responses::{self, OpenAIResponsesOptions},
-        pi_messages::{self, PiMessagesOptions},
     },
     models::{ApiStreamOptions, CreateModelsOptions, ModelsRequestTransforms, create_models},
     providers::faux::{
@@ -111,32 +110,6 @@ fn chat_events(deltas: &[String], with_id_every_chunk: bool) -> String {
     out
 }
 
-fn pi_messages_events(deltas: &[String], args: &Value) -> String {
-    let mut out = sse(json!({"type": "start"}), None);
-    out += &sse(
-        json!({"type": "toolcall_start", "contentIndex": 0, "id": "call_1", "toolName": "write"}),
-        None,
-    );
-    for delta in deltas {
-        out += &sse(
-            json!({"type": "toolcall_delta", "contentIndex": 0, "delta": delta}),
-            None,
-        );
-    }
-    out += &sse(
-        json!({"type": "toolcall_end", "contentIndex": 0, "toolCall": {"type": "toolCall", "id": "call_1", "name": "write", "arguments": args}}),
-        None,
-    );
-    out += &sse(
-        json!({"type": "done", "reason": "toolUse", "usage": {
-            "input": 1, "output": 1, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 2,
-            "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0},
-        }}),
-        None,
-    );
-    out
-}
-
 fn responses_events(deltas: &[String], text: &str) -> String {
     let item = json!({"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "write", "arguments": "", "status": "in_progress"});
     let mut out = sse(
@@ -190,12 +163,11 @@ fn body_script(body: String) -> Arc<Script> {
     Script::constant(move || Reply::sse(body.clone()))
 }
 
-pub const PATHS: [&str; 6] = [
+const PATHS: [&str; 5] = [
     "anthropic-messages",
     "openai-completions",
     "openai-responses",
     "mistral-conversations",
-    "pi-messages",
     "faux",
 ];
 
@@ -269,13 +241,7 @@ fn start(path: &str, deltas: &[String], args: &Value, text: &str) -> Started {
             "devstral",
             "https://api.mistral.ai",
         ),
-        _ => (
-            pi_messages_events(deltas, args),
-            "pi-messages",
-            "radius",
-            "auto",
-            "https://example.test/v1",
-        ),
+        _ => unreachable!("unsupported streaming test path: {path}"),
     };
     let script = body_script(body);
     let owner: Arc<dyn std::any::Any + Send + Sync> = script.clone();
@@ -306,12 +272,7 @@ fn start(path: &str, deltas: &[String], args: &Value, text: &str) -> Started {
             options.stream.fetch = fetch;
             mistral_conversations::stream(model, transcript(), options)
         }
-        _ => {
-            let mut options = PiMessagesOptions::default();
-            options.stream.api_key = Some("test".into());
-            options.stream.fetch = fetch;
-            pi_messages::stream(model, transcript(), options)
-        }
+        _ => unreachable!("unsupported streaming test API: {api}"),
     };
     Started {
         stream,
