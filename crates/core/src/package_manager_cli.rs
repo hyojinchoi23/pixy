@@ -256,10 +256,9 @@ pub fn parse_package_command(args: &[String]) -> Option<PackageCommandOptions> {
                 conflict("--models cannot be combined with a positional source");
             }
             if extensions_flag {
-                UpdateTarget::All
-            } else {
-                UpdateTarget::Models
+                conflict("--models cannot be combined with --extensions");
             }
+            UpdateTarget::Models
         } else if let Some(extension) = extension_source {
             if extensions_flag {
                 conflict("--extension cannot be combined with --extensions");

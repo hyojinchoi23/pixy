@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { namePairs, originalName, productName } from './identity/names.mjs';
 import { isMain } from './is-main.mjs';
@@ -12,6 +12,7 @@ const manifestId = 'extension.packageManifest';
 const envId = 'env.productKeyPattern';
 const pathId = 'app.fallbackConfigDir';
 const urlId = 'provider.attributionUrl';
+const originalSite = originalName(urlId);
 const oldCommand = originalName(commandId);
 const oldEnv = originalName(envId).slice(0, -1);
 const newEnv = productName(envId).slice(0, -1);
@@ -37,7 +38,7 @@ const names = new RegExp([
   String.raw`(?<name>(?<![${word}@\\.-])(?:${[...exact.keys()].sort((a, b) => b.length - a.length).map(quote).join('|')})${suffix})`,
   String.raw`(?<anchor>(?<=\]\((?:[\w./-]+\.md)?#)(?:[\w]+-)*${quote(oldCommand)}(?:-[\w]+)*(?=\)))`,
   String.raw`(?<command>(?<![${word}@\\.-])${quote(oldCommand)}${suffix}(?:\.[a-zA-Z_$][\w$]*)*)`,
-  String.raw`(?<site>${quote(originalName(urlId))})(?=$|[\s"'\x60,;)\]}<>])`,
+  String.raw`(?<site>${quote(originalSite)})(?=$|[\s"'\x60,;)\]}<>])`,
 ].join('|'), 'gu');
 
 const sections = new Map([
@@ -52,15 +53,16 @@ const removedService = new RegExp([
   String.raw`\bPI_(?:RADIUS_GATEWAY|SELF_UPDATE_COMMAND|SHARE_VIEWER_URL|SKIP_VERSION_CHECK)\b`,
   String.raw`\b(?:selfUpdateCommand|sessionShareDestination|Radius)\b|(?<!\w)/share\b|radius\.${quote(catalogHost)}\b`,
   String.raw`\b(?:self-updat(?:e|es|ing)|version notifications?|update check(?:s|er)?)\b`,
-  String.raw`\bpi update(?:\x60| (?:--self|self\b|pi\b|--all\b))|\bpi\.dev installer\b|${quote(originalName(urlId))}/install\b`,
+  String.raw`\bpi update(?:\x60| (?:--self|self\b|pi\b|--all\b))|\bpi\.dev installer\b|${quote(originalSite)}/install\b`,
   String.raw`\bnpm (?:install|uninstall) -g\b[^\n]*${quote(originalName('app.packageName'))}|\bnix profile (?:upgrade|remove) ${quote(oldCommand)}\b`,
 ].join('|'), 'i');
 const catalogUrl = new RegExp(String.raw`https?://${quote(catalogHost)}(?=$|[\s"'\x60?;,\])])`, 'g');
+const httpUrl = /https?:\/\/[^\s"'`<>]+/gi;
+const cloneDirectory = /^[ \t]*git clone[ \t]+https?:\/\/[^\s]+\/([\w.-]+?)(?:\.git)?\/?[ \t]*\r?\n([ \t]*cd[ \t]+\1)[ \t]*$/gmd;
 const externalText = new RegExp([
-  String.raw`https?://${quote(catalogHost)}/(?:models|schemas/[\w*-]+\.schema\.json|oauth/(?:[\w<>/-]*client\.json)?|packages|logo-auto\.svg)(?=$|[^\w./-])`,
   String.raw`(?<![\w/])${quote(catalogHost)}(?![\w./-])`,
   String.raw`(?<![\w-])${quote(catalogQuery)}(?![\w-])`,
-  String.raw`(?:https?://github\.com/|github:)(?:earendil-works|mariozechner|badlogic)/pi(?=/|[\s"'\x60)\]]|$)`,
+  String.raw`github:(?:earendil-works|mariozechner|badlogic)/pi(?=/|[\s"'\x60)\]]|$)`,
   String.raw`(?<=quickstart\.md)#1-install-${quote(oldCommand)}(?=\))`,
   String.raw`\bRaspberry Pi\b`,
 ].join('|'), 'g');
@@ -79,7 +81,11 @@ function protectedRanges(path, source) {
   if (path.endsWith('.md')) {
     for (const match of source.matchAll(/^.+$/gm)) {
       if (removedService.test(match[0])) {
-        ranges.push([match.index, match.index + match[0].length]);
+        for (const sentence of match[0].matchAll(/.+?(?:[.!?](?=[ \t]+[A-Z])|$)/g)) {
+          if (!removedService.test(sentence[0])) continue;
+          const start = match.index + sentence.index;
+          ranges.push([start, start + sentence[0].length]);
+        }
       } else if (modelCatalog.test(match[0])) {
         for (const url of match[0].matchAll(catalogUrl)) {
           ranges.push([match.index + url.index, match.index + url.index + url[0].length]);
@@ -88,6 +94,13 @@ function protectedRanges(path, source) {
         ranges.push([match.index, match.index + match[0].length]);
       }
     }
+  }
+  if (path === 'README.md') {
+    for (const clone of source.matchAll(cloneDirectory)) ranges.push(clone.indices[2]);
+  }
+  for (const match of source.matchAll(httpUrl)) {
+    if (match[0].replace(/[,;)\]}]+$/, '') === originalSite) continue;
+    ranges.push([match.index, match.index + match[0].length]);
   }
   for (const match of source.matchAll(externalText)) ranges.push([match.index, match.index + match[0].length]);
   return ranges.sort(([left], [right]) => left - right);
@@ -135,7 +148,8 @@ export function isPackageDoc(path) {
 function writeEntry(source, output, path) {
   const input = join(source, path);
   const target = join(output, path);
-  const stat = statSync(input);
+  const stat = lstatSync(input);
+  if (stat.isSymbolicLink()) throw new Error(`cannot package a symbolic link: ${input}`);
   if (stat.isDirectory()) {
     mkdirSync(target, { recursive: true });
     for (const entry of readdirSync(input)) writeEntry(source, output, path + '/' + entry);

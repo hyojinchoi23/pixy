@@ -202,16 +202,29 @@ async fn refreshes_model_catalogs() {
 }
 
 #[tokio::test]
-async fn updates_extensions_and_model_catalogs_by_default_or_with_both_flags() {
+async fn updates_both_targets_by_default_and_rejects_conflicting_update_flags() {
     let dir = TempDir::new().unwrap();
     write_models(dir.path());
 
-    for argv in [&["update"][..], &["update", "--extensions", "--models"]] {
-        let result = run(dir.path(), argv).await;
-        assert_eq!(result.code, 0, "{argv:?}: {}", result.stderr);
+    let result = run(dir.path(), &["update"]).await;
+    assert_eq!(result.code, 0, "{}", result.stderr);
+    assert_eq!(
+        result.stdout,
+        "Packages are already up to date\nModel catalogs refreshed\n"
+    );
+
+    for argv in [
+        ["update", "--extensions", "--models"],
+        ["update", "--models", "--extensions"],
+    ] {
+        let result = run(dir.path(), &argv).await;
+        assert_eq!(result.code, 1, "{argv:?}: {}", result.stderr);
+        assert!(result.stdout.is_empty());
         assert_eq!(
-            result.stdout,
-            "Packages are already up to date\nModel catalogs refreshed\n"
+            result.stderr,
+            format!(
+                "--models cannot be combined with --extensions\nUsage: {APP_EXECUTABLE} update [source] [--extensions|--models] [--extension <source>] [--approve|--no-approve]\n"
+            )
         );
     }
 }

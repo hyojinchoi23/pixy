@@ -52,8 +52,8 @@ test('stages the same case IDs and derives only the changed copy', (t) => {
   const cases = [benchmark, 'untouched'];
   const ledger = {
     cases: {
-      [benchmark]: { digest: 'benchmark-digest', wild: ['file output'] },
-      untouched: { digest: 'untouched-digest', wild: ['file output'] },
+      [benchmark]: { digest: 'f3d04a68d2d977a204d8543eb4f9d8382d8ae5857f6a1321703de5de1756f8d8', wild: ['file output'] },
+      untouched: { digest: '8f1e363afb126ec856a17f005538867e5826170c752a74a54be50328a9f42fae', wild: ['file output'] },
     },
   };
   const input = 'env.add.PI_STARTUP_BENCHMARK = "1"\nenv.add.PI_PACKAGE_DIR = "assets"\nstatus.code = 1\n';
@@ -99,6 +99,23 @@ test('stages the same case IDs and derives only the changed copy', (t) => {
     untouched: ledger.cases.untouched,
   });
   assert.equal(readFileSync(join(source, `${benchmark}.toml`), 'utf8'), input);
+
+  const ledgerPath = join(source, 'rust-anything.cases.json');
+  writeFileSync(ledgerPath, JSON.stringify({ cases: { [benchmark]: ledger.cases[benchmark] } }));
+  for (const pixy of [false, true]) {
+    assert.throws(
+      () => stageCases(root, join(work, `missing-${pixy}`), { pixy }),
+      /missing original recording digest: untouched/,
+    );
+  }
+
+  writeFileSync(ledgerPath, JSON.stringify(ledger));
+  writeFileSync(join(source, `${benchmark}.toml`), input + '\n');
+  for (const pixy of [false, true]) {
+    const staged = join(work, `edited-${pixy}`);
+    assert.throws(() => stageCases(root, staged, { pixy }), /original recording digest mismatch: edge-print-benchmark/);
+    assert.equal(readFileSync(join(staged, 'rust', 'app-cases', `${benchmark}.toml`), 'utf8'), input + '\n');
+  }
 });
 
 test('stages the ADR-073 differences for help and local HTML only for Pixy', (t) => {

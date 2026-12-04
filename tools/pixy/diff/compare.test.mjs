@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +8,16 @@ import { originalName, productName } from "../identity/names.mjs";
 import { compareRun as compareAgent } from "./agent-loop/compare.mjs";
 import { compareRun as compareAi } from "./ai-stream/compare.mjs";
 import { compareRun as comparePrompt } from "./system-prompt/compare.mjs";
+
+for (const suite of ["agent-loop", "ai-stream", "system-prompt"]) {
+	test(`${suite} fails when the prefix matches nothing`, () => {
+		const script = fileURLToPath(new URL(`./${suite}/compare.mjs`, import.meta.url));
+		const run = spawnSync(process.execPath, [script, "no-matching-scenario-"], { encoding: "utf8" });
+		assert.ifError(run.error);
+		assert.match(run.stdout, /^0\/0 /);
+		assert.equal(run.status, 1, run.stderr);
+	});
+}
 
 const codex = { api: "openai-codex-responses" };
 const aiRun = (originator) => ({

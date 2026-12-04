@@ -82,7 +82,7 @@ function main(filter) {
 		}
 	}
 	console.log(`${passed}/${total} ai-stream scenarios match`);
-	process.exitCode = passed === total ? 0 : 1;
+	process.exitCode = total > 0 && passed === total ? 0 : 1;
 }
 
 if (isMain(import.meta.url)) {

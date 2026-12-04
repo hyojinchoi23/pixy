@@ -51,10 +51,16 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
   if (JSON.stringify(ids.sort()) !== JSON.stringify([...metadata.recorded].sort())) {
     throw new Error('app case TOML IDs differ from rust-anything.json');
   }
-  if (!pixy) return destination;
-
   const ledgerPath = join(destination, 'rust-anything.cases.json');
   const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
+  for (const id of ids) {
+    if (!Object.hasOwn(ledger.cases, id)) throw new Error(`missing original recording digest: ${id}`);
+    const actual = caseDigest(destination, id);
+    const expected = ledger.cases[id].digest;
+    if (actual !== expected) throw new Error(`original recording digest mismatch: ${id} (expected ${expected}, got ${actual})`);
+  }
+  if (!pixy) return destination;
+
   let ledgerChanged = false;
   for (const id of ids) {
     const toml = `${id}.toml`;
@@ -76,7 +82,6 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
       caseChanged = true;
     }
     if (!caseChanged) continue;
-    if (!Object.hasOwn(ledger.cases, id)) throw new Error(`missing original recording digest: ${id}`);
     ledger.cases[id].digest = caseDigest(destination, id);
     ledgerChanged = true;
   }
