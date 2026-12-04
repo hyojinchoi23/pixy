@@ -3,6 +3,10 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use pixy_identity::{
+    APP_DISPLAY_NAME, APP_FALLBACK_CONFIG_DIR, APP_FALLBACK_DISPLAY_NAME, APP_FALLBACK_EXECUTABLE,
+    APP_PACKAGE_CONFIG, APP_PACKAGE_NAME,
+};
 use serde_json::Value;
 
 use crate::{
@@ -13,12 +17,10 @@ use crate::{
     },
 };
 
-pub const APP_NAME: &str = "pixy";
-pub const CONFIG_DIR_NAME: &str = ".pixy";
-pub const ENV_AGENT_DIR: &str = "PIXY_CODING_AGENT_DIR";
-pub const ENV_SESSION_DIR: &str = "PIXY_CODING_AGENT_SESSION_DIR";
-
-const DEFAULT_PACKAGE_NAME: &str = "@earendil-works/pi-coding-agent";
+pub use pixy_identity::{
+    APP_CONFIG_DIR as CONFIG_DIR_NAME, APP_EXECUTABLE as APP_NAME,
+    ENV_CODING_AGENT_DIR as ENV_AGENT_DIR, ENV_CODING_AGENT_SESSION_DIR as ENV_SESSION_DIR,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppConfig {
@@ -34,9 +36,10 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self::new(
-            DEFAULT_PACKAGE_NAME,
+            APP_PACKAGE_NAME,
+            None,
             APP_NAME,
-            APP_NAME,
+            APP_DISPLAY_NAME,
             CONFIG_DIR_NAME,
             env!("CARGO_PKG_VERSION"),
         )
@@ -46,20 +49,29 @@ impl Default for AppConfig {
 impl AppConfig {
     fn new(
         package_name: &str,
-        app_name: &str,
-        app_title: &str,
+        app_name: Option<&str>,
+        fallback_name: &str,
+        fallback_title: &str,
         config_dir_name: &str,
         version: &str,
     ) -> Self {
-        let prefix = app_name.to_uppercase();
+        let (env_agent_dir, env_session_dir) = if let Some(name) = app_name {
+            let prefix = name.to_uppercase();
+            (
+                format!("{prefix}_CODING_AGENT_DIR"),
+                format!("{prefix}_CODING_AGENT_SESSION_DIR"),
+            )
+        } else {
+            (ENV_AGENT_DIR.to_owned(), ENV_SESSION_DIR.to_owned())
+        };
         Self {
             package_name: package_name.to_owned(),
-            app_name: app_name.to_owned(),
-            app_title: app_title.to_owned(),
+            app_name: app_name.unwrap_or(fallback_name).to_owned(),
+            app_title: app_name.unwrap_or(fallback_title).to_owned(),
             config_dir_name: config_dir_name.to_owned(),
             version: version.to_owned(),
-            env_agent_dir: format!("{prefix}_CODING_AGENT_DIR"),
-            env_session_dir: format!("{prefix}_CODING_AGENT_SESSION_DIR"),
+            env_agent_dir,
+            env_session_dir,
         }
     }
 
@@ -71,19 +83,23 @@ impl AppConfig {
                 .filter(|value| !value.is_empty())
                 .map(str::to_owned)
         };
-        let name = field(&package["piConfig"]["name"]);
-        let config_dir = field(&package["piConfig"]["configDir"]).filter(|dir| {
+        let app = &package[APP_PACKAGE_CONFIG];
+        let name = field(&app["name"]);
+        let config_dir = field(&app["configDir"]).filter(|dir| {
             Path::new(dir)
                 .components()
                 .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
         });
         Ok(Self::new(
-            field(&package["name"])
+            app.is_object()
+                .then(|| field(&package["name"]))
+                .flatten()
                 .as_deref()
-                .unwrap_or(DEFAULT_PACKAGE_NAME),
-            name.as_deref().unwrap_or("pi"),
-            name.as_deref().unwrap_or("π"),
-            config_dir.as_deref().unwrap_or(".pi"),
+                .unwrap_or(APP_PACKAGE_NAME),
+            name.as_deref(),
+            APP_FALLBACK_EXECUTABLE,
+            APP_FALLBACK_DISPLAY_NAME,
+            config_dir.as_deref().unwrap_or(APP_FALLBACK_CONFIG_DIR),
             field(&package["version"]).as_deref().unwrap_or("0.0.0"),
         ))
     }
@@ -196,7 +212,7 @@ pub fn get_configured_self_update_argv(
     setting: Option<&[String]>,
     environment: &SessionEnvironment,
 ) -> Option<Vec<String>> {
-    if let Some(value) = environment.env("PI_SELF_UPDATE_COMMAND") {
+    if let Some(value) = environment.product_env().self_update_command() {
         let argv: Vec<_> = value
             .split(is_js_whitespace)
             .filter(|arg| !arg.is_empty())
@@ -303,10 +319,7 @@ pub struct PackageAssets {
 
 impl PackageAssets {
     pub fn new(layout: PackageLayout<'_>, environment: &SessionEnvironment) -> io::Result<Self> {
-        let dir = if let Some(dir) = environment
-            .env("PI_PACKAGE_DIR")
-            .filter(|dir| !dir.is_empty())
-        {
+        let dir = if let Some(dir) = environment.product_env().package_dir() {
             expand_tilde_path(Path::new(&dir), environment)?
         } else {
             match layout {

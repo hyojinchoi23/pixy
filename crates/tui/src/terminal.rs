@@ -14,7 +14,7 @@ use crate::program_status::{
     is_program_status_reply,
 };
 use crate::stdin_buffer::{StdinBuffer, StdinBufferOptions, StdinEvent};
-use crate::terminal_host::TerminalHost;
+use crate::terminal_host::{TerminalHost, product_env};
 use crate::utils::replace_control_characters;
 
 const TERMINAL_PROGRESS_KEEPALIVE_MS: f64 = 1000.0;
@@ -188,7 +188,7 @@ pub trait Terminal {
 /// the Escape key. Legacy Alt+key input is ESC plus another byte, so high-latency transports need
 /// a longer reassembly window.
 pub fn resolve_escape_timeout_ms(host: &dyn TerminalHost) -> f64 {
-    let configured = host.env("PI_TUI_ESC_TIMEOUT").map_or(0.0, |value| {
+    let configured = product_env(host).tui_esc_timeout().map_or(0.0, |value| {
         js::to_number(&serde_json::Value::String(value))
     });
     if configured.is_finite() && configured > 0.0 {
@@ -280,10 +280,9 @@ impl<H: TerminalHost> ProcessTerminal<H> {
     }
 
     fn resolve_write_log_path(host: &H) -> String {
-        let configured = host.env("PI_TUI_WRITE_LOG").unwrap_or_default();
-        if configured.is_empty() {
+        let Some(configured) = product_env(host).tui_write_log() else {
             return String::new();
-        }
+        };
         if host.is_directory(&configured) {
             let now = host.local_time();
             let timestamp = format!(
@@ -351,9 +350,9 @@ impl<H: TerminalHost> ProcessTerminal<H> {
         self.keyboard_protocol_pushed = true;
         self.pending_keyboard_protocol_device_attributes += 1;
         self.clear_keyboard_protocol_negotiation_buffer();
-        let override_value = self.host.env("PI_PROGRAM_STATUS");
-        self.program_status_supported = override_value.as_deref() == Some("1");
-        self.program_status_query_pending = !matches!(override_value.as_deref(), Some("1" | "0"));
+        let status = product_env(&self.host).program_status();
+        self.program_status_supported = status == Some(true);
+        self.program_status_query_pending = status.is_none();
         let program_status_query = if self.program_status_query_pending {
             PROGRAM_STATUS_QUERY
         } else {

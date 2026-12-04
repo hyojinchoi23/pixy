@@ -3,8 +3,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkPiNames } from "./pi-names.mjs";
+import piNameBaseline from "./pi-name-baseline.json" with { type: "json" };
+import piNameExceptions from "./pi-name-exceptions.json" with { type: "json" };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+execFileSync(process.execPath, [join(root, "tools", "pixy", "identity", "generate.mjs"), "--check"], { stdio: "inherit" });
 const scanRoots = [join(root, "crates"), join(root, "rust")];
 const allow = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "allow.json"), "utf8"));
 
@@ -67,6 +71,11 @@ function isHandWritten(file) {
 const violations = [];
 const unsafeReported = new Set();
 const report = (file, line, rule, text) => violations.push(`${rel(file)}:${line}: [${rule}] ${text.trim()}`);
+
+for (const { path, line, rule, symbol, token, problem, count } of checkPiNames(root, piNameBaseline, piNameExceptions)) {
+	const occurrences = count ? ` (${count} occurrences)` : "";
+	report(join(root, path), line, `Pi 이름 ${rule}`, `${problem}: ${symbol} ${JSON.stringify(token)}${occurrences}`);
+}
 
 for (const file of scanRoots.flatMap((base) => walk(base)).filter(isHandWritten)) {
 	const lines = readFileSync(file, "utf8").split(/\r?\n/);
@@ -150,7 +159,7 @@ if (!inCi) {
 
 if (violations.length > 0) {
 	console.error(violations.join("\n"));
-	console.error(`\n${violations.length} violation(s). 규칙: rust/RULES.md, 예외 목록: tools/pixy/checks/allow.json`);
+	console.error(`\n${violations.length} violation(s). 규칙: rust/RULES.md, 예외·기준 목록: tools/pixy/checks/{allow,pi-name-exceptions,pi-name-baseline}.json`);
 	process.exit(1);
 }
 console.log("codebase checks passed");

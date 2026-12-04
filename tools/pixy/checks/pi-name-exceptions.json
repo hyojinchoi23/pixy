@@ -1,0 +1,20 @@
+[
+  {
+    "rule": "url",
+    "path": "crates/core/src/core/model_runtime/catalog_refresh.rs",
+    "symbol": "DEFAULT_CATALOG_BASE_URL",
+    "token": "https://pi.dev",
+    "count": 1,
+    "id": "catalog.baseUrl",
+    "evidence": "ADR-072 retains the upstream model catalog. catalog_refresh.rs uses this constant as the default remote catalog origin."
+  },
+  {
+    "rule": "url",
+    "path": "crates/identity/src/lib.rs",
+    "symbol": "CATALOG_BASE_URL",
+    "token": "https://pi.dev",
+    "count": 1,
+    "id": "catalog.baseUrl",
+    "evidence": "ADR-072 retains the upstream model catalog. This generated constant declares its origin from tools/pixy/identity/names.json."
+  }
+]

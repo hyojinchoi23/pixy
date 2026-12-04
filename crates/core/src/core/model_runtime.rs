@@ -529,6 +529,10 @@ impl ModelRuntime {
         &self.environment
     }
 
+    pub(super) fn apply_cache_retention_default(&self, options: &mut StreamOptions) {
+        options.apply_cache_retention_default(&*self.auth_context);
+    }
+
     pub async fn create(
         environment: &SessionEnvironment,
         options: CreateModelRuntimeOptions,
@@ -628,7 +632,7 @@ impl ModelRuntime {
             config,
             models_path,
             models_store,
-            allow_model_network: environment.env("PI_OFFLINE").is_none()
+            allow_model_network: !environment.product_env().offline().is_present()
                 && options.allow_model_network,
             composition_errors: IndexMap::new(),
             availability: IndexMap::new(),
@@ -1984,6 +1988,9 @@ impl OneShotAccess {
             env.extend(std::mem::take(&mut options.stream.env));
             options.stream.env = env;
         }
+        options
+            .stream
+            .apply_cache_retention_default(&*self.auth_context);
         if let Some(mut session_env) = auth.session_env {
             session_env.extend(std::mem::take(&mut options.stream.session_env));
             options.stream.session_env = session_env;

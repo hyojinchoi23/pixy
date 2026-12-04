@@ -195,6 +195,16 @@ impl CacheWarmer {
         request: CacheWarmRequest,
         is_current: Arc<dyn Fn() -> bool + Send + Sync>,
     ) {
+        let ttl_ms = get_prompt_cache_ttl_ms(&request.model, Some(&request.options));
+        self.start_with_ttl(request, is_current, ttl_ms);
+    }
+
+    pub(super) fn start_with_ttl(
+        &self,
+        request: CacheWarmRequest,
+        is_current: Arc<dyn Fn() -> bool + Send + Sync>,
+        ttl_ms: Option<f64>,
+    ) {
         let inner = &self.inner;
         inner.clear_run();
         if (inner.get_mode)() == "off" {
@@ -205,7 +215,7 @@ impl CacheWarmer {
             inner.stop("request cannot be replayed safely", None);
             return;
         }
-        let Some(ttl_ms) = get_prompt_cache_ttl_ms(&request.model, Some(&request.options)) else {
+        let Some(ttl_ms) = ttl_ms else {
             let none = request.options.stream.cache_retention
                 == Some(pixy_ai::types::CacheRetention::None);
             inner.stop(

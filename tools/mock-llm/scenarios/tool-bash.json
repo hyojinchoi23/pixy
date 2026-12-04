@@ -1,4 +1,5 @@
 {
+  "pixyDefaultPrompt": true,
   "turns": [
     { "toolCalls": [{ "name": "bash", "arguments": { "command": "echo pixy-tool-ok turn0={{digest}}" } }], "usage": { "input": 150, "output": 12 } },
     { "text": "The command printed its output. digest={{digest}}", "usage": { "input": 180, "output": 9 } }

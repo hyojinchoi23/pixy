@@ -143,7 +143,10 @@ async fn help_and_list_show_only_oauth_providers() {
     let dir = tempfile::tempdir().expect("dir");
     let (result, text) = invoke(&[], "", dir.path()).await;
     result.expect("help");
-    assert!(text.starts_with("Usage: npx @earendil-works/pi-ai <command> [provider]"));
+    assert!(text.starts_with(&format!(
+        "Usage: {} <command> [provider]",
+        pixy_identity::CLI_AI_USAGE_COMMAND
+    )));
     assert!(text.contains("  scripted             scripted"));
     assert!(!text.contains("plain"));
     let (result, text) = invoke(&["list"], "", dir.path()).await;

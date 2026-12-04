@@ -152,13 +152,9 @@ pub(super) fn resolve_cache_retention(
     cache_retention: Option<CacheRetention>,
     env: &ProviderEnv,
 ) -> CacheRetention {
-    cache_retention.unwrap_or_else(|| {
-        if env_value(env, "PI_CACHE_RETENTION") == Some("long") {
-            CacheRetention::Long
-        } else {
-            CacheRetention::Short
-        }
-    })
+    cache_retention
+        .or_else(|| CacheRetention::from_env(env))
+        .unwrap_or_default()
 }
 
 fn supports_prompt_caching(model: &Model, env: &ProviderEnv) -> bool {

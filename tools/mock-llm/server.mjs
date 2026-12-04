@@ -1,18 +1,17 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { gunzipSync, zstdDecompressSync } from "node:zlib";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { requestFingerprint } from "./request.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MOCK_LLM_PORT ?? 47431);
 const scenarioDir = resolve(process.env.MOCK_LLM_SCENARIOS ?? join(here, "scenarios"));
 const logDir = process.env.MOCK_LLM_LOG_DIR ? resolve(process.env.MOCK_LLM_LOG_DIR) : undefined;
 
-const VOLATILE_KEYS = new Set(["prompt_cache_key", "metadata"]);
 const released = new Set();
 const held = new Map();
 
@@ -85,35 +84,6 @@ function waitForRelease(key, res) {
 		res.once("close", onClose);
 		waiters.add(finish);
 	});
-}
-
-function canonical(value, topLevel = true) {
-	if (Array.isArray(value)) return value.map((item) => canonical(item, false));
-	if (value && typeof value === "object") {
-		const out = {};
-		for (const key of Object.keys(value).sort()) {
-			if (topLevel && VOLATILE_KEYS.has(key)) continue;
-			out[key] = canonical(value[key], false);
-		}
-		return out;
-	}
-	return value;
-}
-
-function normalize(body) {
-	let text = JSON.stringify(canonical(body));
-	text = text.replace(
-		/(^|[\s"(=]|\\[nrt])(?:[A-Za-z]:)?(?:(?:\/|\\\\)+[^/"\\:<>\r\n]+)*?(?:\/|\\\\)+packages(?:\/|\\\\)coding-agent(?:(\/|\\\\)|(?=\\[nrt]|[\s")<]|$))/g,
-		(_, boundary, separator) => boundary + "<PKG>/packages/coding-agent" + (separator ? "/" : ""),
-	);
-	const cwds = new Set();
-	for (const match of text.matchAll(/<cwd>\\n(.+?)\\n<\/cwd>/g)) cwds.add(match[1]);
-	for (const cwd of [...cwds]) {
-		if (cwd.startsWith("/private/")) cwds.add(cwd.slice("/private".length));
-		else if (cwd.startsWith("/tmp/") || cwd.startsWith("/var/")) cwds.add(`/private${cwd}`);
-	}
-	for (const cwd of [...cwds].sort((a, b) => b.length - a.length)) text = text.split(cwd).join("<CWD>");
-	return text;
 }
 
 function loadScenario(name) {
@@ -271,7 +241,7 @@ function fail(res, status, message) {
 	reply(res, status, "application/json", JSON.stringify({ error: { type: "mock_error", message } }));
 }
 
-const server = createServer((req, res) => {
+function handleRequest(req, res, mode) {
 	const url = new URL(req.url ?? "/", "http://mock");
 	if (req.method === "GET" && url.pathname === "/health") return reply(res, 200, "text/plain", "ok");
 	if (req.method !== "POST") return fail(res, 400, "mock-llm scenario requests must use POST");
@@ -320,8 +290,7 @@ const server = createServer((req, res) => {
 			const index = selectTurn(turns, api, body, rawText, assistantCount);
 			if (index < 0) return fail(res, 400, `scenario ${scenarioName} has no turn ${assistantCount}`);
 			const turn = turns[index];
-			const normalized = normalize(body);
-			const digest = createHash("sha256").update(normalized).digest("hex").slice(0, 12);
+			const { normalized, digest } = requestFingerprint(mode, api, scenario, body);
 			if (logDir) {
 				mkdirSync(logDir, { recursive: true });
 				writeFileSync(join(logDir, `${scenarioName}-${api}-${index}-${digest}.json`), `${JSON.stringify(JSON.parse(normalized), null, 2)}\n`);
@@ -349,8 +318,14 @@ const server = createServer((req, res) => {
 			else if (!res.destroyed) fail(res, 500, error instanceof Error ? error.message : String(error));
 		}
 	});
-});
+}
 
-server.listen(port, "127.0.0.1", () => {
-	console.log(`mock-llm listening on http://127.0.0.1:${port}`);
-});
+export function startMockServer(mode) {
+	if (mode !== "original" && mode !== "pixy") throw new Error(`unknown mock-llm mode: ${mode}`);
+	const server = createServer((req, res) => handleRequest(req, res, mode));
+	server.listen(port, "127.0.0.1", () => {
+		console.log(`mock-llm listening on http://127.0.0.1:${port}`);
+	});
+}
+
+if (import.meta.main) startMockServer("original");

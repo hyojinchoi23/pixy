@@ -1,4 +1,5 @@
 {
+  "pixyDefaultPrompt": true,
   "turns": [
     { "text": "Hello from mock. digest={{digest}}", "usage": { "input": 120, "output": 8 } }
   ]

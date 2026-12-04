@@ -42,7 +42,9 @@ jobs:
           npm run build:offline
 
       - name: codebase checks
-        run: node tools/pixy/checks/codebase.mjs
+        run: |
+          node tools/pixy/checks/codebase.mjs
+          node --test tools/pixy/app-replay/*.test.mjs
 
       - name: rust crates (clippy, test)
         timeout-minutes: 45
@@ -59,13 +61,13 @@ jobs:
             exit 1
           fi
 
-      - name: drift (original and Rust build against recorded cases)
+      - name: app drift (original) and replay (Pixy)
         if: runner.os != 'Windows'
         run: |
           cargo build --manifest-path rust/app/Cargo.toml
           bin="$PWD/rust/app/target/debug/pixy"
           [ -f "$bin.exe" ] && bin="$bin.exe"
-          tools/pixy/with-mock.sh rust-anything app drift . --build "$bin"
+          node tools/pixy/app-replay/run.mjs "$bin"
 
       - name: replay original against recorded RPC cases
         if: runner.os != 'Windows'
@@ -80,13 +82,14 @@ jobs:
           if command -v cygpath >/dev/null; then
             native_bin="$(cygpath -m "$bin")"
           fi
-          tools/pixy/with-mock.sh tools/pixy/rpc/replay.sh check -- "$native_bin"
+          MOCK_LLM_MODE=pixy tools/pixy/with-mock.sh tools/pixy/rpc/replay.sh check --pixy -- "$native_bin"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: replay-report-${{ matrix.os }}
           path: |
-            rust/app-cases/replay-report.md
-            rust/app-cases/drift-report.md
+            .artifacts/app-replay/replay-report.md
+            .artifacts/app-replay/drift-report.md
+          include-hidden-files: true
           if-no-files-found: ignore

@@ -1,3 +1,4 @@
+use pixy_identity::{ENV_HYPERLINKS, ENV_IMAGE_PROTOCOL, ENV_TRUE_COLOR};
 use pixy_tui::native_platform::Platform;
 use pixy_tui::terminal_image::{
     CapabilityOverrides, CellDimensions, ITerm2EncodeOptions, ITerm2Size, ImageDimensions,
@@ -191,18 +192,18 @@ fn defaults_to_hyperlinks_false_for_unknown_terminals() {
 fn applies_environment_overrides() {
     assert_eq!(
         caps(&[
-            ("PI_HYPERLINKS", "1"),
-            ("PI_IMAGE_PROTOCOL", "kitty"),
-            ("PI_TRUE_COLOR", "1")
+            (ENV_HYPERLINKS, "1"),
+            (ENV_IMAGE_PROTOCOL, "kitty"),
+            (ENV_TRUE_COLOR, "1")
         ]),
         expected(Some(ImageProtocol::Kitty), true, true)
     );
     assert_eq!(
         caps(&[
             ("TERM_PROGRAM", "iterm.app"),
-            ("PI_HYPERLINKS", "0"),
-            ("PI_IMAGE_PROTOCOL", "none"),
-            ("PI_TRUE_COLOR", "0")
+            (ENV_HYPERLINKS, "0"),
+            (ENV_IMAGE_PROTOCOL, "none"),
+            (ENV_TRUE_COLOR, "0")
         ]),
         expected(None, false, false)
     );
@@ -213,9 +214,9 @@ fn preserves_auto_detection_for_auto_environment_overrides() {
     assert_eq!(
         caps(&[
             ("TERM_PROGRAM", "ghostty"),
-            ("PI_HYPERLINKS", "auto"),
-            ("PI_IMAGE_PROTOCOL", "auto"),
-            ("PI_TRUE_COLOR", "auto")
+            (ENV_HYPERLINKS, "auto"),
+            (ENV_IMAGE_PROTOCOL, "auto"),
+            (ENV_TRUE_COLOR, "auto")
         ]),
         expected(Some(ImageProtocol::Kitty), true, true)
     );
@@ -224,9 +225,9 @@ fn preserves_auto_detection_for_auto_environment_overrides() {
 #[test]
 fn applies_and_clears_programmatic_overrides() {
     let host = FakeHost::with_env(&[
-        ("PI_HYPERLINKS", "1"),
-        ("PI_IMAGE_PROTOCOL", "kitty"),
-        ("PI_TRUE_COLOR", "1"),
+        (ENV_HYPERLINKS, "1"),
+        (ENV_IMAGE_PROTOCOL, "kitty"),
+        (ENV_TRUE_COLOR, "1"),
     ]);
     let mut images = TerminalImages::new();
     images.set_capability_overrides(CapabilityOverrides {
@@ -246,8 +247,8 @@ fn applies_and_clears_programmatic_overrides() {
 fn bypasses_the_tmux_probe_when_hyperlinks_are_overridden() {
     let host = FakeHost::with_env(&[
         ("TMUX", TMUX),
-        ("PI_HYPERLINKS", "1"),
-        ("PI_IMAGE_PROTOCOL", "kitty"),
+        (ENV_HYPERLINKS, "1"),
+        (ENV_IMAGE_PROTOCOL, "kitty"),
     ]);
     let mut probed = false;
     let detected = detect_capabilities_with(&host, &mut || {
@@ -322,7 +323,7 @@ fn enables_hyperlinks_and_kitty_images_for_herdr() {
     assert!(detected.hyperlinks);
     assert_eq!(detected.images, Some(ImageProtocol::Kitty));
     assert!(detected.true_color);
-    assert!(!caps(&[("TERM_PROGRAM", "herdr"), ("PI_HYPERLINKS", "0")]).hyperlinks);
+    assert!(!caps(&[("TERM_PROGRAM", "herdr"), (ENV_HYPERLINKS, "0")]).hyperlinks);
 }
 
 #[test]
@@ -335,7 +336,7 @@ fn enables_hyperlinks_without_images_for_rex() {
     assert!(detected.hyperlinks);
     assert_eq!(detected.images, Some(ImageProtocol::Kitty));
     assert!(detected.true_color);
-    assert!(!caps(&[("TERM_PROGRAM", "rex"), ("PI_HYPERLINKS", "0")]).hyperlinks);
+    assert!(!caps(&[("TERM_PROGRAM", "rex"), (ENV_HYPERLINKS, "0")]).hyperlinks);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use pixy_ai::types::ThinkingLevel;
 use pixy_core::core::session_manager::SessionManager;
 use pixy_core::{
     cli::args::{FlagValue, parse_args},
-    config::AppConfig,
+    config::{AppConfig, CONFIG_DIR_NAME},
     core::{
         diagnostics::DiagnosticKind,
         package_manager::{DefaultPackageManager, PackageManagerOptions, SharedSettingsManager},
@@ -150,7 +150,7 @@ async fn project_auto_discovered_skill_overrides_a_package_skill_with_the_same_n
     let fx = Fx::new();
     let package = package_with_skill(&fx, "web-fetch", "Package web-fetch skill");
     let project = skill_at(
-        &fx.cwd.join(".pi"),
+        &fx.cwd.join(CONFIG_DIR_NAME),
         "web-fetch",
         "Project web-fetch override",
         "Project skill content",
@@ -175,7 +175,7 @@ async fn project_skill_overrides_user_skill_which_overrides_package_skill() {
         "User skill content",
     );
     let project = skill_at(
-        &fx.cwd.join(".pi"),
+        &fx.cwd.join(CONFIG_DIR_NAME),
         "web-fetch",
         "Project web-fetch override",
         "Project skill content",
@@ -332,7 +332,7 @@ fn project_provider_retry_settings_merge_with_global_ones() {
         &json!({"retry": {"provider": {"timeoutMs": 30000, "maxRetryDelayMs": 45000}}}).to_string(),
     );
     fx.write(
-        &fx.cwd.join(".pi/settings.json"),
+        &fx.cwd.join(CONFIG_DIR_NAME).join("settings.json"),
         &json!({"retry": {"provider": {"maxRetries": 2}}}).to_string(),
     );
     let manager = SettingsManager::create(

@@ -6,6 +6,7 @@ use pixy_core::utils::{
     clipboard_command::ClipboardCommandOptions,
     platform::HostPlatform,
 };
+use pixy_identity::{ENV_CLIPBOARD_OSC52, TEMP_WSL_CLIPBOARD_PREFIX};
 use tokio::sync::Notify;
 
 use super::clipboard_host::{FakeHost, FakeNative};
@@ -205,7 +206,7 @@ async fn osc52_flag_emits_osc_52_after_a_successful_copy() {
         (HostPlatform::Win32, None),
         (HostPlatform::Linux, Some(":99")),
     ] {
-        let mut env = vec![("PI_CLIPBOARD_OSC52", "1")];
+        let mut env = vec![(ENV_CLIPBOARD_OSC52, "1")];
         if let Some(display) = display {
             env.push(("DISPLAY", display));
         }
@@ -222,6 +223,20 @@ async fn osc52_flag_emits_osc_52_after_a_successful_copy() {
             assert_eq!(*host.native().written.lock().unwrap(), ["hello"]);
         }
         assert_eq!(*host.terminal.lock().unwrap(), [osc52("hello")]);
+    }
+}
+
+#[tokio::test]
+async fn osc52_stays_idle_after_a_successful_local_copy_without_an_enabled_flag() {
+    for env in [
+        None,
+        Some((ENV_CLIPBOARD_OSC52, "0")),
+        Some(("PI_CLIPBOARD_OSC52", "1")),
+    ] {
+        let host = FakeHost::new(HostPlatform::Darwin, env.as_slice());
+        copy_to_clipboard(&host, "hello").await.unwrap();
+        assert_eq!(*host.native().written.lock().unwrap(), ["hello"]);
+        assert!(host.terminal.lock().unwrap().is_empty());
     }
 }
 
@@ -311,7 +326,11 @@ async fn wsl_without_a_display_writes_the_windows_clipboard_through_powershell()
     assert_eq!(host.command_names(), ["wslpath", "powershell.exe"]);
     assert_eq!(written.lock().unwrap().as_deref(), Some("héllo"));
     let calls = host.calls.lock().unwrap();
-    assert!(!std::path::Path::new(&calls[0].1[1]).exists());
+    let path = std::path::Path::new(&calls[0].1[1]);
+    let basename = path.file_name().unwrap().to_str().unwrap();
+    assert!(basename.starts_with(&format!("{TEMP_WSL_CLIPBOARD_PREFIX}-")));
+    assert!(basename.ends_with(".txt"));
+    assert!(!path.exists());
     assert!(calls[1].1[2].contains("Set-Clipboard"));
     assert!(calls[1].1[2].contains("'\\\\wsl.localhost\\Ubuntu\\tmp\\clip.txt'"));
     assert!(host.terminal.lock().unwrap().is_empty());

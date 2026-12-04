@@ -1054,8 +1054,7 @@ impl SettingsManager {
         self.nested_setting("terminal", "clearOnShrink")
             .and_then(Value::as_bool)
             .unwrap_or_else(|| {
-                self.environment.env("PI_CLEAR_ON_SHRINK").as_deref() == Some("1")
-                    || defaults::CLEAR_ON_SHRINK
+                self.environment.product_env().clear_on_shrink() || defaults::CLEAR_ON_SHRINK
             })
     }
 
@@ -1133,7 +1132,7 @@ impl SettingsManager {
         self.effective
             .get("showHardwareCursor")
             .and_then(Value::as_bool)
-            .unwrap_or_else(|| self.environment.env("PI_HARDWARE_CURSOR").as_deref() == Some("1"))
+            .unwrap_or_else(|| self.environment.product_env().hardware_cursor())
     }
 
     pub fn get_output_pad(&self) -> u8 {

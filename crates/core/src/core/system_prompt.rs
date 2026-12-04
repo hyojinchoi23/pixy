@@ -3,6 +3,7 @@ use pixy_ai::{
     types::{Content, SystemMessage},
     utils::get_system_message_text,
 };
+use pixy_identity::{PROMPT_DOCUMENTATION_READING, PROMPT_DOCUMENTATION_TITLE, PROMPT_HARNESS};
 use thiserror::Error;
 
 use super::skills::{FileReadTool, Skill, format_skills_for_prompt};
@@ -200,7 +201,7 @@ pub fn build_normalized_system_prompt_sections(
         None => {
             prompt_sections.insert(
                 "preamble".to_owned(),
-                "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.".to_owned(),
+                format!("You are a coding assistant running {PROMPT_HARNESS}, a coding agent harness. Help users inspect files, run commands, and modify code."),
             );
             let visible_tools: Vec<&String> = declared_tools
                 .iter()
@@ -235,7 +236,7 @@ pub fn build_normalized_system_prompt_sections(
             prompt_sections.insert(
                 "docs".to_owned(),
                 format!(
-                    "Pi documentation (read only when the user asks about the harness itself, its SDK, extensions, themes, skills, or TUI):\n- Main documentation: {}\n- Additional docs: {}\n- Examples: {} (extensions, custom tools, SDK)\n- When reading pi docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory\n- When asked about: extensions (docs/extensions.md, examples/extensions/), themes (docs/themes.md), skills (docs/skills.md), prompt templates (docs/prompt-templates.md), TUI components (docs/tui.md), keybindings (docs/keybindings.md), SDK integrations (docs/sdk.md), custom providers (docs/custom-provider.md), adding models (docs/models.md), packages (docs/packages.md), environment variables (docs/environment-variables.md), MCP servers (docs/mcp.md), codemode scripts and non-LLM models such as classifiers and image models (docs/codemode.md)\n- Before implementing harness changes, read the relevant docs and examples in full, following related cross-references.",
+                    "{PROMPT_DOCUMENTATION_TITLE} (read only when the user asks about the harness itself, its SDK, extensions, themes, skills, or TUI):\n- Main documentation: {}\n- Additional docs: {}\n- Examples: {} (extensions, custom tools, SDK)\n- When {PROMPT_DOCUMENTATION_READING} or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory\n- When asked about: extensions (docs/extensions.md, examples/extensions/), themes (docs/themes.md), skills (docs/skills.md), prompt templates (docs/prompt-templates.md), TUI components (docs/tui.md), keybindings (docs/keybindings.md), SDK integrations (docs/sdk.md), custom providers (docs/custom-provider.md), adding models (docs/models.md), packages (docs/packages.md), environment variables (docs/environment-variables.md), MCP servers (docs/mcp.md), codemode scripts and non-LLM models such as classifiers and image models (docs/codemode.md)\n- Before implementing harness changes, read the relevant docs and examples in full, following related cross-references.",
                     options.docs.readme, options.docs.docs, options.docs.examples
                 ),
             );

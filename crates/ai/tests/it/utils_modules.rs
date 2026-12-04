@@ -12,7 +12,7 @@ use pixy_ai::{
         oauth_page::{oauth_error_html, oauth_success_html},
         sanitize_unicode::sanitize_surrogates,
         string_enum::{StringEnumOptions, string_enum},
-        version::PI_AI_VERSION,
+        version::PIXY_AI_VERSION,
     },
 };
 use serde_json::json;
@@ -149,5 +149,5 @@ fn diagnostics_are_appended_to_the_message_metadata() {
 
 #[test]
 fn package_version_is_exposed() {
-    assert_eq!(PI_AI_VERSION, "1.7.0");
+    assert_eq!(PIXY_AI_VERSION, "1.7.0");
 }

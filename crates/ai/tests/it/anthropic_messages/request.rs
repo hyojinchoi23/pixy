@@ -248,7 +248,7 @@ async fn applies_cache_control_to_system_user_and_last_tool() {
             options
                 .stream
                 .env
-                .insert("PI_CACHE_RETENTION".into(), "long".into());
+                .insert(pixy_identity::ENV_CACHE_RETENTION.into(), "long".into());
         }
         let body = &payloads(
             &model(compat),

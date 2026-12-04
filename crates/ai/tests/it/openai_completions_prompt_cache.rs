@@ -152,7 +152,7 @@ async fn preserves_default_proxy_behavior_with_mode() {
 #[tokio::test]
 async fn respects_disabled_caching_on_an_opted_in_proxy() {
     let outcome = capture(
-        json!({"cacheRetention": "none", "sessionId": "session-proxy", "env": {"PI_CACHE_RETENTION": "long"}}),
+        json!({"cacheRetention": "none", "sessionId": "session-proxy", "env": {(pixy_identity::ENV_CACHE_RETENTION): "long"}}),
         &proxy(json!({"promptCacheKeyMode": "enabled"})),
     )
     .await;
@@ -205,9 +205,9 @@ async fn clamps_proxy_cache_keys_to_64_unicode_characters() {
 }
 
 #[tokio::test]
-async fn uses_pi_cache_retention_for_direct_open_ai_requests() {
+async fn uses_pixy_cache_retention_for_direct_open_ai_requests() {
     let outcome = capture(
-        json!({"sessionId": "session-env", "env": {"PI_CACHE_RETENTION": "long"}}),
+        json!({"sessionId": "session-env", "env": {(pixy_identity::ENV_CACHE_RETENTION): "long"}}),
         &create_model(json!({})),
     )
     .await;

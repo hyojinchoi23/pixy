@@ -4,10 +4,12 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
+use pixy_identity::{TUI_CRASH_LOG, TUI_DEBUG_LOG};
 use serde_json::json;
 
 use crate::js;
 use crate::terminal::Terminal;
+use crate::terminal_host::product_env;
 use crate::terminal_image::{delete_kitty_image, is_image_line};
 use crate::tui::{
     Tui, TuiCore, TuiEnv, TuiError, TuiMode, TuiScreen, TuiStopOptions, cell_width,
@@ -290,13 +292,13 @@ impl MainScreen {
         new_len: usize,
         height: i64,
     ) -> Result<(), TuiError> {
-        if core.env.host.env("PI_TUI_DEBUG_REDRAW").as_deref() != Some("1") {
+        if !product_env(core.env.host.as_ref()).tui_debug_redraw() {
             return Ok(());
         }
         let Some(directory) = &core.log_directory else {
             return Ok(());
         };
-        let path = Path::new(directory).join("pi-tui-debug.log");
+        let path = Path::new(directory).join(TUI_DEBUG_LOG);
         let message = format!(
             "[{}] fullRender: {reason} (prev={}, new={new_len}, height={height})\n",
             core.env.host.iso_timestamp(),
@@ -731,7 +733,7 @@ impl TuiScreen for MainScreen {
                         .unwrap_or_else(|| core.env.host.tmp_dir())
                         .as_str(),
                 )
-                .join("pi-tui-crash.log")
+                .join(TUI_CRASH_LOG)
                 .to_string_lossy()
                 .into_owned();
                 let mut crash_data = vec![
@@ -795,7 +797,7 @@ impl TuiScreen for MainScreen {
 
         output.append("\x1b[?2026l");
 
-        if core.env.host.env("PI_TUI_DEBUG").as_deref() == Some("1") {
+        if product_env(core.env.host.as_ref()).tui_debug() {
             let debug_path = Path::new("/tmp/tui")
                 .join(format!("render-{}.log", core.env.host.unique_suffix()))
                 .to_string_lossy()

@@ -5,33 +5,35 @@ use pixy_core::{
     config::{AppConfig, PackageAssets, PackageLayout},
     core::session_environment::SessionEnvironment,
 };
+use pixy_identity::ENV_PACKAGE_DIR;
 
-const MISSING_ASSETS: &str = "cannot find the package files; place the package assets next to the executable or set PI_PACKAGE_DIR to the asset directory";
+fn missing_assets() -> String {
+    format!(
+        "cannot find the package files; place the package assets next to the executable or set {ENV_PACKAGE_DIR} to the asset directory"
+    )
+}
 
-fn development_package_dir(parent: &Path, debug_assertions: bool) -> Result<PathBuf, &'static str> {
+fn development_package_dir(parent: &Path, debug_assertions: bool) -> Result<PathBuf, String> {
     if !debug_assertions {
-        return Err(MISSING_ASSETS);
+        return Err(missing_assets());
     }
     parent
         .ancestors()
         .map(|ancestor| ancestor.join("packages/coding-agent"))
         .find(|dir| dir.join("package.json").is_file())
-        .ok_or(MISSING_ASSETS)
+        .ok_or_else(missing_assets)
 }
 
 pub fn load(environment: &SessionEnvironment) -> Result<(PathBuf, AppConfig), String> {
     let executable;
     let node_dir;
-    let layout = if environment
-        .env("PI_PACKAGE_DIR")
-        .is_some_and(|dir| !dir.is_empty())
-    {
+    let layout = if environment.product_env().package_dir().is_some() {
         PackageLayout::Executable(Path::new(""))
     } else {
         executable = std::env::current_exe()
             .and_then(|path| path.canonicalize())
-            .map_err(|_| MISSING_ASSETS)?;
-        let parent = executable.parent().ok_or(MISSING_ASSETS)?;
+            .map_err(|_| missing_assets())?;
+        let parent = executable.parent().ok_or_else(missing_assets)?;
         if parent.join("package.json").is_file() {
             PackageLayout::Executable(&executable)
         } else {
@@ -63,7 +65,7 @@ mod tests {
         assert_eq!(development_package_dir(&binary_dir, true), Ok(source));
         assert_eq!(
             development_package_dir(&binary_dir, false),
-            Err(MISSING_ASSETS)
+            Err(missing_assets())
         );
     }
 }

@@ -29,6 +29,7 @@ pixy-agent = { path = "../agent" }
 pixy-ai = { path = "../ai" }
 pixy-codemode = { path = "../codemode" }
 pixy-ext-host = { path = "../ext-host" }
+pixy-identity = { path = "../identity" }
 pixy-mcp = { path = "../mcp" }
 pixy-tui = { path = "../tui" }
 pixy-tui-os = { path = "../tui-os" }

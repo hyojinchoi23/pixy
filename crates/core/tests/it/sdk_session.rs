@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use pixy_agent::types::{AgentTool, ToolExecution};
 use pixy_ai::types::{InputContent, Model, Tool};
 use pixy_core::{
+    cli::setup::setup_cli,
     config::AppConfig,
     core::{
         agent_session::{AgentSession, ExtensionBindings},
@@ -26,9 +27,14 @@ use pixy_core::{
         source_info::{
             SourceOrigin, SourceScope, SyntheticSourceOptions, create_synthetic_source_info,
         },
-        tools::{BashToolOptions, create_bash_tool_definition},
+        tools::{BashToolOptions, create_bash_tool_definition, create_power_shell_tool_definition},
     },
     utils::paths::{canonicalize_path, normalize_windows_shell_path_text},
+};
+use pixy_identity::{
+    CLI_AI_AGENT_VALUE, CLI_CODING_AGENT_VALUE, ENV_AI_AGENT, ENV_CODING_AGENT, ENV_MODEL,
+    ENV_PROVIDER, ENV_REASONING_LEVEL, ENV_SESSION_FILE, ENV_SESSION_ID,
+    PROMPT_SESSION_ENVIRONMENT,
 };
 use serde_json::json;
 use tempfile::TempDir;
@@ -211,10 +217,11 @@ async fn derives_cwd_from_an_explicit_session_manager_when_cwd_is_omitted() {
     session.dispose();
 }
 
-#[tokio::test]
-async fn exposes_current_session_state_to_the_built_in_bash_tool() {
-    let dirs = dirs();
-    let env = environment(&dirs.root, &dirs.root);
+async fn shell_metadata_session(
+    dirs: &Dirs,
+    custom_tools: Vec<ToolDefinition>,
+) -> (AgentSession, Arc<Model>) {
+    let env = setup_cli(environment(&dirs.root, &dirs.root));
     let model = catalog_model(&env).await;
 
     let created = create_agent_session(
@@ -224,34 +231,86 @@ async fn exposes_current_session_state_to_the_built_in_bash_tool() {
             agent_dir: Some(dirs.agent.clone()),
             model: Some(model.clone()),
             thinking_level: Some(pixy_agent::types::ThinkingLevel::High),
+            custom_tools,
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    let session = &created.session;
-    assert!(session.session_file().is_some());
-    assert!(session.system_prompt().contains(
-        "You can inspect PI_* environment variables for current model and session details."
-    ));
+    (created.session, model)
+}
 
-    let output = run(
-        &find_tool(session, "bash"),
-        json!({"command": "printf '%s\\n' \"$PI_SESSION_ID\" \"$PI_SESSION_FILE\" \"$PI_PROVIDER\" \"$PI_MODEL\" \"$PI_REASONING_LEVEL\""}),
+fn print_shell_metadata() -> String {
+    format!(
+        r#"printf '%s\n' "${ENV_SESSION_ID}" "${ENV_SESSION_FILE}" "${ENV_PROVIDER}" "${ENV_MODEL}" "${ENV_REASONING_LEVEL}" "${ENV_AI_AGENT}" "${ENV_CODING_AGENT}""#
     )
-    .await;
+}
 
-    let lines: Vec<&str> = output.trim().lines().collect();
+fn assert_shell_metadata(output: &str, session: &AgentSession, model: &Model) {
     assert_eq!(
-        lines,
+        output.trim_end().lines().collect::<Vec<_>>(),
         [
             session.session_id().as_str(),
             session.session_file().unwrap().to_string_lossy().as_ref(),
             model.provider.as_str(),
             model.id.as_str(),
             "high",
+            CLI_AI_AGENT_VALUE,
+            CLI_CODING_AGENT_VALUE,
         ]
     );
+}
+
+#[tokio::test]
+async fn exposes_current_session_state_to_the_built_in_bash_tool() {
+    let dirs = dirs();
+    let (session, model) = shell_metadata_session(&dirs, Vec::new()).await;
+    assert!(session.system_prompt().contains(PROMPT_SESSION_ENVIRONMENT));
+    let output = run(
+        &find_tool(&session, "bash"),
+        json!({"command": print_shell_metadata()}),
+    )
+    .await;
+    assert_shell_metadata(&output, &session, &model);
+    session.dispose();
+}
+
+#[tokio::test]
+async fn exposes_current_session_state_to_the_powershell_child() {
+    let dirs = dirs();
+    #[cfg(windows)]
+    let definition = create_power_shell_tool_definition(None);
+    #[cfg(not(windows))]
+    let definition = {
+        use pixy_core::{
+            core::tools::powershell::LocalPowerShellOperations, utils::shell::ShellConfig,
+        };
+
+        let operations = LocalPowerShellOperations::with_resolver(
+            environment(&dirs.root, &dirs.cwd),
+            Arc::new(|_| {
+                Ok(ShellConfig {
+                    shell: "/bin/sh".into(),
+                    args: vec!["-c".into(), print_shell_metadata()],
+                    command_transport: None,
+                })
+            }),
+        );
+        create_power_shell_tool_definition(Some(&BashToolOptions {
+            operations: Some(Arc::new(operations)),
+            ..Default::default()
+        }))
+    };
+    let (session, model) = shell_metadata_session(&dirs, vec![definition]).await;
+    let command = format!(
+        "Write-Output $env:{ENV_SESSION_ID},$env:{ENV_SESSION_FILE},$env:{ENV_PROVIDER},$env:{ENV_MODEL},$env:{ENV_REASONING_LEVEL},$env:{ENV_AI_AGENT},$env:{ENV_CODING_AGENT}"
+    );
+    let output = run(
+        &find_tool(&session, "powershell"),
+        json!({"command": command}),
+    )
+    .await;
+    assert_shell_metadata(&output, &session, &model);
     session.dispose();
 }
 
@@ -513,17 +572,10 @@ async fn exposes_session_state_before_custom_bash_spawn_hooks_and_supports_optin
     .unwrap();
     let session = &created.session;
 
-    assert!(session.system_prompt().contains(
-        "You can inspect PI_* environment variables for current model and session details."
-    ));
+    assert!(session.system_prompt().contains(PROMPT_SESSION_ENVIRONMENT));
     run(&find_tool(session, "bash"), json!({"command": "printf ok"})).await;
     let keys = session_env.lock().clone().unwrap();
-    for name in [
-        "PI_SESSION_ID",
-        "PI_PROVIDER",
-        "PI_MODEL",
-        "PI_REASONING_LEVEL",
-    ] {
+    for name in [ENV_SESSION_ID, ENV_PROVIDER, ENV_MODEL, ENV_REASONING_LEVEL] {
         assert!(
             matches!(keys.get(name), Some(Some(_))),
             "{name} in {keys:?}"
@@ -537,11 +589,11 @@ async fn exposes_session_state_before_custom_bash_spawn_hooks_and_supports_optin
     .await;
     let keys = opted_out_env.lock().clone().unwrap();
     for name in [
-        "PI_SESSION_ID",
-        "PI_SESSION_FILE",
-        "PI_PROVIDER",
-        "PI_MODEL",
-        "PI_REASONING_LEVEL",
+        ENV_SESSION_ID,
+        ENV_SESSION_FILE,
+        ENV_PROVIDER,
+        ENV_MODEL,
+        ENV_REASONING_LEVEL,
     ] {
         assert!(
             !matches!(keys.get(name), Some(Some(_))),

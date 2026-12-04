@@ -5,6 +5,7 @@
 
 use std::{path::Path, sync::Arc};
 
+use pixy_identity::TEMP_BASH_PREFIX;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -74,7 +75,7 @@ impl<'a> Collector<'a> {
             return;
         }
         let mut file =
-            create_output_file_stream(self.file_system, &self.temp_dir, "pi-bash", ".log");
+            create_output_file_stream(self.file_system, &self.temp_dir, TEMP_BASH_PREFIX, ".log");
         for chunk in &self.output_chunks {
             file.write(chunk.as_bytes());
         }

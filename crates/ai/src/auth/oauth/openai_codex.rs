@@ -12,13 +12,9 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use url::form_urlencoded;
 
-use crate::{
-    env_api_keys::provider_env_value,
-    types::ProviderEnv,
-    utils::{
-        event_stream::now_ms,
-        http::{Fetch, HttpRequest},
-    },
+use crate::utils::{
+    event_stream::now_ms,
+    http::{Fetch, HttpRequest},
 };
 
 use super::{
@@ -133,12 +129,7 @@ impl OpenAICodexOAuth {
             ("originator", options.agent_name.unwrap_or("pi")),
         ]);
 
-        let host = provider_env_value(
-            &*self.context,
-            &ProviderEnv::new(),
-            "PI_OAUTH_CALLBACK_HOST",
-        )
-        .unwrap_or_else(|| "127.0.0.1".into());
+        let host = super::callback_host(&*self.context);
         let callback = start_oauth_callback_server(
             OAuthCallbackServerOptions {
                 provider_name: "OpenAI".into(),

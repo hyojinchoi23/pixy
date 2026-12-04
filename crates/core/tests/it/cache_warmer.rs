@@ -250,7 +250,7 @@ fn derives_eligibility_and_timing_from_retention_and_provider_behavior() {
     env_long
         .stream
         .env
-        .insert("PI_CACHE_RETENTION".into(), "long".into());
+        .insert(pixy_identity::ENV_CACHE_RETENTION.into(), "long".into());
     assert_eq!(
         [
             get_prompt_cache_ttl_ms(&adaptive(), Some(&plain)),

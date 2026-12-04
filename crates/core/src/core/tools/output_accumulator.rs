@@ -1,5 +1,6 @@
 use std::{io, path::PathBuf};
 
+use pixy_identity::TEMP_OUTPUT_PREFIX;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use super::truncate::{
@@ -144,7 +145,7 @@ impl<'a> OutputAccumulator<'a> {
             max_rolling_bytes: (max_bytes * 2).max(1),
             temp_file_prefix: options
                 .temp_file_prefix
-                .unwrap_or_else(|| "pi-output".to_owned()),
+                .unwrap_or_else(|| TEMP_OUTPUT_PREFIX.to_owned()),
             file_system,
             temp_dir: temp_dir.into(),
             decoder: Utf8StreamDecoder::default(),

@@ -25,6 +25,7 @@ use pixy_codemode::{
     CodemodeTool, RenderSignatureOptions, parse_codemode_source, render_tool_sample,
     to_codemode_identifier,
 };
+use pixy_identity::product_env::ProductEnv;
 use serde_json::{Map, Value, json};
 use tokio::{
     sync::{Semaphore, oneshot},
@@ -62,7 +63,6 @@ const DEFAULT_MAX_CODEMODE_WORKERS: usize = 2;
 const CODEMODE_WORKER_WAIT_MS: u64 = 60_000;
 const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 10_000;
 const CHARS_PER_TOKEN: usize = 4;
-const MAX_WORKERS_ENV: &str = "PI_CODEMODE_MAX_WORKERS";
 
 pub fn parse_max_workers(value: Option<&str>) -> usize {
     let Some(value) = value else {
@@ -1328,8 +1328,15 @@ fn output_temp_dir(ctx: Option<&ExtensionToolContext>, options: &CodemodeToolOpt
 
 fn max_workers(ctx: Option<&ExtensionToolContext>, options: &CodemodeToolOptions) -> usize {
     let value = match ctx {
-        Some(ctx) => ctx.session.env(MAX_WORKERS_ENV).ok().flatten(),
-        None => options.env.as_ref().and_then(|env| env(MAX_WORKERS_ENV)),
+        Some(ctx) => ctx
+            .session
+            .environment()
+            .ok()
+            .and_then(|environment| environment.product_env().codemode_max_workers()),
+        None => {
+            ProductEnv::from_lookup(|name: &str| options.env.as_ref().and_then(|env| env(name)))
+                .codemode_max_workers()
+        }
     };
     parse_max_workers(value.as_deref())
 }

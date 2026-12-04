@@ -315,7 +315,8 @@ async fn fails_with_a_clear_error_when_the_callback_port_is_taken() -> TestResul
     assert_eq!(
         result.err().expect("login should fail").message,
         format!(
-            "Port {port} is in use, probably by an unfinished login in another pi session or by the Codex CLI. Cancel that login and try again."
+            "Port {port} is in use, probably by an unfinished login in {conflict} or by the Codex CLI. Cancel that login and try again.",
+            conflict = pixy_identity::OAUTH_CHAT_GPT_CALLBACK_CONFLICT,
         )
     );
     Ok(())

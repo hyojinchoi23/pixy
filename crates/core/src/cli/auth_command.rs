@@ -1,4 +1,5 @@
 use pixy_ai::auth::types::AuthResult;
+use pixy_identity::{CLI_AUTH_COMMAND, CLI_AUTH_CREDENTIALS_PATH};
 
 use crate::{cli::args::Args, utils::text::trim_js};
 
@@ -65,15 +66,17 @@ pub fn is_auth_command_help(args: &[String]) -> bool {
             || args.iter().any(|arg| arg == "--help" || arg == "-h"))
 }
 
-pub const AUTH_COMMAND_HELP: &str = "Usage:
-  pi auth login <provider> [--api-key] [--no-browser]
-  pi auth logout <provider>
-  pi auth print-api-key [--provider <provider>] [--model <model>]
-  pi auth print-bearer-token [--provider <provider>] [--model <model>] [--min-expiry <duration>]
-  pi auth check [--provider <provider>] [--model <model>] [--json] [--credentials] [--no-refresh]
+pub fn auth_command_help() -> String {
+    format!(
+        "Usage:
+  {CLI_AUTH_COMMAND} login <provider> [--api-key] [--no-browser]
+  {CLI_AUTH_COMMAND} logout <provider>
+  {CLI_AUTH_COMMAND} print-api-key [--provider <provider>] [--model <model>]
+  {CLI_AUTH_COMMAND} print-bearer-token [--provider <provider>] [--model <model>] [--min-expiry <duration>]
+  {CLI_AUTH_COMMAND} check [--provider <provider>] [--model <model>] [--json] [--credentials] [--no-refresh]
 
 Log in to and out of model providers, print their credentials for external clients, or check that they are ready.
-Credentials are stored in ~/.pi/agent/auth.json.
+Credentials are stored in {CLI_AUTH_CREDENTIALS_PATH}.
 
 Commands:
   login <provider>        Sign in with an account in the browser, or save an API key, then exit
@@ -94,7 +97,9 @@ Other options:
   --min-expiry <duration> Minimum remaining token lifetime for print-bearer-token, e.g. 30m or 1h
   --json                  Print the check result as JSON
   --credentials           Emit the credential from check, or include it in JSON output
-  --no-refresh            Do not refresh expired OAuth credentials during check";
+  --no-refresh            Do not refresh expired OAuth credentials during check"
+    )
+}
 
 fn parse_duration_ms(value: &str) -> Option<u64> {
     let split = value.find(|ch: char| !ch.is_ascii_digit())?;

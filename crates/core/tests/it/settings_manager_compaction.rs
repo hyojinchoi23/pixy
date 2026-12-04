@@ -2,7 +2,7 @@ use std::{fs, path::Path};
 
 use pixy_ai::types::Model;
 use pixy_core::{
-    config::AppConfig,
+    config::{AppConfig, CONFIG_DIR_NAME},
     core::{
         session_environment::SessionEnvironment,
         settings_manager::{SettingsManager, SettingsManagerCreateOptions},
@@ -38,7 +38,7 @@ impl Fixture {
     fn new() -> Self {
         let dir = TempDir::new().expect("dir");
         let agent = dir.path().join("agent");
-        let project = dir.path().join("project").join(".pi");
+        let project = dir.path().join("project").join(CONFIG_DIR_NAME);
         let environment = SessionEnvironment::new(dir.path().join("project"), dir.path(), |_| None)
             .with_app_config(AppConfig::from_package_json("{}").expect("config"));
         fs::create_dir_all(&agent).expect("agent");

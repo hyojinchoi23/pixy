@@ -45,17 +45,13 @@ pub fn get_prompt_cache_ttl_ms(
     options: Option<&SimpleStreamOptions>,
 ) -> Option<f64> {
     let retention = options
-        .and_then(|options| options.stream.cache_retention)
-        .unwrap_or_else(|| {
-            let long = options
-                .and_then(|options| options.stream.env.get("PI_CACHE_RETENTION"))
-                .is_some_and(|value| value == "long");
-            if long {
-                CacheRetention::Long
-            } else {
-                CacheRetention::Short
-            }
-        });
+        .and_then(|options| {
+            options
+                .stream
+                .cache_retention
+                .or_else(|| CacheRetention::from_env(&options.stream.env))
+        })
+        .unwrap_or_default();
     let cache = model.prompt_cache.as_ref()?;
     let seconds = match retention {
         CacheRetention::None => return None,

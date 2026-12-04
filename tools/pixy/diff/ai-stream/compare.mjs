@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { originalName, productName } from "../../identity/names.mjs";
 import { normalizeRun } from "./normalize.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -10,7 +11,22 @@ const root = resolve(here, "..", "..", "..", "..");
 const scenarioDir = join(here, "scenarios");
 const expectedDir = join(root, "rust", "diff-cases", "ai-stream");
 const manifest = join(root, "crates", "ai", "Cargo.toml");
-const filter = process.argv[2];
+
+function hasOriginator(headers) {
+	return Object.keys(headers ?? {}).some((name) => name.toLowerCase() === "originator");
+}
+
+export function compareRun(expected, run, scenario) {
+	const actual = normalizeRun(run);
+	if (scenario.api === "openai-codex-responses"
+		&& !hasOriginator(scenario.model?.headers) && !hasOriginator(scenario.options?.headers)) {
+		const id = "provider.defaultOriginator";
+		for (const { headers } of actual.requests) {
+			if (headers.originator === productName(id)) headers.originator = originalName(id);
+		}
+	}
+	return differences(expected, actual);
+}
 
 function differences(expected, actual, path = "$", out = []) {
 	if (out.length >= 20) return out;
@@ -34,32 +50,35 @@ function differences(expected, actual, path = "$", out = []) {
 	return out;
 }
 
-let passed = 0;
-let total = 0;
-for (const file of readdirSync(scenarioDir).filter((f) => f.endsWith(".json")).sort()) {
-	const scenario = JSON.parse(readFileSync(join(scenarioDir, file), "utf8"));
-	if (filter && !scenario.name.startsWith(filter)) continue;
-	total++;
-	const expected = JSON.parse(readFileSync(join(expectedDir, `${scenario.name}.json`), "utf8"));
-	let actual;
-	try {
-		const raw = execFileSync("cargo", ["run", "--quiet", "--manifest-path", manifest, "--example", "diff_ai_stream", "--", join(scenarioDir, file)], {
-			encoding: "utf8",
-			stdio: ["ignore", "pipe", "inherit"],
-			maxBuffer: 64 * 1024 * 1024,
-		});
-		actual = normalizeRun(JSON.parse(raw));
-	} catch (error) {
-		console.log(`FAIL ${scenario.name}: Rust runner failed: ${error.message.split("\n")[0]}`);
-		continue;
+function main(filter) {
+	let passed = 0;
+	let total = 0;
+	for (const file of readdirSync(scenarioDir).filter((f) => f.endsWith(".json")).sort()) {
+		const scenario = JSON.parse(readFileSync(join(scenarioDir, file), "utf8"));
+		if (filter && !scenario.name.startsWith(filter)) continue;
+		total++;
+		const expected = JSON.parse(readFileSync(join(expectedDir, `${scenario.name}.json`), "utf8"));
+		let diff;
+		try {
+			const raw = execFileSync("cargo", ["run", "--quiet", "--manifest-path", manifest, "--example", "diff_ai_stream", "--", join(scenarioDir, file)], {
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "inherit"],
+				maxBuffer: 64 * 1024 * 1024,
+			});
+			diff = compareRun(expected, JSON.parse(raw), scenario);
+		} catch (error) {
+			console.log(`FAIL ${scenario.name}: Rust runner failed: ${error.message.split("\n")[0]}`);
+			continue;
+		}
+		if (diff.length === 0) {
+			passed++;
+			console.log(`pass ${scenario.name}`);
+		} else {
+			console.log(`FAIL ${scenario.name}\n  ${diff.join("\n  ")}`);
+		}
 	}
-	const diff = differences(expected, actual);
-	if (diff.length === 0) {
-		passed++;
-		console.log(`pass ${scenario.name}`);
-	} else {
-		console.log(`FAIL ${scenario.name}\n  ${diff.join("\n  ")}`);
-	}
+	console.log(`${passed}/${total} ai-stream scenarios match`);
+	process.exitCode = passed === total ? 0 : 1;
 }
-console.log(`${passed}/${total} ai-stream scenarios match`);
-process.exit(passed === total ? 0 : 1);
+
+if (import.meta.main) main(process.argv[2]);

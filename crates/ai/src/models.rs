@@ -1086,6 +1086,7 @@ impl Models {
             merged.extend(std::mem::take(&mut stream.env));
             stream.env = merged;
         }
+        stream.apply_cache_retention_default(&*self.runtime.auth_context);
         if let Some(mut merged) = session_env {
             merged.extend(std::mem::take(&mut stream.session_env));
             stream.session_env = merged;
@@ -1516,6 +1517,7 @@ pub(crate) async fn apply_stream_auth(
         env.extend(std::mem::take(&mut options.env));
         options.env = env;
     }
+    options.apply_cache_retention_default(&*models.runtime.auth_context);
     if let Some(mut env) = resolved.session_env {
         env.extend(std::mem::take(&mut options.session_env));
         options.session_env = env;

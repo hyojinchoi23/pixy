@@ -6,7 +6,7 @@ use std::{
 
 use parking_lot::Mutex;
 use pixy_core::{
-    config::AppConfig,
+    config::{AppConfig, CONFIG_DIR_NAME},
     core::{
         package_manager::{
             DefaultPackageManager, PackageManagerOptions, ParsedSource, ResolvedPaths,
@@ -287,7 +287,7 @@ fn should_resolve_project_paths_relative_to_pi() {
     let fx = Fx::new();
     let path = fx
         .temp
-        .join(".pi")
+        .join(CONFIG_DIR_NAME)
         .join("extensions")
         .join("project-ext.ts");
     fx.ext(&path);
@@ -329,10 +329,10 @@ fn should_resolve_symlinked_user_and_project_resources_once() {
         &shared.join("themes").join("shared.json"),
         "{\"name\":\"shared-theme\"}",
     );
-    fs::create_dir_all(fx.temp.join(".pi")).unwrap();
+    fs::create_dir_all(fx.temp.join(CONFIG_DIR_NAME)).unwrap();
     for kind in ["extensions", "skills", "prompts", "themes"] {
         symlink(shared.join(kind), fx.agent.join(kind)).unwrap();
-        symlink(shared.join(kind), fx.temp.join(".pi").join(kind)).unwrap();
+        symlink(shared.join(kind), fx.temp.join(CONFIG_DIR_NAME).join(kind)).unwrap();
     }
     let result = fx.resolve();
     assert_eq!(
@@ -353,7 +353,7 @@ fn should_resolve_symlinked_user_and_project_resources_once() {
 #[test]
 fn should_auto_discover_project_prompts_with_overrides() {
     let fx = Fx::new();
-    let path = fx.temp.join(".pi").join("prompts").join("is.md");
+    let path = fx.temp.join(CONFIG_DIR_NAME).join("prompts").join("is.md");
     fx.write(&path, "Is prompt");
     fx.settings
         .lock()
@@ -409,7 +409,7 @@ fn should_use_the_agent_dir_as_base_dir_for_user_pi_agent_skills() {
 #[test]
 fn should_use_the_project_pi_dir_as_base_dir_for_project_pi_skills() {
     let fx = Fx::new();
-    let base = fx.temp.join(".pi");
+    let base = fx.temp.join(CONFIG_DIR_NAME);
     let path = base.join("skills").join("project-pi").join("SKILL.md");
     fx.write(
         &path,
@@ -542,7 +542,7 @@ fn should_ignore_root_markdown_files_in_agents_skills_but_discover_nested_markdo
 fn should_keep_home_agents_skills_user_scoped_when_cwd_is_under_home_in_a_non_git_directory() {
     let fx = Fx::new();
     let cwd = fx.temp.join("scratch").join("nested");
-    let local_agent = fx.temp.join(".pi").join("agent");
+    let local_agent = fx.temp.join(CONFIG_DIR_NAME).join("agent");
     fs::create_dir_all(&cwd).unwrap();
     fs::create_dir_all(&local_agent).unwrap();
     let home_skill = fx.temp.join(".agents/skills/home-skill/SKILL.md");
@@ -605,8 +605,11 @@ fn should_respect_gitignore_in_skill_directories() {
 #[test]
 fn should_not_apply_parent_gitignore_to_pi_auto_discovery() {
     let fx = Fx::new();
-    fx.write(&fx.temp.join(".gitignore"), ".pi\n");
-    let path = fx.temp.join(".pi/skills/auto-skill/SKILL.md");
+    fx.write(&fx.temp.join(".gitignore"), &format!("{CONFIG_DIR_NAME}\n"));
+    let path = fx
+        .temp
+        .join(CONFIG_DIR_NAME)
+        .join("skills/auto-skill/SKILL.md");
     fx.skill(&path, "auto-skill", "Auto");
     assert!(enabled_path(&fx.resolve().skills, &path));
 }

@@ -1,23 +1,27 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { productName } from "../../identity/names.mjs";
 import { normalizeRun } from "./normalize.mjs";
+import { reverseDefaultPrompt, usesDefaultPreamble } from "./product-prompt.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..", "..", "..");
 const casesDir = join(root, "rust", "app-cases");
 const expectedDir = join(root, "rust", "diff-cases", "system-prompt");
 const manifest = join(root, "crates", "core", "Cargo.toml");
-const filter = process.argv[2];
+const pkg = join(root, "packages", "coding-agent");
 
-function packageDir() {
-	const local = join(root, "packages", "coding-agent");
-	if (existsSync(join(local, "dist"))) return local;
-	const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: root, encoding: "utf8" }).trim();
-	return join(dirname(common), "packages", "coding-agent");
+export function compareRun(expected, run, { sandbox, packageDir }) {
+	const actual = normalizeRun(run, { sandbox, packageDir });
+	const agentDir = join(sandbox, "home", productName("app.configDir"), "agent");
+	if (typeof actual.systemPrompt === "string" && usesDefaultPreamble(sandbox, agentDir)) {
+		actual.systemPrompt = reverseDefaultPrompt(actual.systemPrompt);
+	}
+	return differences(expected, actual);
 }
 
 function differences(expected, actual, path = "$", out = []) {
@@ -47,36 +51,38 @@ function differences(expected, actual, path = "$", out = []) {
 	return out;
 }
 
-const pkg = packageDir();
-let passed = 0;
-let total = 0;
-for (const entry of readdirSync(casesDir).filter((name) => name.endsWith(".in")).sort()) {
-	const name = entry.slice(0, -".in".length);
-	if (filter && !name.startsWith(filter)) continue;
-	total++;
-	const expected = JSON.parse(readFileSync(join(expectedDir, `${name}.json`), "utf8"));
-	const sandbox = realpathSync(mkdtempSync(join(tmpdir(), "pixy-system-prompt-")));
-	try {
-		cpSync(join(casesDir, entry), sandbox, { recursive: true });
-		const raw = execFileSync("cargo", ["run", "--quiet", "--manifest-path", manifest, "--example", "diff_system_prompt", "--", sandbox, pkg], {
-			cwd: root,
-			encoding: "utf8",
-			stdio: ["ignore", "pipe", "inherit"],
-			maxBuffer: 64 * 1024 * 1024,
-		});
-		const actual = normalizeRun(JSON.parse(raw), { sandbox, packageDir: pkg });
-		const diff = differences(expected, actual);
-		if (diff.length === 0) {
-			passed++;
-			console.log(`pass ${name}`);
-		} else {
-			console.log(`FAIL ${name}\n  ${diff.join("\n  ")}`);
+function main(filter) {
+	let passed = 0;
+	let total = 0;
+	for (const entry of readdirSync(casesDir).filter((name) => name.endsWith(".in")).sort()) {
+		const name = entry.slice(0, -".in".length);
+		if (filter && !name.startsWith(filter)) continue;
+		total++;
+		const expected = JSON.parse(readFileSync(join(expectedDir, `${name}.json`), "utf8"));
+		const sandbox = realpathSync(mkdtempSync(join(tmpdir(), "pixy-system-prompt-")));
+		try {
+			cpSync(join(casesDir, entry), sandbox, { recursive: true });
+			const raw = execFileSync("cargo", ["run", "--quiet", "--manifest-path", manifest, "--example", "diff_system_prompt", "--", sandbox, pkg], {
+				cwd: root,
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "inherit"],
+				maxBuffer: 64 * 1024 * 1024,
+			});
+			const diff = compareRun(expected, JSON.parse(raw), { sandbox, packageDir: pkg });
+			if (diff.length === 0) {
+				passed++;
+				console.log(`pass ${name}`);
+			} else {
+				console.log(`FAIL ${name}\n  ${diff.join("\n  ")}`);
+			}
+		} catch (error) {
+			console.log(`FAIL ${name}: Rust runner failed: ${error.message.split("\n")[0]}`);
+		} finally {
+			rmSync(sandbox, { recursive: true, force: true });
 		}
-	} catch (error) {
-		console.log(`FAIL ${name}: Rust runner failed: ${error.message.split("\n")[0]}`);
-	} finally {
-		rmSync(sandbox, { recursive: true, force: true });
 	}
+	console.log(`${passed}/${total} system-prompt cases match`);
+	process.exitCode = total > 0 && passed === total ? 0 : 1;
 }
-console.log(`${passed}/${total} system-prompt cases match`);
-process.exitCode = total > 0 && passed === total ? 0 : 1;
+
+if (import.meta.main) main(process.argv[2]);

@@ -14,6 +14,7 @@ use pixy_core::{
     },
     utils::shell::DetachedChildTracker,
 };
+use pixy_identity::ENV_STARTUP_BENCHMARK;
 use tempfile::TempDir;
 
 use crate::runtime_support::{FakeProcess, MemorySink};
@@ -256,15 +257,16 @@ async fn refuses_the_startup_benchmark_outside_interactive_mode() {
                 dir.path(),
                 &["--model", "mock/mock-1", "-p", "hi"],
                 false,
-                &[("PI_STARTUP_BENCHMARK", value)],
+                &[(ENV_STARTUP_BENCHMARK, value)],
             ),
             none_stdin(),
         )
         .await;
         assert_eq!(run.outcome, EntryOutcome::Exit(1), "{value}");
         assert!(
-            run.stderr
-                .contains("PI_STARTUP_BENCHMARK only supports interactive mode"),
+            run.stderr.contains(&format!(
+                "{ENV_STARTUP_BENCHMARK} only supports interactive mode"
+            )),
             "{}",
             run.stderr
         );

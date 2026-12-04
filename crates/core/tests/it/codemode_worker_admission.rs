@@ -6,13 +6,14 @@ use pixy_core::extensions::codemode::{
     execute::{Admission, CodemodeEnv, CodemodeWorkerLimiter, execute_codemode, parse_max_workers},
     tool::CodemodeToolOptions,
 };
+use pixy_identity::ENV_CODEMODE_MAX_WORKERS;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 fn options(limiter: &Arc<CodemodeWorkerLimiter>, env: Option<&str>) -> CodemodeToolOptions {
     let env: Option<CodemodeEnv> = env.map(|value| {
         let value = value.to_owned();
-        Arc::new(move |name: &str| (name == "PI_CODEMODE_MAX_WORKERS").then(|| value.clone()))
+        Arc::new(move |name: &str| (name == ENV_CODEMODE_MAX_WORKERS).then(|| value.clone()))
             as CodemodeEnv
     });
     CodemodeToolOptions {

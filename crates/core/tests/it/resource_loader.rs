@@ -6,7 +6,7 @@ use std::{
 
 use parking_lot::Mutex;
 use pixy_core::{
-    config::AppConfig,
+    config::{APP_NAME, AppConfig, CONFIG_DIR_NAME},
     core::{
         diagnostics::DiagnosticKind,
         extensions::{CommandOptions, ExtensionAPI},
@@ -195,7 +195,7 @@ fn should_initialize_with_empty_results_before_reload() {
 #[tokio::test]
 async fn should_not_treat_a_project_manifest_as_the_owner_of_a_project_extension() {
     let fx = Fx::new();
-    let dir = fx.cwd.join(".pi").join("extensions");
+    let dir = fx.cwd.join(CONFIG_DIR_NAME).join("extensions");
     fx.write(
         &fx.cwd.join("package.json"),
         &json!({"dependencies": {"@earendil-works/pi-coding-agent": "1.0.0"}}).to_string(),
@@ -252,11 +252,9 @@ async fn should_warn_and_keep_loading_when_a_configured_package_cannot_be_instal
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].path, PathBuf::from("npm:broken-package"));
     assert!(warnings[0].warning.starts_with("failed to install ("));
-    assert!(
-        warnings[0]
-            .warning
-            .contains("Run \"pi remove npm:broken-package\" to remove it from settings.json.")
-    );
+    assert!(warnings[0].warning.contains(&format!(
+        "Run \"{APP_NAME} remove npm:broken-package\" to remove it from settings.json."
+    )));
 }
 
 #[tokio::test]
@@ -275,25 +273,23 @@ async fn should_point_temporary_extension_sources_at_the_source_instead_of_pi_re
             .warning
             .contains("Check the source and try again.")
     );
-    assert!(!warnings[0].warning.contains("pi remove"));
+    assert!(!warnings[0].warning.contains(&format!("{APP_NAME} remove")));
 }
 
 #[tokio::test]
 async fn should_point_project_extension_packages_at_pi_remove_local() {
     let fx = Fx::new();
     fx.write(
-        &fx.cwd.join(".pi").join("settings.json"),
+        &fx.cwd.join(CONFIG_DIR_NAME).join("settings.json"),
         &json!({"packages": ["npm:broken-package"]}).to_string(),
     );
     let mut loader = fx.loader_with(fx.files(true), DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
     let warnings = &loader.get_extensions().warnings;
     assert_eq!(warnings.len(), 1);
-    assert!(
-        warnings[0]
-            .warning
-            .contains("Run \"pi remove npm:broken-package --local\"")
-    );
+    assert!(warnings[0].warning.contains(&format!(
+        "Run \"{APP_NAME} remove npm:broken-package --local\""
+    )));
 }
 
 #[tokio::test]
@@ -400,15 +396,18 @@ async fn should_report_invalid_prompt_frontmatter_while_loading_valid_siblings()
 async fn should_prefer_project_resources_over_user_on_name_collisions() {
     let fx = Fx::new();
     let user_prompt = fx.agent.join("prompts/commit.md");
-    let project_prompt = fx.cwd.join(".pi/prompts/commit.md");
+    let project_prompt = fx.cwd.join(CONFIG_DIR_NAME).join("prompts/commit.md");
     fx.write(&user_prompt, "User prompt");
     fx.write(&project_prompt, "Project prompt");
     let user_skill = fx.agent.join("skills/collision-skill/SKILL.md");
-    let project_skill = fx.cwd.join(".pi/skills/collision-skill/SKILL.md");
+    let project_skill = fx
+        .cwd
+        .join(CONFIG_DIR_NAME)
+        .join("skills/collision-skill/SKILL.md");
     fx.skill(&user_skill, "collision-skill", "user");
     fx.skill(&project_skill, "collision-skill", "project");
     let user_theme = fx.agent.join("themes/collision.json");
-    let project_theme = fx.cwd.join(".pi/themes/collision.json");
+    let project_theme = fx.cwd.join(CONFIG_DIR_NAME).join("themes/collision.json");
     fx.write(
         &user_theme,
         &base_theme("collision-theme", None).to_string(),
@@ -456,9 +455,9 @@ async fn should_load_symlinked_user_and_project_extensions_once() {
     let fx = Fx::new();
     let shared = fx.temp.join("shared-extensions");
     fx.write(&shared.join("shared.ts"), "export default function(pi) {}");
-    fs::create_dir_all(fx.cwd.join(".pi")).unwrap();
+    fs::create_dir_all(fx.cwd.join(CONFIG_DIR_NAME)).unwrap();
     symlink(&shared, fx.agent.join("extensions")).unwrap();
-    symlink(&shared, fx.cwd.join(".pi").join("extensions")).unwrap();
+    symlink(&shared, fx.cwd.join(CONFIG_DIR_NAME).join("extensions")).unwrap();
     let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
     let result = loader.get_extensions();
@@ -466,7 +465,7 @@ async fn should_load_symlinked_user_and_project_extensions_once() {
     assert!(result.errors.is_empty());
     assert_eq!(
         result.extensions[0].path,
-        fx.cwd.join(".pi/extensions/shared.ts")
+        fx.cwd.join(CONFIG_DIR_NAME).join("extensions/shared.ts")
     );
 }
 
@@ -605,7 +604,7 @@ async fn should_skip_context_file_discovery_when_no_context_files_is_true() {
 async fn should_discover_system_md_from_cwd_pi() {
     let fx = Fx::new();
     fx.write(
-        &fx.cwd.join(".pi/SYSTEM.md"),
+        &fx.cwd.join(CONFIG_DIR_NAME).join("SYSTEM.md"),
         "You are a helpful assistant.",
     );
     let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
@@ -619,7 +618,7 @@ async fn should_discover_system_md_from_cwd_pi() {
 #[tokio::test]
 async fn should_skip_project_resources_that_require_trust_when_project_is_not_trusted() {
     let fx = Fx::new();
-    let pi = fx.cwd.join(".pi");
+    let pi = fx.cwd.join(CONFIG_DIR_NAME);
     fx.write(&pi.join("SYSTEM.md"), "Project system prompt.");
     fx.write(&fx.agent.join("SYSTEM.md"), "Global system prompt.");
     fx.write(&fx.agent.join("AGENTS.md"), "Global instructions");
@@ -671,7 +670,7 @@ async fn should_skip_project_resources_that_require_trust_when_project_is_not_tr
 async fn should_discover_append_system_md() {
     let fx = Fx::new();
     fx.write(
-        &fx.cwd.join(".pi/APPEND_SYSTEM.md"),
+        &fx.cwd.join(CONFIG_DIR_NAME).join("APPEND_SYSTEM.md"),
         "Additional instructions.",
     );
     let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
@@ -686,7 +685,7 @@ async fn should_discover_append_system_md() {
 #[tokio::test]
 async fn exposes_discovered_project_system_md_as_the_system_prompt_source() {
     let fx = Fx::new();
-    let path = fx.cwd.join(".pi/SYSTEM.md");
+    let path = fx.cwd.join(CONFIG_DIR_NAME).join("SYSTEM.md");
     fx.write(&path, "Project system prompt.");
     let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
@@ -734,7 +733,7 @@ async fn exposes_file_backed_system_prompt_options_as_a_source() {
 #[tokio::test]
 async fn exposes_discovered_append_system_md_as_an_append_system_prompt_source() {
     let fx = Fx::new();
-    let path = fx.cwd.join(".pi/APPEND_SYSTEM.md");
+    let path = fx.cwd.join(CONFIG_DIR_NAME).join("APPEND_SYSTEM.md");
     fx.write(&path, "Project append prompt.");
     let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
@@ -1072,7 +1071,7 @@ async fn should_skip_built_in_extensions_disabled_in_settings() {
 async fn should_skip_disabled_builtin_extensions_even_when_settings_or_e_enable_them() {
     let fx = Fx::new();
     fx.write(
-        &fx.cwd.join(".pi/settings.json"),
+        &fx.cwd.join(CONFIG_DIR_NAME).join("settings.json"),
         &json!({"extensions": ["+builtin:mcp"]}).to_string(),
     );
     let loaded = Arc::new(Mutex::new(Vec::new()));
@@ -1101,7 +1100,7 @@ async fn should_load_built_in_extensions_after_file_extensions_with_and_without_
     let user = fx.agent.join("extensions").join("user.ts");
     fx.write(&user, "export default function() {}");
     fx.write(
-        &fx.cwd.join(".pi/settings.json"),
+        &fx.cwd.join(CONFIG_DIR_NAME).join("settings.json"),
         &json!({"extensions": ["+builtin:mcp"]}).to_string(),
     );
     let loaded = Arc::new(Mutex::new(Vec::new()));
@@ -1158,7 +1157,7 @@ async fn should_apply_project_built_in_extension_overrides_after_trust_resolves(
         &json!({"extensions": ["-builtin:mcp"]}).to_string(),
     );
     fx.write(
-        &fx.cwd.join(".pi/settings.json"),
+        &fx.cwd.join(CONFIG_DIR_NAME).join("settings.json"),
         &json!({"extensions": ["+builtin:mcp", "-builtin:llama"]}).to_string(),
     );
     let loaded = Arc::new(Mutex::new(Vec::new()));
@@ -1486,7 +1485,7 @@ fn tool_extension(tool: &str, description: &str, command: Option<&str>) -> Strin
 async fn should_keep_both_extensions_loaded_when_command_names_collide() {
     let fx = Fx::new();
     fx.write(
-        &fx.cwd.join(".pi/extensions/project.ts"),
+        &fx.cwd.join(CONFIG_DIR_NAME).join("extensions/project.ts"),
         &command_extension(&[
             ("deploy", "project deploy"),
             ("project-only", "project only"),
@@ -1623,7 +1622,11 @@ async fn should_evaluate_an_extension_module_once_when_names_are_probed_and_regi
 async fn should_load_user_extensions_before_trust_and_reuse_them_after_trust_resolves() {
     let fx = Fx::new();
     let user = fx.agent.join("extensions").join("user.ts");
-    let project = fx.cwd.join(".pi").join("extensions").join("project.ts");
+    let project = fx
+        .cwd
+        .join(CONFIG_DIR_NAME)
+        .join("extensions")
+        .join("project.ts");
     fx.write(
         &user,
         "let loads = 0;\nloads++;\nexport default function(pi) {\n  pi.on(\"project_trust\", () => ({ trusted: \"yes\" }));\n  pi.registerCommand(\"user-trust\", { description: `user trust ${loads}`, handler: async () => {} });\n}",

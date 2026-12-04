@@ -39,6 +39,10 @@ use crate::{
     session::{ChannelReader, Client, LineSink, Session, SessionProcess},
 };
 
+#[cfg(test)]
+#[path = "../tests/internal/product_env.rs"]
+mod product_env_tests;
+
 pub const DEFAULT_EVENT_BUFFER: usize = 4096;
 
 pub const DEFAULT_CLIENT_QUEUE: usize = 4096;

@@ -1,4 +1,5 @@
 {
+  "pixyDefaultPrompt": true,
   "turns": [
     { "text": "First reply. digest={{digest}}" },
     { "text": "Second reply. digest={{digest}}" }

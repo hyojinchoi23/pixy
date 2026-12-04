@@ -1,0 +1,74 @@
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { activeNames, convertCaseFile, convertPackageConfig, packageConfigFixture } from './rename.mjs';
+
+const appCases = join('rust', 'app-cases');
+const reports = new Set(['drift-report.md', 'replay-report.md']);
+
+export function stageCases(root, stagedRoot, { pixy = false, active = activeNames } = {}) {
+  const source = join(root, appCases);
+  const destination = join(stagedRoot, appCases);
+  cpSync(source, destination, {
+    recursive: true,
+    filter(path) {
+      if (dirname(path) === source && reports.has(basename(path))) return false;
+      const stat = lstatSync(path);
+      if (!stat.isFile() && !stat.isDirectory()) throw new Error(`unexpected app fixture type: ${path}`);
+      return true;
+    },
+  });
+  const metadata = JSON.parse(readFileSync(join(destination, 'rust-anything.json'), 'utf8'));
+  const ids = readdirSync(destination).filter((file) => file.endsWith('.toml')).map((file) => file.slice(0, -5));
+  if (JSON.stringify(ids.sort()) !== JSON.stringify([...metadata.recorded].sort())) {
+    throw new Error('app case TOML IDs differ from rust-anything.json');
+  }
+  if (!pixy || active.size === 0) return destination;
+
+  const ledgerPath = join(destination, 'rust-anything.cases.json');
+  const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
+  let ledgerChanged = false;
+  for (const id of ids) {
+    const toml = `${id}.toml`;
+    const config = packageConfigFixture(id, readFileSync(join(destination, toml), 'utf8'), active);
+    const files = new Set([toml, `${id}.stdout`, `${id}.stderr`, `${id}.in/pkg/package.json`, `${id}.out/home/session.jsonl`]);
+    if (config) files.add(config);
+    let caseChanged = false;
+    for (const file of files) {
+      const path = join(destination, file);
+      if (!existsSync(path)) continue;
+      const original = readFileSync(path, 'utf8');
+      let converted = convertCaseFile(id, file, original, active);
+      if (file === config) converted = convertPackageConfig(converted, file);
+      if (converted === original) continue;
+      writeFileSync(path, converted);
+      caseChanged = true;
+    }
+    if (!caseChanged) continue;
+    if (!Object.hasOwn(ledger.cases, id)) throw new Error(`missing original recording digest: ${id}`);
+    delete ledger.cases[id];
+    ledgerChanged = true;
+  }
+  if (ledgerChanged) writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2) + '\n');
+  return destination;
+}
+
+export function stageOriginal(root, stagedRoot) {
+  const bundle = join('packages', 'coding-agent', 'dist');
+  if (!existsSync(join(root, bundle, 'bundle', 'cli.js'))) {
+    throw new Error('original bundle is missing at packages/coding-agent/dist/bundle/cli.js');
+  }
+  const docs = execFileSync('git', [
+    'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md', '*.markdown', '*.sh',
+  ], { cwd: root, encoding: 'utf8' });
+  for (const file of new Set(docs.split('\0').filter(Boolean))) {
+    const source = join(root, file);
+    if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) continue;
+    const destination = join(stagedRoot, file);
+    mkdirSync(dirname(destination), { recursive: true });
+    copyFileSync(source, destination);
+  }
+  const stagedBundle = join(stagedRoot, bundle);
+  mkdirSync(dirname(stagedBundle), { recursive: true });
+  symlinkSync(join(root, bundle), stagedBundle, 'dir');
+}

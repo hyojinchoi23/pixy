@@ -1803,6 +1803,7 @@ dependencies = [
  "libc",
  "parking_lot",
  "pixy-core",
+ "pixy-identity",
  "pixy-serve",
  "pixy-serve-client",
  "serde_json",
@@ -1841,6 +1842,7 @@ dependencies = [
  "hyper-util",
  "indexmap",
  "percent-encoding",
+ "pixy-identity",
  "pixy-schema",
  "pixy-telemetry",
  "rand 0.9.5",
@@ -1906,6 +1908,7 @@ dependencies = [
  "pixy-ai",
  "pixy-codemode",
  "pixy-ext-host",
+ "pixy-identity",
  "pixy-mcp",
  "pixy-tui",
  "pixy-tui-os",
@@ -1939,6 +1942,10 @@ dependencies = [
  "serde_json",
  "tokio",
 ]
+
+[[package]]
+name = "pixy-identity"
+version = "0.1.0"
 
 [[package]]
 name = "pixy-mcp"
@@ -2026,6 +2033,7 @@ dependencies = [
  "icu_segmenter",
  "ignore",
  "libm",
+ "pixy-identity",
  "regress",
  "ryu-js",
  "serde_json",

@@ -12,7 +12,7 @@ use crate::{
             get_provider_credential,
         },
         auth_command::{
-            AUTH_COMMAND_HELP, AuthCommand, AuthCommandKind, get_auth_command_name,
+            AuthCommand, AuthCommandKind, auth_command_help, get_auth_command_name,
             get_auth_command_usage, is_auth_command_help, parse_auth_command,
             validate_auth_command_args,
         },
@@ -170,7 +170,7 @@ pub async fn handle_auth_command(
     }
     let app = environment.app_config().app_name().to_owned();
     if is_auth_command_help(args) {
-        console.log(AUTH_COMMAND_HELP);
+        console.log(&auth_command_help());
         return Some(0);
     }
     let without_offline = |rest: &[String]| -> Vec<String> {
@@ -327,7 +327,7 @@ async fn run_login(
             cwd: environment.cwd().to_owned(),
             device_id: Arc::new(move || settings.lock().get_or_create_device_id()),
             signal,
-            offline: environment.env("PI_OFFLINE").is_some(),
+            offline: environment.product_env().offline().is_present(),
         },
     )
     .await

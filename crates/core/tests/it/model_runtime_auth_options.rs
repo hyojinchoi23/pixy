@@ -14,12 +14,14 @@ use pixy_ai::{
             Credential, CredentialInfo, CredentialStore, CredentialUpdate,
         },
     },
-    types::{ProviderHeaders, SimpleStreamOptions, StreamError, TranscriptContext},
+    types::{CacheRetention, ProviderHeaders, SimpleStreamOptions, StreamError, TranscriptContext},
 };
 use pixy_core::core::{
     model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath},
     provider_composer::ProviderConfigInput,
+    session_environment::SessionEnvironment,
 };
+use pixy_identity::ENV_CACHE_RETENTION;
 use serde_json::json;
 use support::{TestOAuth, environment, model, model_value, provider_config, runtime, storage};
 use tempfile::tempdir;
@@ -225,6 +227,47 @@ async fn resolves_configured_auth_from_request_scoped_environment() {
         json!({"x-request-value":"request-header"})
     );
     assert!(auth.auth.base_url.is_none());
+}
+
+#[tokio::test]
+async fn prepares_cache_retention_from_session_environment_with_request_overrides() {
+    let dir = tempdir().unwrap();
+    let env = SessionEnvironment::new(dir.path(), dir.path(), |name| {
+        (name == ENV_CACHE_RETENTION).then(|| "long".into())
+    });
+    let mut runtime = runtime(&env, None, Some(Vec::new())).await;
+    let mut config = provider_config(
+        "https://example.test/v1",
+        "openai-completions",
+        &["cache-model"],
+    );
+    config.api_key = Some("test-key".into());
+    runtime.register_provider("cache-provider", config).unwrap();
+    let model = runtime.get_model("cache-provider", "cache-model").unwrap();
+
+    for (explicit, request_env, expected) in [
+        (None, None, Some(CacheRetention::Long)),
+        (None, Some("short"), None),
+        (
+            Some(CacheRetention::None),
+            Some("long"),
+            Some(CacheRetention::None),
+        ),
+    ] {
+        let mut options = SimpleStreamOptions::default();
+        options.stream.cache_retention = explicit;
+        if let Some(value) = request_env {
+            options
+                .stream
+                .env
+                .insert(ENV_CACHE_RETENTION.into(), value.into());
+        }
+        let prepared = runtime
+            .prepare_request_untransformed(model.clone(), options, None)
+            .await
+            .unwrap();
+        assert_eq!(prepared.options.stream.cache_retention, expected);
+    }
 }
 
 fn capture(

@@ -5,6 +5,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+use pixy_identity::CLI_AI_USAGE_COMMAND;
 use serde_json::{Map, Value};
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -305,7 +306,7 @@ pub async fn run(args: &[String], context: CliContext) -> Result<(), String> {
                 .collect::<Vec<_>>()
                 .join("\n");
             terminal.print(&format!(
-                "Usage: npx @earendil-works/pi-ai <command> [provider]\n\nCommands:\n  login [provider]  Login to an OAuth provider\n  list              List available providers\n\nProviders:\n{list}"
+                "Usage: {CLI_AI_USAGE_COMMAND} <command> [provider]\n\nCommands:\n  login [provider]  Login to an OAuth provider\n  list              List available providers\n\nProviders:\n{list}"
             ));
             Ok(())
         }

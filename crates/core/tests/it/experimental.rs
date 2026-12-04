@@ -1,10 +1,11 @@
 use pixy_core::core::{
     experimental::are_experimental_features_enabled, session_environment::SessionEnvironment,
 };
+use pixy_identity::ENV_EXPERIMENTAL;
 
 fn enabled(value: Option<&'static str>) -> bool {
     let environment = SessionEnvironment::new("/", "/", move |name| {
-        (name == "PI_EXPERIMENTAL")
+        (name == ENV_EXPERIMENTAL)
             .then_some(value)
             .flatten()
             .map(str::to_owned)

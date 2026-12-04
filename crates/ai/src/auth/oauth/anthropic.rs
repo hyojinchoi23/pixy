@@ -5,13 +5,10 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use url::{Url, form_urlencoded};
 
-use crate::{
-    env_api_keys::provider_env_value,
-    types::ProviderEnv,
-    utils::{event_stream::now_ms, http::Fetch},
-};
+use crate::utils::{event_stream::now_ms, http::Fetch};
 
 use super::{
+    callback_host,
     callback_server::{
         CallbackOrManual, OAuthCallbackServer, OAuthCallbackServerOptions,
         start_oauth_callback_server, wait_for_callback_or_manual_input,
@@ -124,15 +121,6 @@ impl AnthropicOAuth {
         Ok(credential(data))
     }
 
-    fn callback_host(&self) -> String {
-        provider_env_value(
-            &*self.context,
-            &ProviderEnv::new(),
-            "PI_OAUTH_CALLBACK_HOST",
-        )
-        .unwrap_or_else(|| "127.0.0.1".into())
-    }
-
     async fn login_browser(
         &self,
         interaction: &dyn AuthInteraction,
@@ -140,7 +128,7 @@ impl AnthropicOAuth {
     ) -> AuthResultValue<OAuthCredential> {
         let pkce = generate_pkce();
         let expected_state = generate_state();
-        let host = self.callback_host();
+        let host = callback_host(&*self.context);
         let start = |port: u16| {
             start_oauth_callback_server(
                 OAuthCallbackServerOptions {

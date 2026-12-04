@@ -16,7 +16,7 @@ pub struct GitSource {
     pub path: String,
     /// Git ref (branch, tag, commit) if specified
     pub r#ref: Option<String>,
-    /// True if ref was specified. `pi update` reconciles the checkout to the ref but does not move the ref.
+    /// True if ref was specified. The update command reconciles the checkout to the ref without moving it.
     pub pinned: bool,
 }
 

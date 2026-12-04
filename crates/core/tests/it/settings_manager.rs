@@ -5,7 +5,7 @@ use std::{
 
 use pixy_ai::types::ThinkingLevel;
 use pixy_core::{
-    config::AppConfig,
+    config::{AppConfig, CONFIG_DIR_NAME},
     core::{
         http_dispatcher::DEFAULT_HTTP_IDLE_TIMEOUT_MS,
         session_environment::SessionEnvironment,
@@ -16,6 +16,7 @@ use pixy_core::{
         },
     },
 };
+use pixy_identity::{ENV_CLEAR_ON_SHRINK, ENV_HARDWARE_CURSOR};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -30,7 +31,7 @@ impl Fixture {
     fn new() -> Self {
         let dir = TempDir::new().unwrap();
         let agent = dir.path().join("agent");
-        let project = dir.path().join("project").join(".pi");
+        let project = dir.path().join("project").join(CONFIG_DIR_NAME);
         let environment = SessionEnvironment::new(dir.path().join("project"), dir.path(), |_| None)
             .with_app_config(AppConfig::from_package_json("{}").unwrap());
         fs::create_dir_all(&agent).unwrap();
@@ -83,6 +84,25 @@ fn in_memory(settings: Value) -> SettingsManager {
         settings.as_object().unwrap().clone(),
         Default::default(),
     )
+}
+
+#[test]
+fn terminal_settings_override_product_environment_defaults() {
+    let environment = SessionEnvironment::new("/", "/", |name| {
+        matches!(name, ENV_CLEAR_ON_SHRINK | ENV_HARDWARE_CURSOR).then(|| "1".to_owned())
+    });
+    let defaults = SettingsManager::in_memory(&environment, Settings::new(), Default::default());
+    assert!(defaults.get_clear_on_shrink());
+    assert!(defaults.get_show_hardware_cursor());
+
+    let explicit = json!({"terminal": {"clearOnShrink": false}, "showHardwareCursor": false});
+    let settings = SettingsManager::in_memory(
+        &environment,
+        explicit.as_object().unwrap().clone(),
+        Default::default(),
+    );
+    assert!(!settings.get_clear_on_shrink());
+    assert!(!settings.get_show_hardware_cursor());
 }
 
 #[test]

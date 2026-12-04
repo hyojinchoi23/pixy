@@ -7,6 +7,7 @@ use std::{
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use pixy_ai::{auth::types::AuthOperationOptions, types::ImageContent};
+use pixy_identity::{ENV_OFFLINE, ENV_SKIP_VERSION_CHECK, ENV_STARTUP_BENCHMARK};
 use tokio::io::AsyncRead;
 use tokio_util::sync::CancellationToken;
 
@@ -143,12 +144,6 @@ pub fn serve_session_dir(environment: &SessionEnvironment) -> Result<Option<Path
     let agent_dir = crate::config::get_agent_dir(environment).map_err(|e| e.to_string())?;
     resolve_session_dir(None, environment, &agent_dir)
         .ok_or_else(|| "The session directory could not be resolved".to_owned())
-}
-
-fn is_truthy_flag(value: Option<String>) -> bool {
-    value.is_some_and(|value| {
-        value == "1" || value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("yes")
-    })
 }
 
 fn extension_mode(mode: AppMode) -> ExtensionMode {
@@ -775,9 +770,9 @@ fn normalize_environment(
     environment: SessionEnvironment,
 ) -> Result<(SessionEnvironment, PathBuf), ()> {
     let mut environment = environment;
-    if offline_arg || is_truthy_flag(environment.env("PI_OFFLINE")) {
+    if offline_arg || environment.product_env().offline().is_enabled() {
         environment =
-            environment.with_env_overrides(&[("PI_OFFLINE", "1"), ("PI_SKIP_VERSION_CHECK", "1")]);
+            environment.with_env_overrides(&[(ENV_OFFLINE, "1"), (ENV_SKIP_VERSION_CHECK, "1")]);
     }
     environment = environment.with_env_removed(&["OSC7577_TOKEN"]);
     let agent_dir = crate::config::get_agent_dir(&environment)
@@ -807,7 +802,7 @@ fn with_session_http(
 }
 
 fn start_catalog_refresh(runtime: &AgentSessionRuntime, environment: &SessionEnvironment) {
-    if is_truthy_flag(environment.env("PI_OFFLINE")) {
+    if environment.product_env().offline().is_enabled() {
         return;
     }
     let model_runtime = runtime.session().model_runtime().clone();
@@ -1176,11 +1171,11 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
         return exit(1);
     }
     timings.time("createAgentSession", TimingLabel::Main);
-    if is_truthy_flag(environment.env("PI_STARTUP_BENCHMARK")) {
+    if environment.product_env().startup_benchmark() {
         runtime.dispose().await;
         return fail(
             &console,
-            "Error: PI_STARTUP_BENCHMARK only supports interactive mode",
+            &format!("Error: {ENV_STARTUP_BENCHMARK} only supports interactive mode"),
         );
     }
 
@@ -1415,4 +1410,26 @@ pub async fn create_serve_runtime(
     }
     start_catalog_refresh(&runtime, &runtime_environment);
     Ok(runtime)
+}
+
+#[cfg(test)]
+mod environment_tests {
+    use super::*;
+
+    #[test]
+    fn offline_argument_writes_the_effective_environment_and_snapshot() {
+        let cwd = tempfile::tempdir().unwrap();
+        let environment =
+            SessionEnvironment::new(cwd.path(), cwd.path(), |_| None).with_env_snapshot([]);
+        assert!(!environment.product_env().offline().is_present());
+
+        let (environment, _) = normalize_environment(true, environment).unwrap();
+        let product = environment.product_env();
+        assert!(product.offline().is_enabled());
+        assert!(product.skip_version_check());
+        let snapshot: HashMap<_, _> = environment.env_snapshot().unwrap().into_iter().collect();
+        for key in [ENV_OFFLINE, ENV_SKIP_VERSION_CHECK] {
+            assert_eq!(snapshot.get(key).map(String::as_str), Some("1"));
+        }
+    }
 }

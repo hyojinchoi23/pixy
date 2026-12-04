@@ -83,7 +83,11 @@ impl Fixture {
         };
         assert_eq!(
             error.to_string(),
-            format!("Session file is not a valid pi session: {}", path.display())
+            format!(
+                "Session file is not a valid {} session: {}",
+                pixy_identity::APP_FALLBACK_EXECUTABLE,
+                path.display()
+            )
         );
         assert_eq!(fs::read_to_string(path).unwrap(), original);
     }

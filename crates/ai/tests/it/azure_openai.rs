@@ -562,8 +562,8 @@ async fn sends_no_reasoning_effort_when_no_thinking_level_is_requested() {
 }
 
 #[tokio::test]
-async fn omits_prompt_cache_parameters_when_long_retention_comes_from_pi_cache_retention() {
-    let mut stream = env_with(&[("PI_CACHE_RETENTION", "long")]);
+async fn omits_prompt_cache_parameters_when_long_retention_comes_from_pixy_cache_retention() {
+    let mut stream = env_with(&[(pixy_identity::ENV_CACHE_RETENTION, "long")]);
     stream.session_id = Some("session-env".into());
     let (script, _) = provider_stream(&deepseek(), completions_context(), stream, json!({})).await;
     assert!(body(&script).get("prompt_cache_key").is_none());

@@ -1,12 +1,16 @@
 use std::rc::Rc;
 
+use pixy_identity::{ENV_TUI_DEBUG_REDRAW, TUI_CRASH_LOG, TUI_DEBUG_LOG};
 use pixy_tui::components::image::{Image, ImageContext, ImageOptions, ImageTheme};
 use pixy_tui::components::input::{Input, InputOptions};
 use pixy_tui::terminal_image::{
     CellDimensions, ImageDimensions, ImageProtocol, KittyEncodeOptions, TerminalCapabilities,
     delete_kitty_image, encode_kitty,
 };
-use pixy_tui::tui::{CURSOR_MARKER, OverlayOptions, SizeValue, render_fake_cursor};
+use pixy_tui::tui::{
+    CURSOR_MARKER, FAKE_CURSOR_END, FAKE_CURSOR_START, OverlayOptions, SizeValue,
+    render_fake_cursor,
+};
 use pixy_tui::tui::{Component, TuiEnv};
 use pixy_tui::utils::slice_by_column;
 
@@ -89,13 +93,13 @@ fn writes_redraw_logs_to_the_provided_directory() {
         None,
         Some(log_dir.path().to_string_lossy().into_owned()),
     );
-    h.host.set_env("PI_TUI_DEBUG_REDRAW", Some("1"));
+    h.host.set_env(ENV_TUI_DEBUG_REDRAW, Some("1"));
     let component = TestComponent::lines(&["test"]);
     h.tui.add_child(comp(&component));
     h.tui.start();
     h.wait_for_render();
 
-    let log = std::fs::read_to_string(log_dir.path().join("pi-tui-debug.log")).unwrap();
+    let log = std::fs::read_to_string(log_dir.path().join(TUI_DEBUG_LOG)).unwrap();
     assert!(log.contains("fullRender: first render"));
     h.tui.stop();
 }
@@ -211,7 +215,7 @@ fn does_not_write_osc_133_prompt_markers_to_the_terminal() {
 #[test]
 fn writes_the_crash_dump_to_the_os_temp_directory_instead_of_a_home_directory_default() {
     let crash_dir = tempfile::tempdir().unwrap();
-    let crash_log_path = crash_dir.path().join("pi-tui-crash.log");
+    let crash_log_path = crash_dir.path().join(TUI_CRASH_LOG);
     let (mut h, component) = with_component(40.0, 10.0);
     *h.host.tmp_dir.borrow_mut() = crash_dir.path().to_string_lossy().into_owned();
     set_lines(&component, strings(&["ok"]));
@@ -949,7 +953,9 @@ fn draws_the_focused_fake_cursor_in_reverse_video_and_omits_it_when_the_hardware
     h.tui.set_show_hardware_cursor(true);
     h.wait_for_render();
     assert!(!h.output().contains("\x1b[7m"));
-    assert!(!h.output().contains("\x1b_pi:"));
+    for marker in [CURSOR_MARKER, FAKE_CURSOR_START, FAKE_CURSOR_END] {
+        assert!(!h.output().contains(marker));
+    }
 
     h.tui.stop();
 }

@@ -5,12 +5,15 @@ use std::{
 
 use pixy_core::{
     config::{
-        AppConfig, InstallChange, InstallMethod, InstallRuntime, Installation, SelfUpdateCommand,
-        SelfUpdatePackageTarget, detect_install_change, detect_install_method,
-        find_node_package_dir, get_agent_dir, get_configured_self_update_argv,
-        make_configured_self_update_command,
+        AppConfig, InstallChange, InstallMethod, InstallRuntime, Installation, PackageAssets,
+        PackageLayout, SelfUpdateCommand, SelfUpdatePackageTarget, detect_install_change,
+        detect_install_method, find_node_package_dir, get_agent_dir,
+        get_configured_self_update_argv, make_configured_self_update_command,
     },
     core::session_environment::SessionEnvironment,
+};
+use pixy_identity::{
+    APP_FALLBACK_CONFIG_DIR, APP_PACKAGE_CONFIG, ENV_PACKAGE_DIR, ENV_SELF_UPDATE_COMMAND,
 };
 use tempfile::TempDir;
 
@@ -22,14 +25,32 @@ fn package_config_dir_falls_back_for_absolute_paths_and_parent_components() {
         "/config"
     };
     for invalid in [absolute, "../outside", "nested/../outside"] {
-        let package = serde_json::json!({ "piConfig": { "configDir": invalid } });
+        let package = serde_json::json!({ APP_PACKAGE_CONFIG: { "configDir": invalid } });
         let config = AppConfig::from_package_json(&package.to_string()).unwrap();
-        assert_eq!(config.config_dir_name(), ".pi", "{invalid}");
+        assert_eq!(
+            config.config_dir_name(),
+            APP_FALLBACK_CONFIG_DIR,
+            "{invalid}"
+        );
     }
 
-    let config =
-        AppConfig::from_package_json(r#"{"piConfig":{"configDir":"settings/..local"}}"#).unwrap();
+    let package = serde_json::json!({ APP_PACKAGE_CONFIG: { "configDir": "settings/..local" } });
+    let config = AppConfig::from_package_json(&package.to_string()).unwrap();
     assert_eq!(config.config_dir_name(), "settings/..local");
+}
+
+#[test]
+fn package_assets_resolve_only_the_product_package_dir_override() {
+    let home = TempDir::new().unwrap();
+    let executable = home.path().join("bin").join("cli");
+    let layout = PackageLayout::Executable(&executable);
+    let legacy = environment(home.path()).with_env_overrides(&[("PI_PACKAGE_DIR", "~/legacy")]);
+    let assets = PackageAssets::new(layout, &legacy).unwrap();
+    assert_eq!(assets.package_dir(), home.path().join("bin"));
+
+    let overridden = legacy.with_env_overrides(&[(ENV_PACKAGE_DIR, "~/assets")]);
+    let assets = PackageAssets::new(layout, &overridden).unwrap();
+    assert_eq!(assets.package_dir(), home.path().join("assets"));
 }
 
 #[test]
@@ -831,7 +852,7 @@ fn reports_a_removed_install_instead_of_reading_a_package_json_further_up() {
 
 fn with_self_update_env(value: Option<&'static str>) -> SessionEnvironment {
     SessionEnvironment::new("/", "/", move |name| {
-        (name == "PI_SELF_UPDATE_COMMAND")
+        (name == ENV_SELF_UPDATE_COMMAND)
             .then(|| value.map(str::to_owned))
             .flatten()
     })

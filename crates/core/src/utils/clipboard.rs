@@ -2,6 +2,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures::future::BoxFuture;
+use pixy_identity::{TEMP_WSL_CLIPBOARD_PREFIX, product_env::ProductEnv};
 use uuid::Uuid;
 
 use super::{clipboard_command::ClipboardCommandOptions, platform::HostPlatform};
@@ -60,7 +61,7 @@ fn is_remote_session(host: &dyn ClipboardHost) -> bool {
     env_set(host, "SSH_CONNECTION")
         || env_set(host, "SSH_CLIENT")
         || env_set(host, "MOSH_CONNECTION")
-        || host.env("PI_CLIPBOARD_OSC52").as_deref() == Some("1")
+        || ProductEnv::from_lookup(|name: &str| host.env(name)).clipboard_osc52()
 }
 
 fn emit_osc52(host: &dyn ClipboardHost, text: &str) -> bool {
@@ -80,9 +81,10 @@ fn args(values: &[&str]) -> Vec<String> {
 /// PowerShell reads the text from a file because `clip.exe` and PowerShell stdin decode piped bytes with the
 /// console code page, which mangles non-ASCII UTF-8.
 async fn copy_via_windows_clipboard(host: &dyn ClipboardHost, text: &str) -> bool {
-    let tmp_file = host
-        .temp_dir()
-        .join(format!("pi-wsl-clip-{}.txt", Uuid::new_v4()));
+    let tmp_file = host.temp_dir().join(format!(
+        "{TEMP_WSL_CLIPBOARD_PREFIX}-{}.txt",
+        Uuid::new_v4()
+    ));
     let _cleanup = TempFileGuard::new(tmp_file.clone());
     let outcome = async {
         write_private_file(&tmp_file, text.as_bytes()).ok()?;

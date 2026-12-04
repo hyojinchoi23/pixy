@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use indexmap::IndexMap;
+use pixy_identity::product_env::{CacheRetention as EnvCacheRetention, ProductEnv};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -305,6 +306,18 @@ pub enum CacheRetention {
     #[default]
     Short,
     Long,
+}
+
+impl CacheRetention {
+    pub(crate) fn from_env(env: &ProviderEnv) -> Option<Self> {
+        Self::from_lookup(|name| env.get(name))
+    }
+
+    fn from_lookup<V: AsRef<str>>(lookup: impl Fn(&str) -> Option<V>) -> Option<Self> {
+        ProductEnv::from_lookup(lookup)
+            .cache_retention()
+            .map(|EnvCacheRetention::Long| Self::Long)
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -797,6 +810,16 @@ pub struct StreamOptions {
     pub hooks: Option<Arc<dyn StreamHooks>>,
     #[serde(skip)]
     pub telemetry: Option<pixy_telemetry::SpanHandle>,
+}
+
+impl StreamOptions {
+    pub fn apply_cache_retention_default(&mut self, context: &dyn crate::auth::types::AuthContext) {
+        self.cache_retention = self.cache_retention.or_else(|| {
+            CacheRetention::from_lookup(|name| {
+                crate::env_api_keys::provider_env_value(context, &self.env, name)
+            })
+        });
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]

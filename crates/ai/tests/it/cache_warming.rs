@@ -48,7 +48,7 @@ fn reads_the_ttl_from_the_prompt_cache_tier_of_the_requested_retention() {
     options
         .stream
         .env
-        .insert("PI_CACHE_RETENTION".into(), "long".into());
+        .insert(pixy_identity::ENV_CACHE_RETENTION.into(), "long".into());
     assert_eq!(
         get_prompt_cache_ttl_ms(&model, Some(&options)),
         Some(3_600_000.0)

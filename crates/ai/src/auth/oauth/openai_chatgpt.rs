@@ -13,18 +13,16 @@ use hyper::{
     Request, Response, StatusCode, body::Incoming, server::conn::http1, service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
+use pixy_identity::OAUTH_CHAT_GPT_CALLBACK_CONFLICT;
 use serde_json::{Map, Value};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinSet};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::{
-    env_api_keys::provider_env_value,
-    types::ProviderEnv,
-    utils::{event_stream::now_ms, http::Fetch},
-};
+use crate::utils::{event_stream::now_ms, http::Fetch};
 
 use super::{
+    callback_host,
     callback_server::page,
     http::{form_request, headers, send},
     pkce::generate_pkce,
@@ -243,7 +241,7 @@ async fn start_callback_server(
     let listener = TcpListener::bind((host, port)).await.map_err(|error| {
         if error.kind() == ErrorKind::AddrInUse {
             AuthError::oauth(format!(
-                "Port {port} is in use, probably by an unfinished login in another pi session or by the Codex CLI. Cancel that login and try again."
+                "Port {port} is in use, probably by an unfinished login in {OAUTH_CHAT_GPT_CALLBACK_CONFLICT} or by the Codex CLI. Cancel that login and try again."
             ))
         } else {
             AuthError::from(error)
@@ -415,12 +413,7 @@ impl OpenAIChatGPTOAuth {
         let pkce = generate_pkce();
         let state = random_value();
         let nonce = random_value();
-        let host = provider_env_value(
-            &*self.context,
-            &ProviderEnv::new(),
-            "PI_OAUTH_CALLBACK_HOST",
-        )
-        .unwrap_or_else(|| "127.0.0.1".into());
+        let host = callback_host(&*self.context);
         let mut callback = start_callback_server(&host, self.callback_port, state.clone()).await?;
         let redirect_uri = format!("http://127.0.0.1:{}{CALLBACK_PATH}", callback.port);
         let mut authorization_url =

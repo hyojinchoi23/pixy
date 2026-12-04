@@ -8,11 +8,12 @@ use std::collections::HashMap;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use pixy_identity::product_env::TerminalImageProtocol;
 
 use crate::colors::TerminalColorMode;
 use crate::js;
 use crate::native_platform::Platform;
-use crate::terminal_host::TerminalHost;
+use crate::terminal_host::{TerminalHost, product_env};
 use crate::utils::visible_width;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,14 +181,6 @@ fn detect_capabilities_from_environment(
     caps(None, has_true_color_hint, false)
 }
 
-fn parse_boolean_capability_override(value: Option<&str>) -> Option<bool> {
-    match value {
-        Some("1") => Some(true),
-        Some("0") => Some(false),
-        _ => None,
-    }
-}
-
 /// Detect capabilities, probing tmux through the host when the terminal runs under tmux.
 pub fn detect_capabilities(host: &dyn TerminalHost) -> TerminalCapabilities {
     detect_capabilities_with(host, &mut || probe_tmux_hyperlinks(host))
@@ -197,24 +190,19 @@ pub fn detect_capabilities_with(
     host: &dyn TerminalHost,
     tmux_forwards_hyperlink: &mut dyn FnMut() -> bool,
 ) -> TerminalCapabilities {
-    let hyperlinks = parse_boolean_capability_override(host.env("PI_HYPERLINKS").as_deref());
+    let product = product_env(host);
+    let hyperlinks = product.hyperlinks();
     let mut detected = match hyperlinks {
         None => detect_capabilities_from_environment(host, tmux_forwards_hyperlink),
         Some(forced) => detect_capabilities_from_environment(host, &mut || forced),
     };
-    match host
-        .env("PI_IMAGE_PROTOCOL")
-        .map(|value| value.to_lowercase())
-        .as_deref()
-    {
-        Some("kitty") => detected.images = Some(ImageProtocol::Kitty),
-        Some("iterm2") => detected.images = Some(ImageProtocol::Iterm2),
-        Some("none" | "0") => detected.images = None,
-        _ => {}
+    match product.terminal_image_protocol() {
+        TerminalImageProtocol::Kitty => detected.images = Some(ImageProtocol::Kitty),
+        TerminalImageProtocol::Iterm2 => detected.images = Some(ImageProtocol::Iterm2),
+        TerminalImageProtocol::Disabled => detected.images = None,
+        TerminalImageProtocol::Auto => {}
     }
-    if let Some(true_color) =
-        parse_boolean_capability_override(host.env("PI_TRUE_COLOR").as_deref())
-    {
+    if let Some(true_color) = product.true_color() {
         detected.true_color = true_color;
     }
     if let Some(hyperlinks) = hyperlinks {

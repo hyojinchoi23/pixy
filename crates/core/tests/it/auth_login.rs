@@ -735,6 +735,7 @@ mod scripted_providers {
             provider_composer::ModelProvider,
         },
     };
+    use pixy_identity::{APP_EXECUTABLE, CLI_AUTH_COMMAND};
     use tempfile::TempDir;
     use tokio_util::sync::CancellationToken;
 
@@ -742,7 +743,6 @@ mod scripted_providers {
     use crate::support::{model, model_value, storage};
 
     const PROVIDER_ID: &str = "login-test";
-    const USAGE: &str = "Usage: pi auth login <provider> [--api-key] [--no-browser]";
 
     #[derive(Default)]
     pub struct Script {
@@ -1132,7 +1132,7 @@ mod scripted_providers {
             AuthLoginOptions {
                 runtime: &setup.runtime,
                 terminal,
-                app_name: "pi".into(),
+                app_name: APP_EXECUTABLE.into(),
                 config_dir_name: ".pi".into(),
                 agent_dir: agent_dir.to_owned(),
                 cwd: PathBuf::from("/nonexistent-cwd"),
@@ -1188,7 +1188,12 @@ mod scripted_providers {
         ] {
             let terminal = Script::new(&[]);
             assert_eq!(run(&setup, args, terminal.clone()).await, 1);
-            assert_eq!(terminal.errors(), [USAGE]);
+            assert_eq!(
+                terminal.errors(),
+                [format!(
+                    "Usage: {CLI_AUTH_COMMAND} login <provider> [--api-key] [--no-browser]"
+                )]
+            );
         }
     }
 
@@ -1228,9 +1233,9 @@ mod scripted_providers {
         assert_eq!(run(&setup, &[PROVIDER_ID], terminal.clone()).await, 1);
         assert_eq!(
             terminal.errors(),
-            [
-                "\"pi auth login <provider> [--api-key] [--no-browser]\" requires an interactive terminal"
-            ]
+            [format!(
+                "\"{CLI_AUTH_COMMAND} login <provider> [--api-key] [--no-browser]\" requires an interactive terminal"
+            )]
         );
     }
 
@@ -1249,8 +1254,7 @@ mod scripted_providers {
         assert!(lines.contains(&"Finish in the browser".to_owned()));
         assert_eq!(terminal.opened(), ["https://example.test/authorize"]);
         assert!(lines.contains(
-            &"To use \"Sign in with device code\" instead, run \"pi auth login login-test --no-browser\""
-                .to_owned()
+            &format!("To use \"Sign in with device code\" instead, run \"{CLI_AUTH_COMMAND} login login-test --no-browser\"")
         ));
         assert_eq!(
             access_of(stored(&setup, PROVIDER_ID).await),
@@ -1273,8 +1277,7 @@ mod scripted_providers {
         let terminal = Script::new(&[]);
         assert_eq!(run(&setup, &[PROVIDER_ID], terminal.clone()).await, 0);
         assert!(terminal.lines().contains(
-            &"Other sign-in methods: \"Device code\", \"Copy code\". Run \"pi auth login login-test --no-browser\" to choose one."
-                .to_owned()
+            &format!("Other sign-in methods: \"Device code\", \"Copy code\". Run \"{CLI_AUTH_COMMAND} login login-test --no-browser\" to choose one.")
         ));
     }
 
@@ -1470,7 +1473,9 @@ mod scripted_providers {
         assert_eq!(run(&setup, &[PROVIDER_ID], terminal.clone()).await, 1);
         assert_eq!(
             terminal.errors(),
-            ["Login Test is configured outside pi (AWS profile)."]
+            [format!(
+                "Login Test is configured outside {APP_EXECUTABLE} (AWS profile)."
+            )]
         );
     }
 
@@ -1541,8 +1546,7 @@ mod scripted_providers {
         );
         assert!(
             terminal.lines().contains(
-                &"Skipped the Login Test model catalog refresh; pi refreshes it on next start."
-                    .to_owned()
+                &format!("Skipped the Login Test model catalog refresh; {APP_EXECUTABLE} refreshes it on next start.")
             )
         );
         assert_eq!(key_of(stored(&setup, PROVIDER_ID).await), "sk-test");

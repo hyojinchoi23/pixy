@@ -6,6 +6,11 @@ use std::{
     time::Duration,
 };
 
+use pixy_identity::{
+    ENV_BASH_COMMAND, EnvKey, SHELL_COMMAND_ERROR_PREFIX,
+    product_env::{ChildMetadata, serialize_child_env},
+};
+
 use super::{platform::HostPlatform, win32_path};
 use crate::{config::get_bin_dir, core::session_environment::SessionEnvironment};
 
@@ -26,7 +31,7 @@ pub struct ShellConfig {
 }
 
 /// Environment variable that carries the command when `command_transport` is `Env`.
-pub const SHELL_COMMAND_ENV_VAR: &str = "PI_BASH_COMMAND";
+pub const SHELL_COMMAND_ENV_VAR: &str = ENV_BASH_COMMAND;
 
 pub const POWERSHELL_ARGS: [&str; 5] = [
     "-NoProfile",
@@ -162,9 +167,15 @@ fn is_legacy_wsl_bash_path(context: &ShellContext<'_>, path: &str) -> bool {
         )
 }
 
-fn windows_env_command_runner() -> String {
+pub(crate) fn bash_command_env(command: String) -> impl Iterator<Item = (&'static str, String)> {
+    serialize_child_env(ChildMetadata::BashCommand(command), EnvKey::name)
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+}
+
+pub(crate) fn windows_env_command_runner() -> String {
     format!(
-        ": \"${{{v}?pi: the command was not passed in {v}}}\"; eval -- \"unset {v}; ${v}\"",
+        ": \"${{{v}?{SHELL_COMMAND_ERROR_PREFIX} the command was not passed in {v}}}\"; eval -- \"unset {v}; ${v}\"",
         v = SHELL_COMMAND_ENV_VAR
     )
 }

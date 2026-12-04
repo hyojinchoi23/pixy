@@ -10,6 +10,11 @@ use std::collections::{HashSet, VecDeque};
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 
+pub use pixy_identity::{
+    TUI_CURSOR_MARKER as CURSOR_MARKER, TUI_FAKE_CURSOR_END as FAKE_CURSOR_END,
+    TUI_FAKE_CURSOR_START as FAKE_CURSOR_START,
+};
+
 use crate::keys::{Keyboard, TerminalEnvironment, is_key_release};
 use crate::layout_node::LayoutNode;
 use crate::terminal::{Terminal, TerminalEvent};
@@ -208,9 +213,6 @@ pub trait Component {
     fn poll_timers(&mut self, _now: f64) {}
 }
 
-pub const CURSOR_MARKER: &str = "\x1b_pi:c\x07";
-pub const FAKE_CURSOR_START: &str = "\x1b_pi:fc\x07";
-pub const FAKE_CURSOR_END: &str = "\x1b_pi:/fc\x07";
 const SEGMENT_RESET: &str = "\x1b[0m\x1b]8;;\x07";
 const TERMINAL_PALETTE_SIZE: usize = 16;
 const TERMINAL_COLOR_REPLY_COUNT: usize = 2 + TERMINAL_PALETTE_SIZE;

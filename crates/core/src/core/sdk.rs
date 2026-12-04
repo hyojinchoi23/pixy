@@ -248,9 +248,8 @@ impl StreamHooks for SessionStreamHooks {
     }
 }
 
-fn with_configured_prompt_cache(runtime: &Mutex<ModelRuntime>, model: &Arc<Model>) -> Arc<Model> {
+fn with_configured_prompt_cache(runtime: &ModelRuntime, model: &Arc<Model>) -> Arc<Model> {
     let Some(configured) = runtime
-        .lock()
         .get_model(&model.provider, &model.id)
         .and_then(|configured| configured.prompt_cache.clone())
     else {
@@ -750,9 +749,19 @@ pub async fn create_agent_session(
                             .unwrap_or_default();
                         let cell = cell.clone();
                         let requested = model.clone();
-                        warmer.start(
+                        let mut warm_options = options.clone();
+                        let warm_model = {
+                            let runtime = warm_runtime.lock();
+                            runtime.apply_cache_retention_default(&mut warm_options.stream);
+                            with_configured_prompt_cache(&runtime, &model)
+                        };
+                        let ttl_ms = pixy_ai::cache_warming::get_prompt_cache_ttl_ms(
+                            &warm_model,
+                            Some(&warm_options),
+                        );
+                        warmer.start_with_ttl(
                             crate::core::cache_warmer::CacheWarmRequest {
-                                model: with_configured_prompt_cache(&warm_runtime, &model),
+                                model: warm_model,
                                 context: context.clone(),
                                 options: options.clone(),
                             },
@@ -773,6 +782,7 @@ pub async fn create_agent_session(
                                         .zip(state.messages.iter())
                                         .all(|(left, right)| left.is_same_message(right))
                             }),
+                            ttl_ms,
                         );
                     }
                     inner(model, context, options)

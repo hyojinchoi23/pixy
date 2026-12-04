@@ -35,7 +35,9 @@ if [ -s "$HOME/.nvm/nvm.sh" ] && [ -f "$root/.nvmrc" ]; then
 	fi
 fi
 
-node "$root/tools/mock-llm/server.mjs" >"${MOCK_LLM_SERVER_LOG:-/dev/null}" 2>&1 &
+mock_server="$root/tools/mock-llm/server.mjs"
+[ "${MOCK_LLM_MODE:-}" = pixy ] && mock_server="$root/tools/mock-llm/pixy-server.mjs"
+node "$mock_server" >"${MOCK_LLM_SERVER_LOG:-/dev/null}" 2>&1 &
 mock_pid=$!
 trap 'kill "$mock_pid" 2>/dev/null || true; rm -rf "$lock"' EXIT
 

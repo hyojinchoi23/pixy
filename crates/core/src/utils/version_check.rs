@@ -82,10 +82,7 @@ pub async fn get_latest_pi_release(
     current_version: &str,
     options: &LatestReleaseOptions,
 ) -> Result<Option<LatestPiRelease>, FetchError> {
-    if environment
-        .env("PI_OFFLINE")
-        .is_some_and(|value| !value.is_empty())
-    {
+    if environment.product_env().offline().is_non_empty() {
         return Ok(None);
     }
     let request = FetchRequest {
@@ -139,10 +136,7 @@ pub async fn check_for_new_pi_version(
     environment: &SessionEnvironment,
     current_version: &str,
 ) -> Option<LatestPiRelease> {
-    if environment
-        .env("PI_SKIP_VERSION_CHECK")
-        .is_some_and(|value| !value.is_empty())
-    {
+    if environment.product_env().skip_version_check() {
         return None;
     }
     let release = get_latest_pi_release(

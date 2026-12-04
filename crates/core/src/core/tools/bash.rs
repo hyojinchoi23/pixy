@@ -13,6 +13,10 @@ use futures::future::BoxFuture;
 use indexmap::IndexMap;
 use pixy_agent::types::{AgentToolResult, AgentToolUpdateCallback, ToolExecution};
 use pixy_ai::types::{ConstrainedSampling, InputContent, TextContent};
+use pixy_identity::{
+    PROMPT_SESSION_ENVIRONMENT, TEMP_BASH_PREFIX,
+    product_env::{ChildMetadata, SessionMetadata, current_env_name, serialize_child_env},
+};
 use serde_json::{Map, Value, json};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
@@ -38,9 +42,9 @@ use crate::{
         output_files::{OutputFileResult, OutputFileSystem, StdOutputFileSystem},
         platform::{HostPlatform, temp_dir},
         shell::{
-            CommandTransport, DetachedChildTracker, ProcessControl, SHELL_COMMAND_ENV_VAR,
-            ShellConfig, ShellContext, ShellError, SystemProcessControl, SystemShellProbe,
-            get_shell_config, get_shell_env, kill_process_tree,
+            CommandTransport, DetachedChildTracker, ProcessControl, ShellConfig, ShellContext,
+            ShellError, SystemProcessControl, SystemShellProbe, bash_command_env, get_shell_config,
+            get_shell_env, kill_process_tree,
         },
     },
 };
@@ -53,20 +57,11 @@ pub const BASH_UPDATE_THROTTLE_MS: u64 = 100;
 const READ_CHUNK_BYTES: usize = 64 * 1024;
 const UNSET_MICROS: u64 = u64::MAX;
 pub const PENDING_OUTPUT_LIMIT_BYTES: usize = 4 * 1024 * 1024;
-const SESSION_ENV_VARS: [&str; 5] = [
-    "PI_SESSION_ID",
-    "PI_SESSION_FILE",
-    "PI_PROVIDER",
-    "PI_MODEL",
-    "PI_REASONING_LEVEL",
-];
 
 pub const BASH_TOOL_SYSTEM_PROMPT_CONTRIBUTION: SystemPromptContribution =
     SystemPromptContribution {
         snippet: "Execute bash commands (ls, grep, find, etc.)",
-        guidelines: &[
-            "You can inspect PI_* environment variables for current model and session details.",
-        ],
+        guidelines: &[PROMPT_SESSION_ENVIRONMENT],
     };
 
 /// Environment changes applied on top of the inherited process environment: `Some` sets a variable, `None`
@@ -423,7 +418,7 @@ impl LocalShellOperations {
             }
         }
         if transport == CommandTransport::Env {
-            process.env(SHELL_COMMAND_ENV_VAR, &command);
+            process.envs(bash_command_env(command.clone()));
         }
         process
             .stdin(if command_from_stdin {
@@ -632,7 +627,7 @@ pub struct BashToolOptions {
     pub command_prefix: Option<String>,
     /// Optional explicit shell path from settings.
     pub shell_path: Option<String>,
-    /// Expose current Pi session metadata as PI_* environment variables. Default: true.
+    /// Expose current session metadata as product environment variables. Default: true.
     pub expose_session_environment: bool,
     /// Hook to adjust command, cwd, or env before execution.
     pub spawn_hook: Option<BashSpawnHook>,
@@ -859,26 +854,32 @@ fn parse_arguments(args: &Value) -> Result<(String, Option<f64>), String> {
     Ok((command, timeout))
 }
 
-fn expose_session_overrides(ctx: &ExtensionToolContext, overrides: &mut EnvOverrides) {
-    if let Ok((id, file)) = ctx.session.with_session_manager(|manager| {
-        (
-            manager.get_session_id().to_owned(),
-            manager.get_session_file().map(path_text),
-        )
-    }) {
-        overrides.insert("PI_SESSION_ID".into(), Some(id));
-        if let Some(file) = file {
-            overrides.insert("PI_SESSION_FILE".into(), Some(file));
-        }
-    }
-    if let Ok(Some(model)) = ctx.session.model() {
-        overrides.insert("PI_PROVIDER".into(), Some(model.provider.clone()));
-        overrides.insert("PI_MODEL".into(), Some(model.id.clone()));
-    }
-    if let Ok(Some(level)) = ctx.session.thinking_level()
-        && let Ok(Value::String(level)) = serde_json::to_value(level)
-    {
-        overrides.insert("PI_REASONING_LEVEL".into(), Some(level));
+fn session_metadata(ctx: &ExtensionToolContext) -> SessionMetadata {
+    let (id, file) = ctx
+        .session
+        .with_session_manager(|manager| {
+            (
+                Some(manager.get_session_id().to_owned()),
+                manager.get_session_file().map(path_text),
+            )
+        })
+        .unwrap_or_default();
+    let model = ctx.session.model().ok().flatten();
+    let reasoning_level = ctx
+        .session
+        .thinking_level()
+        .ok()
+        .flatten()
+        .and_then(|level| match serde_json::to_value(level).ok()? {
+            Value::String(level) => Some(level),
+            _ => None,
+        });
+    SessionMetadata {
+        id,
+        file,
+        provider: model.as_ref().map(|model| model.provider.clone()),
+        model: model.map(|model| model.id.clone()),
+        reasoning_level,
     }
 }
 
@@ -902,12 +903,16 @@ async fn run_shell_tool(
 
     let mut env = default_shell_env(&environment, HostPlatform::current())
         .map_err(|error| error.to_string())?;
-    for name in SESSION_ENV_VARS {
-        env.insert(name.to_owned(), None);
-    }
-    if options.expose_session_environment {
-        expose_session_overrides(&ctx, &mut env);
-    }
+    let metadata = if options.expose_session_environment {
+        session_metadata(&ctx)
+    } else {
+        SessionMetadata::default()
+    };
+    env.extend(
+        serialize_child_env(ChildMetadata::Session(metadata), current_env_name)
+            .into_iter()
+            .map(|(name, value)| (name.into_owned(), value)),
+    );
     let spawn_context = BashSpawnContext {
         command: resolved_command,
         cwd,
@@ -1141,7 +1146,7 @@ pub fn create_bash_tool_definition(options: Option<&BashToolOptions>) -> ToolDef
             label: "bash",
             shell_name: "bash",
             contribution: BASH_TOOL_SYSTEM_PROMPT_CONTRIBUTION,
-            temp_file_prefix: "pi-bash",
+            temp_file_prefix: TEMP_BASH_PREFIX,
             local_operations: local_bash_operations,
         },
         options,

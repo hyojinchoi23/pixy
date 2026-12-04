@@ -21,6 +21,9 @@ use pixy_core::{
         },
     },
 };
+use pixy_identity::{
+    ENV_MODEL, ENV_PROVIDER, ENV_REASONING_LEVEL, ENV_SESSION_FILE, ENV_SESSION_ID,
+};
 use regex::Regex;
 use serde_json::{Value, json};
 use tokio::{process::Command, sync::mpsc};
@@ -935,7 +938,7 @@ async fn exposes_current_session_state_to_the_bash_tool_environment() {
     let run = run_tool(
         &tool,
         &runner,
-        json!({"command": "printf '%s\\n' \"$PI_SESSION_ID\" \"$PI_PROVIDER\" \"$PI_MODEL\" \"$PI_REASONING_LEVEL\""}),
+        json!({"command": format!(r#"printf '%s\n' "${ENV_SESSION_ID}" "${ENV_PROVIDER}" "${ENV_MODEL}" "${ENV_REASONING_LEVEL}""#)}),
         None,
     )
     .await;
@@ -965,11 +968,11 @@ async fn removes_the_session_variables_when_exposing_them_is_off() {
         .ok();
     let seen = seen.lock().unwrap().clone();
     for name in [
-        "PI_SESSION_ID",
-        "PI_SESSION_FILE",
-        "PI_PROVIDER",
-        "PI_MODEL",
-        "PI_REASONING_LEVEL",
+        ENV_SESSION_ID,
+        ENV_SESSION_FILE,
+        ENV_PROVIDER,
+        ENV_MODEL,
+        ENV_REASONING_LEVEL,
     ] {
         assert!(
             seen.iter()

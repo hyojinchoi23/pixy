@@ -468,7 +468,7 @@ async fn registers_with_the_configured_client_name() {
         .iter()
         .map(|metadata| metadata["client_name"].clone())
         .collect();
-    assert_eq!(names, [json!("pi")]);
+    assert_eq!(names, [json!(pixy_identity::APP_FALLBACK_EXECUTABLE)]);
     let types: Vec<_> = registrations
         .iter()
         .map(|metadata| metadata["application_type"].clone())

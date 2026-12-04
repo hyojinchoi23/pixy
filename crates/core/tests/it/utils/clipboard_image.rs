@@ -6,6 +6,7 @@ use pixy_core::utils::{
     clipboard_image::{ClipboardImage, read_clipboard_image},
     platform::HostPlatform,
 };
+use pixy_identity::TEMP_WSL_CLIPBOARD_PREFIX;
 
 use super::{clipboard_host::FakeHost, image_fixtures::tiny_bmp_1x1_red_24bpp};
 
@@ -177,6 +178,12 @@ async fn wsl_tries_powershell_before_a_broken_native_x11_bridge() {
         Some(png_image())
     );
     assert_eq!(host.native_lookups.load(Ordering::SeqCst), 0);
+    let path = temporary.lock().unwrap();
+    let path = std::path::Path::new(path.as_deref().unwrap());
+    let basename = path.file_name().unwrap().to_str().unwrap();
+    assert!(basename.starts_with(&format!("{TEMP_WSL_CLIPBOARD_PREFIX}-")));
+    assert!(basename.ends_with(".png"));
+    assert!(!path.exists());
 }
 
 #[tokio::test]

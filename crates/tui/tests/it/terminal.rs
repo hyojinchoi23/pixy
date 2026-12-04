@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use pixy_identity::{ENV_PROGRAM_STATUS, ENV_TUI_ESC_TIMEOUT, ENV_TUI_WRITE_LOG};
 use pixy_tui::native_platform::Platform;
 use pixy_tui::program_status::{ProgramState, ProgramStatus};
 use pixy_tui::terminal::{
@@ -23,18 +24,18 @@ fn escape_timeout(env: &[(&str, &str)]) -> f64 {
 }
 
 #[test]
-fn uses_pi_tui_esc_timeout_when_configured() {
-    assert_eq!(escape_timeout(&[("PI_TUI_ESC_TIMEOUT", "80")]), 80.0);
+fn uses_pixy_tui_esc_timeout_when_configured() {
+    assert_eq!(escape_timeout(&[(ENV_TUI_ESC_TIMEOUT, "80")]), 80.0);
     assert_eq!(
-        escape_timeout(&[("PI_TUI_ESC_TIMEOUT", "80"), ("SSH_TTY", "/dev/pts/1")]),
+        escape_timeout(&[(ENV_TUI_ESC_TIMEOUT, "80"), ("SSH_TTY", "/dev/pts/1")]),
         80.0
     );
 }
 
 #[test]
-fn ignores_invalid_pi_tui_esc_timeout_values() {
+fn ignores_invalid_pixy_tui_esc_timeout_values() {
     for value in ["abc", "0", "-5", ""] {
-        assert_eq!(escape_timeout(&[("PI_TUI_ESC_TIMEOUT", value)]), 10.0);
+        assert_eq!(escape_timeout(&[(ENV_TUI_ESC_TIMEOUT, value)]), 10.0);
     }
 }
 
@@ -308,13 +309,13 @@ fn reports_nothing_when_da_arrives_first_and_swallows_late_replies() {
 }
 
 #[test]
-fn skips_the_query_when_pi_program_status_is_set() {
-    let mut enabled = Harness::with_env(&[("PI_PROGRAM_STATUS", "1")]);
+fn skips_the_query_when_pixy_program_status_is_set() {
+    let mut enabled = Harness::with_env(&[(ENV_PROGRAM_STATUS, "1")]);
     assert_eq!(enabled.writes()[1], QUERY_WITHOUT_STATUS);
     enabled.terminal.set_program_status(working_status());
     assert_eq!(enabled.writes().last().map(String::as_str), Some(WORKING));
 
-    let mut disabled = Harness::with_env(&[("PI_PROGRAM_STATUS", "0")]);
+    let mut disabled = Harness::with_env(&[(ENV_PROGRAM_STATUS, "0")]);
     assert_eq!(disabled.writes()[1], QUERY_WITHOUT_STATUS);
     disabled.terminal.set_program_status(working_status());
     assert!(!disabled.wrote(WORKING));
@@ -572,7 +573,7 @@ fn restores_terminal_modes_synchronously_on_exit() {
 
 #[test]
 fn mirrors_writes_into_the_write_log() {
-    let host = FakeHost::with_env(&[("PI_TUI_WRITE_LOG", "/logs")]);
+    let host = FakeHost::with_env(&[(ENV_TUI_WRITE_LOG, "/logs")]);
     host.directories.borrow_mut().insert("/logs".into());
     let mut terminal = ProcessTerminal::new(host);
     terminal.write("hello");
@@ -588,7 +589,7 @@ fn mirrors_writes_into_the_write_log() {
         )]
     );
 
-    let file_host = FakeHost::with_env(&[("PI_TUI_WRITE_LOG", "/tmp/out.log")]);
+    let file_host = FakeHost::with_env(&[(ENV_TUI_WRITE_LOG, "/tmp/out.log")]);
     let mut file_terminal = ProcessTerminal::new(file_host);
     file_terminal.write("x");
     assert_eq!(file_terminal.host().appended.borrow()[0].0, "/tmp/out.log");

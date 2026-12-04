@@ -1,6 +1,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use futures::future::BoxFuture;
+use pixy_identity::{PROMPT_SESSION_ENVIRONMENT, TEMP_POWERSHELL_PREFIX};
 
 use super::{
     SystemPromptContribution,
@@ -28,9 +29,7 @@ pub const WINDOWS_POWERSHELL_EXIT_SUFFIX: &str = "\n;\nif ($?) { exit 0 }\nif ((
 pub const POWERSHELL_TOOL_SYSTEM_PROMPT_CONTRIBUTION: SystemPromptContribution =
     SystemPromptContribution {
         snippet: "Execute PowerShell commands",
-        guidelines: &[
-            "You can inspect PI_* environment variables for current model and session details.",
-        ],
+        guidelines: &[PROMPT_SESSION_ENVIRONMENT],
     };
 
 pub type PowerShellToolOptions = BashToolOptions;
@@ -148,7 +147,7 @@ pub fn create_power_shell_tool_definition(
             label: "powershell",
             shell_name: "PowerShell",
             contribution: POWERSHELL_TOOL_SYSTEM_PROMPT_CONTRIBUTION,
-            temp_file_prefix: "pi-powershell",
+            temp_file_prefix: TEMP_POWERSHELL_PREFIX,
             local_operations: local_power_shell_operations,
         },
         options,

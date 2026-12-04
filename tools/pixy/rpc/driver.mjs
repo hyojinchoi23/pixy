@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { usesDefaultPreamble } from "../diff/system-prompt/product-prompt.mjs";
+import { reverseRpcRecord } from "./product-record.mjs";
 
 const mock = `http://127.0.0.1:${process.env.MOCK_LLM_PORT ?? 47431}`;
 const namePattern = /^[A-Za-z0-9._-]+$/;
@@ -12,6 +14,7 @@ const uuid = /(?<![0-9a-f])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-f
 const isoTime = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})/gi;
 const sessionTime = /\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(?=_[0-9a-f-]+\.jsonl\b)/gi;
 const packagePath = /(^|[\s"'`(=])(?:[A-Za-z]:)?(?:[/\\]+[^/\\":<>\r\n]+)*?[/\\]+packages[/\\]+coding-agent(?=[/\\\s"'`)<>]|$)/g;
+const defaultPromptCases = new Set(["rpc-fork", "rpc-prompt-tool", "rpc-steer-hold"]);
 
 function normalizer(caseRoot, work) {
 	const ids = new Map();
@@ -110,7 +113,7 @@ function resolveCommand(command) {
 	});
 }
 
-async function run(scenarioPath, out, command) {
+async function run(scenarioPath, out, command, pixy) {
 	const changes = new EventEmitter();
 	const records = [];
 	const variables = new Map();
@@ -124,6 +127,7 @@ async function run(scenarioPath, out, command) {
 	let caseRoot;
 	let work;
 	let agentDir;
+	let reversePrompt = false;
 	let phase = "setup";
 
 	function streamFailed(error) {
@@ -181,9 +185,14 @@ async function run(scenarioPath, out, command) {
 		configure(caseRoot, agentDir, scenario, headers);
 		deadlineSignal(deadline);
 		const [executable, ...args] = resolveCommand(command);
+		const childArgs = [...args, "--mode", "rpc", "--model", "mock/mock-1", ...(scenario.args ?? [])];
+		const endOfOptions = childArgs.indexOf("--");
+		const options = endOfOptions < 0 ? childArgs : childArgs.slice(0, endOfOptions);
+		reversePrompt = pixy && defaultPromptCases.has(scenario.name)
+			&& !options.includes("--system-prompt") && usesDefaultPreamble(work, agentDir);
 		const env = { ...process.env, HOME: home, USERPROFILE: home, PIXY_CODING_AGENT_DIR: agentDir };
 		delete env.PIXY_CODING_AGENT_SESSION_DIR;
-		child = spawn(executable, [...args, "--mode", "rpc", "--model", "mock/mock-1", ...(scenario.args ?? [])], { cwd: work, env });
+		child = spawn(executable, childArgs, { cwd: work, env });
 		let partial = "";
 		child.stdout.setEncoding("utf8");
 		child.stdout.on("data", (chunk) => {
@@ -254,7 +263,7 @@ async function run(scenarioPath, out, command) {
 	try {
 		const normalize = normalizer(caseRoot, work);
 		mkdirSync(dirname(out), { recursive: true });
-		writeFileSync(out, records.map((record) => JSON.stringify(normalize(record))).join("\n") + "\n");
+		writeFileSync(out, records.map((record) => JSON.stringify(normalize(reversePrompt ? reverseRpcRecord(record) : record))).join("\n") + "\n");
 	} finally {
 		if (temp) rmSync(temp, { recursive: true, force: true });
 	}
@@ -266,13 +275,15 @@ async function run(scenarioPath, out, command) {
 }
 
 const args = process.argv.slice(2);
+const pixy = args[0] === "--pixy";
+if (pixy) args.shift();
 const separator = args.indexOf("--");
 const options = separator < 0 ? [] : args.slice(0, separator);
 const flags = new Map();
 for (let i = 0; i < options.length; i += 2) flags.set(options[i], options[i + 1]);
 if (options.length !== 4 || !flags.get("--scenario") || !flags.get("--out") || separator + 1 >= args.length) {
-	console.error("usage: node tools/pixy/rpc/driver.mjs --scenario <file> --out <file> -- <command...>");
+	console.error("usage: node tools/pixy/rpc/driver.mjs [--pixy] --scenario <file> --out <file> -- <command...>");
 	process.exitCode = 2;
 } else {
-	await run(flags.get("--scenario"), flags.get("--out"), args.slice(separator + 1));
+	await run(flags.get("--scenario"), flags.get("--out"), args.slice(separator + 1), pixy);
 }

@@ -1,4 +1,5 @@
 {
+  "pixyDefaultPrompt": true,
   "turns": [
     { "when": { "assistantCount": 0, "userCount": 1, "lastUserIncludes": "Start the RPC steering check." }, "hold": "first-reply", "text": "Steering check started." },
     { "when": { "assistantCount": 1, "userCount": 2, "lastUserIncludes": "Apply the steering instruction." }, "text": "Steering applied. digest={{digest}}" }

@@ -91,11 +91,11 @@ for crate in ${crates[@]+"${crates[@]}"}; do
 		(
 			cd "rust/$crate" && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo build
 		) > "$log" 2>&1 &&
-			bash tools/pixy/with-mock.sh rust-anything app replay . --build "$bin" >> "$log" 2>&1
+			PIXY_APP_REPORT_DIR="$logdir" node tools/pixy/app-replay/run.mjs "$bin" >> "$log" 2>&1
 		status=$?
 		packaged=0
 		if bash tools/pixy/package.sh "$bin" "$package_dir" >> "$log" 2>&1; then
-			(cd / && env -u PI_PACKAGE_DIR -u RUST_ANYTHING_REPO "$package_dir/${bin##*/}" --version && env -u PI_PACKAGE_DIR -u RUST_ANYTHING_REPO "$package_dir/${bin##*/}" --help) >> "$log" 2>&1 || packaged=1
+			(cd / && env -u PI_PACKAGE_DIR -u PIXY_PACKAGE_DIR -u RUST_ANYTHING_REPO "$package_dir/${bin##*/}" --version && env -u PI_PACKAGE_DIR -u PIXY_PACKAGE_DIR -u RUST_ANYTHING_REPO "$package_dir/${bin##*/}" --help) >> "$log" 2>&1 || packaged=1
 		else
 			packaged=1
 		fi
@@ -105,7 +105,7 @@ for crate in ${crates[@]+"${crates[@]}"}; do
 		cases="$(grep -E '[0-9]+/[0-9]+ cases passed' "$log" | tail -1)"
 		[[ "$cases" =~ ([0-9]+)/([0-9]+)\ cases\ passed ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] || fail=1
 		fallback="$(grep -E '^Fallback rate' "$log" | tail -1)"
-		report "$crate: 진입점 replay exit=$status${cases:+, $cases}${fallback:+, $fallback}"
+		report "$crate: 원본 drift·Pixy replay exit=$status${cases:+, $cases}${fallback:+, $fallback}"
 		continue
 	fi
 	if [ -f "rust/$crate/rust-anything.json" ]; then

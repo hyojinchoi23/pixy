@@ -7,6 +7,7 @@ use pixy_core::core::{
         diff_system_prompt_sections,
     },
 };
+use pixy_identity::{PROMPT_DOCUMENTATION_READING, PROMPT_DOCUMENTATION_TITLE, PROMPT_HARNESS};
 
 const CWD: &str = "/work/project";
 
@@ -85,10 +86,9 @@ fn keeps_the_default_and_custom_prompt_prefixes_exact() {
     })
     .unwrap();
 
-    assert!(
-        default_prompt
-            .starts_with("You are a coding assistant running inside pi, a coding agent harness.")
-    );
+    assert!(default_prompt.starts_with(&format!(
+        "You are a coding assistant running {PROMPT_HARNESS}, a coding agent harness."
+    )));
     assert!(custom_prompt.starts_with("You are Exact.\n\n<cwd>"));
 }
 
@@ -101,6 +101,23 @@ fn preserves_an_exact_forced_prompt_without_sections() {
     .unwrap();
 
     assert_eq!(prompt, "exact");
+}
+
+#[test]
+fn preserves_user_preamble_and_addendum_verbatim() {
+    let preamble = format!("You are a coding assistant running {PROMPT_HARNESS}.\nUser preamble.");
+    let addendum = format!("{PROMPT_DOCUMENTATION_TITLE}\nUser addendum.");
+    let prompt = build_system_prompt(BuildSystemPromptOptions {
+        custom_prompt: Some(preamble.clone()),
+        append_system_prompt: Some(addendum.clone()),
+        ..base(CWD)
+    })
+    .unwrap();
+
+    assert_eq!(
+        prompt,
+        format!("{preamble}\n\n<addendum>\n{addendum}\n</addendum>\n\n<cwd>\n{CWD}\n</cwd>")
+    );
 }
 
 #[test]
@@ -160,9 +177,10 @@ fn uses_shell_specific_guidance_for_bash_and_powershell() {
 fn instructs_models_to_resolve_pi_docs_and_examples_under_absolute_base_paths() {
     let prompt = build_system_prompt(base(CWD)).unwrap();
 
-    assert!(prompt.contains(
-        "- When reading pi docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory"
-    ));
+    assert!(prompt.contains(&format!("<docs>\n{PROMPT_DOCUMENTATION_TITLE} (")));
+    assert!(prompt.contains(&format!(
+        "- When {PROMPT_DOCUMENTATION_READING} or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory"
+    )));
     assert!(prompt.contains(
         "environment variables (docs/environment-variables.md), MCP servers (docs/mcp.md)"
     ));

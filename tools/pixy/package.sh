@@ -6,17 +6,19 @@ if [[ $# -ne 2 ]]; then
 	exit 2
 fi
 
-source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../packages/coding-agent" && pwd -P)"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+source_dir="$script_dir/../../packages/coding-agent"
 binary="$1"
 output="$2"
-name=pixy
+suffix=
 case "$OSTYPE:$binary" in
-	msys*:*|cygwin*:*|win32*:*|*:*.exe) name=pixy.exe ;;
+	msys*:*|cygwin*:*|win32*:*|*:*.exe) suffix=.exe ;;
 esac
 
 mkdir -p -- "$output/theme" "$output/assets" "$output/export-html/vendor"
+name="$(node "$script_dir/package-manifest.mjs" "$source_dir/package.json" "$output/package.json" "$suffix")"
 cp -p -- "$binary" "$output/$name"
-cp -R -- "$source_dir/package.json" "$source_dir/README.md" "$source_dir/CHANGELOG.md" "$source_dir/docs" "$source_dir/examples" "$output/"
+cp -R -- "$source_dir/README.md" "$source_dir/CHANGELOG.md" "$source_dir/docs" "$source_dir/examples" "$output/"
 cp -- "$source_dir"/src/modes/interactive/theme/*.json "$output/theme/"
 cp -- "$source_dir"/src/modes/interactive/assets/*.png "$output/assets/"
 cp -- "$source_dir/src/core/export-html/template.html" "$output/export-html/"

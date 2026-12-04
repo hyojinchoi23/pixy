@@ -3,6 +3,12 @@ use std::io::{self, Write};
 use indexmap::IndexMap;
 use pixy_ai::types::ThinkingLevel;
 
+use pixy_identity::{
+    CLI_UPDATE_COMMAND, CLI_UPDATE_SELF_DESCRIPTION, CLI_UPDATE_SELF_DESCRIPTION_LOWERCASE,
+    CLI_UPDATE_TARGETS_USAGE, ENV_OFFLINE, ENV_SELF_UPDATE_COMMAND, EnvKey,
+    product_env::current_env_name,
+};
+
 use crate::{
     config::AppConfig,
     core::{settings_manager::get_tool_list_error, settings_schema::TuiMode},
@@ -397,7 +403,7 @@ pub fn print_help(
             "  {app_name} install <source> [-l]     Install extension source and add to settings\n",
             "  {app_name} remove <source> [-l]      Remove extension source from settings\n",
             "  {app_name} uninstall <source> [-l]   Alias for remove\n",
-            "  {app_name} update [source|self|pi]   Update pi, extensions, or model catalogs\n",
+            "  {app_name} update {update_targets}   {update_self}, extensions, or model catalogs\n",
             "  {app_name} list                      List installed extensions from settings\n",
             "  {app_name} config [-l]               Open TUI to enable/disable package resources (Tab switches scope)\n",
             "  {app_name} auth <command>            Log in or out, print credentials, or check provider readiness\n",
@@ -448,7 +454,7 @@ pub fn print_help(
             "  --tui-mode <mode>              TUI mode: fullscreen (default) or regular\n",
             "  --approve, -a                  Trust project-local files for this run\n",
             "  --no-approve, -na              Ignore project-local files for this run\n",
-            "  --offline                      Disable startup network operations (same as PI_OFFLINE=1)\n",
+            "  --offline                      Disable startup network operations (same as {env_offline}=1)\n",
             "  --                             End option parsing; treat remaining arguments as messages/files\n",
             "  --help, -h                     Show this help\n",
             "  --version, -v                  Show version number\n",
@@ -571,9 +577,9 @@ pub fn print_help(
             "  AWS_REGION                       - AWS region for Amazon Bedrock (e.g., us-east-1)\n",
             "  {env_agent_dir:<32} - Config directory (default: ~/{config_dir}/agent, overridden by --agent-dir)\n",
             "  {env_session_dir:<32} - Session storage directory (overridden by --session-dir)\n",
-            "  PI_PACKAGE_DIR                   - Override package directory (for Nix/Guix store paths)\n",
-            "  PI_OFFLINE                       - Disable startup network operations when set to 1/true/yes\n",
-            "  PI_SELF_UPDATE_COMMAND           - Command pi update runs to update pi itself ({{packageName}}, {{version}}, {{installSpec}})\n",
+            "  {env_package_dir}                   - Override package directory (for Nix/Guix store paths)\n",
+            "  {env_offline}                       - Disable startup network operations when set to 1/true/yes\n",
+            "  {env_self_update}           - Command {update_command} runs to {update_self_lowercase} ({{packageName}}, {{version}}, {{installSpec}})\n",
             "  PI_SHARE_VIEWER_URL              - Base URL for /share command (default: https://pi.dev/session/)\n",
             "\n",
             "Built-in Tool Names:\n",
@@ -590,6 +596,13 @@ pub fn print_help(
         config_dir = config_dir,
         env_agent_dir = env_agent_dir,
         env_session_dir = env_session_dir,
+        env_package_dir = current_env_name(EnvKey::PackageDir),
+        env_offline = ENV_OFFLINE,
+        env_self_update = ENV_SELF_UPDATE_COMMAND,
+        update_targets = CLI_UPDATE_TARGETS_USAGE,
+        update_self = CLI_UPDATE_SELF_DESCRIPTION,
+        update_command = CLI_UPDATE_COMMAND,
+        update_self_lowercase = CLI_UPDATE_SELF_DESCRIPTION_LOWERCASE,
         extension_flags_text = extension_flags_text
     )
 }

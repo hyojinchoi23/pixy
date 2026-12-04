@@ -3,7 +3,15 @@
 
 use std::rc::Rc;
 
+use pixy_identity::product_env::ProductEnv;
+
 use crate::native_platform::{NativePlatformHelper, Platform};
+
+pub(crate) fn product_env(
+    host: &dyn TerminalHost,
+) -> ProductEnv<impl Fn(&str) -> Option<String> + '_> {
+    ProductEnv::from_lookup(|name: &str| host.env(name))
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LocalTime {

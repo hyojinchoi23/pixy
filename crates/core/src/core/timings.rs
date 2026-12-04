@@ -25,7 +25,7 @@ struct TimingNamespace {
     last_time: Instant,
 }
 
-/// Startup timing instrumentation, enabled with `PI_TIMING=1`. One instance per run.
+/// Startup timing instrumentation, enabled by setting [`pixy_identity::ENV_TIMING`] to `1`.
 pub struct Timings {
     enabled: bool,
     namespaces: Mutex<Vec<TimingNamespace>>,
@@ -40,7 +40,7 @@ impl Timings {
     }
 
     pub fn from_environment(environment: &SessionEnvironment) -> Self {
-        Self::new(environment.env("PI_TIMING").as_deref() == Some("1"))
+        Self::new(environment.product_env().timing())
     }
 
     pub fn reset(&self, namespace: TimingLabel) {

@@ -135,18 +135,11 @@ pub fn stream_simple(
 }
 
 fn retention(options: &AnthropicOptions) -> CacheRetention {
-    options.stream.cache_retention.unwrap_or_else(|| {
-        if options
-            .stream
-            .env
-            .get("PI_CACHE_RETENTION")
-            .is_some_and(|value| value == "long")
-        {
-            CacheRetention::Long
-        } else {
-            CacheRetention::Short
-        }
-    })
+    options
+        .stream
+        .cache_retention
+        .or_else(|| CacheRetention::from_env(&options.stream.env))
+        .unwrap_or_default()
 }
 
 async fn run(

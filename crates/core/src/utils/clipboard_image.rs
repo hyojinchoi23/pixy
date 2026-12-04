@@ -1,3 +1,4 @@
+use pixy_identity::TEMP_WSL_CLIPBOARD_PREFIX;
 use uuid::Uuid;
 
 use super::{
@@ -118,9 +119,10 @@ async fn read_via_wl_paste(host: &dyn ClipboardHost) -> Backend {
 /// On WSL, the Linux clipboard does not receive image data from Windows screenshots (Win+Shift+S).
 /// PowerShell can access the Windows clipboard directly, so it is used as a fallback.
 async fn read_via_power_shell(host: &dyn ClipboardHost) -> Option<ClipboardImage> {
-    let tmp_file = host
-        .temp_dir()
-        .join(format!("pi-wsl-clip-{}.png", Uuid::new_v4()));
+    let tmp_file = host.temp_dir().join(format!(
+        "{TEMP_WSL_CLIPBOARD_PREFIX}-{}.png",
+        Uuid::new_v4()
+    ));
     let _cleanup = super::clipboard::TempFileGuard::new(tmp_file.clone());
     async {
         let wslpath_args = vec!["-w".to_owned(), tmp_file.to_string_lossy().into_owned()];

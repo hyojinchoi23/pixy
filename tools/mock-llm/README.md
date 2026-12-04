@@ -6,6 +6,8 @@
 node tools/mock-llm/server.mjs
 ```
 
+위 진입점은 Pi 녹화와 원본 대조에 쓴다. Pixy 실행을 대조하는 실행기는 `node tools/mock-llm/pixy-server.mjs`로 별도 서버를 시작한다.
+
 - 주소: `http://127.0.0.1:47431`. `MOCK_LLM_PORT`로 바꾼다.
 - 시나리오: `tools/mock-llm/scenarios/<이름>.json`. `MOCK_LLM_SCENARIOS`로 폴더를 바꾼다.
 - 요청 기록: `MOCK_LLM_LOG_DIR`를 주면 정규화한 요청을 `<시나리오>-<형식>-<단계>-<요약값>.json`으로 쓴다.
@@ -42,6 +44,7 @@ node tools/mock-llm/server.mjs
 - `delayMs`는 hold가 풀린 뒤 또는 hold가 없으면 즉시 시작하는 대기 시간이다. 대기 후 `error`가 있으면 `status`와 `body`를 HTTP 응답으로 보낸다. 문자열 본문은 그대로 보내고 나머지 값은 JSON으로 직렬화한다.
 - `cutAfterEvents`를 0 이상의 정수로 지정하면 SSE 이벤트를 그 수까지 보낸 뒤 연결을 끊는다.
 - `turn.text`와 `toolCalls[].arguments` 안의 문자열 값에 등장하는 `{{digest}}`를 정규화한 요청의 요약값으로 바꾼다.
+- 사례가 Pixy 기본 프롬프트를 생성하게 되면 시나리오 최상위에 `"pixyDefaultPrompt": true`를 둔다. Pixy 서버는 각 턴에서 Anthropic의 `system`, Chat Completions의 `messages`, Responses·Codex의 `instructions` 또는 `input` 안의 시스템 입력을 확인한다. 생성된 프롬프트 한 곳의 preamble·규칙·문서 안내에서 이름 표의 Pixy 문구를 검증하고 Pi 문구로 되돌린 뒤 정규화한다. 이 설정은 제품 문구가 바뀌는 단위에서 적용한다.
 - 정규화는 키를 정렬하고 요청 본문 최상위의 `prompt_cache_key`와 `metadata`를 뺀다. 시스템 프롬프트의 `<cwd>` 경로를 `<CWD>`로 바꾸고, `packages/coding-agent` 앞의 절대경로를 `<PKG>`로 바꾼다. 슬래시와 Windows 역슬래시 경로 모두 `<PKG>/packages/coding-agent/README.md` 같은 형태로 정규화한다.
 - 스트리밍 요청만 받는다. 요청 본문의 zstd·gzip 압축을 푼다.
 

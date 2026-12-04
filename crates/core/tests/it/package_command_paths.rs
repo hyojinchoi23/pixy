@@ -9,6 +9,7 @@ use pixy_core::{
     main::console::Console,
     package_manager_cli::report_catalog_refresh_errors,
 };
+use pixy_identity::{APP_EXECUTABLE, CLI_AUTH_COMMAND, ENV_OFFLINE};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -264,7 +265,7 @@ fn warns_about_a_stale_provider_login_during_update_models_and_keeps_the_refresh
     let (sink, console) = console();
     let result = report_catalog_refresh_errors(
         &console,
-        "pi",
+        APP_EXECUTABLE,
         vec![(
             "radius".to_owned(),
             AuthError::new(
@@ -281,7 +282,10 @@ fn warns_about_a_stale_provider_login_during_update_models_and_keeps_the_refresh
         ),
         "{warnings}"
     );
-    assert!(warnings.contains("pi auth login radius"), "{warnings}");
+    assert!(
+        warnings.contains(&format!("{CLI_AUTH_COMMAND} login radius")),
+        "{warnings}"
+    );
 }
 
 #[test]
@@ -427,7 +431,7 @@ async fn run_offline(root: &Path, argv: &[&str]) -> Run {
     let agent = root.join("agent");
     let environment = SessionEnvironment::new(root.join("project"), root, move |name| match name {
         "PIXY_CODING_AGENT_DIR" => Some(agent.to_string_lossy().into_owned()),
-        "PI_OFFLINE" => Some("1".to_owned()),
+        ENV_OFFLINE => Some("1".to_owned()),
         _ => None,
     });
     let sink = Arc::new(MemorySink::default());

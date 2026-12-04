@@ -11,6 +11,7 @@ use pixy_core::{
         },
     },
 };
+use pixy_identity::ENV_SKIP_VERSION_CHECK;
 use serde_json::json;
 
 use super::fakes::{ScriptedFetcher, Step};
@@ -182,7 +183,7 @@ async fn returns_update_notes_from_the_version_check_api() {
 #[tokio::test]
 async fn skips_automatic_api_calls_when_version_checks_are_disabled() {
     let fetcher = ScriptedFetcher::repeating(Step::json(json!({ "version": "1.2.4" })));
-    let env = environment(&[("PI_SKIP_VERSION_CHECK", "1")]);
+    let env = environment(&[(ENV_SKIP_VERSION_CHECK, "1")]);
     assert_eq!(
         check_for_new_pi_version(&fetcher, &env, "1.2.3").await,
         None
@@ -193,7 +194,7 @@ async fn skips_automatic_api_calls_when_version_checks_are_disabled() {
 #[tokio::test]
 async fn allows_direct_api_calls_when_automatic_version_checks_are_disabled() {
     let fetcher = ScriptedFetcher::repeating(Step::json(json!({ "version": "1.2.4" })));
-    let env = environment(&[("PI_SKIP_VERSION_CHECK", "1")]);
+    let env = environment(&[(ENV_SKIP_VERSION_CHECK, "1")]);
     let version = get_latest_pi_version(&fetcher, &env, "1.2.3", &LatestReleaseOptions::default())
         .await
         .unwrap();

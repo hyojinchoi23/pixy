@@ -49,7 +49,7 @@ impl Fx {
         fs::write(&theme_path, theme_json.to_string()).unwrap();
         let true_color_environment = true_color_environment.to_owned();
         let environment = SessionEnvironment::new(&cwd, &temp, move |name| {
-            (name == "PI_TRUE_COLOR").then(|| true_color_environment.clone())
+            (name == pixy_identity::ENV_TRUE_COLOR).then(|| true_color_environment.clone())
         })
         .with_app_config(AppConfig::from_package_json("{}").unwrap());
         Self {

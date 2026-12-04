@@ -480,7 +480,7 @@ async fn rejects_before_opening_a_callback_server_when_login_is_already_cancelle
 #[tokio::test]
 async fn uses_the_configured_oauth_callback_host() {
     let context: Arc<dyn AuthContext> = Arc::new(EnvContext::new(
-        |name: &str| (name == "PI_OAUTH_CALLBACK_HOST").then(|| "localhost".into()),
+        |name: &str| (name == pixy_identity::ENV_OAUTH_CALLBACK_HOST).then(|| "localhost".into()),
         None,
     ));
     let oauth = OpenRouterOAuth::new(context, mock(&recorded(), || panic!("unexpected exchange")));

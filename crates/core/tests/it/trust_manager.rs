@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf};
 
 use pixy_core::{
-    config::AppConfig,
+    config::{AppConfig, CONFIG_DIR_NAME},
     core::{
         extensions::{ExtensionMode, ProjectTrustContext},
         project_trust::{ResolveProjectTrustedOptions, resolve_project_trusted},
@@ -68,20 +68,20 @@ fn detects_trust_requiring_project_resources() {
     let fx = Fx::new();
     let check =
         |path: &std::path::Path| has_trust_requiring_project_resources(&fx.environment, path);
-    fs::create_dir_all(fx.temp.join(".pi").join("agent")).unwrap();
+    fs::create_dir_all(fx.temp.join(CONFIG_DIR_NAME).join("agent")).unwrap();
     fs::create_dir_all(fx.temp.join(".agents").join("skills")).unwrap();
     assert!(!check(&fx.temp));
     assert!(!check(&fx.cwd));
 
-    fs::write(fx.temp.join(".pi").join("settings.json"), "{}").unwrap();
+    fs::write(fx.temp.join(CONFIG_DIR_NAME).join("settings.json"), "{}").unwrap();
     assert!(check(&fx.temp));
-    fs::remove_file(fx.temp.join(".pi").join("settings.json")).unwrap();
+    fs::remove_file(fx.temp.join(CONFIG_DIR_NAME).join("settings.json")).unwrap();
 
-    fs::create_dir_all(fx.cwd.join(".pi")).unwrap();
-    fs::write(fx.cwd.join(".pi").join("settings.json"), "{}").unwrap();
+    fs::create_dir_all(fx.cwd.join(CONFIG_DIR_NAME)).unwrap();
+    fs::write(fx.cwd.join(CONFIG_DIR_NAME).join("settings.json"), "{}").unwrap();
     assert!(check(&fx.cwd));
 
-    fs::remove_dir_all(fx.cwd.join(".pi")).unwrap();
+    fs::remove_dir_all(fx.cwd.join(CONFIG_DIR_NAME)).unwrap();
     fs::create_dir_all(fx.cwd.join(".agents").join("skills")).unwrap();
     assert!(check(&fx.cwd));
 }

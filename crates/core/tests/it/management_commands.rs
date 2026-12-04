@@ -5,6 +5,10 @@ use pixy_core::{
     main::entry::{EntryIo, EntryOutcome, EntryRequest, run_entry},
     utils::shell::DetachedChildTracker,
 };
+use pixy_identity::{
+    APP_EXECUTABLE, CLI_AUTH_COMMAND, CLI_AUTH_CREDENTIALS_PATH, CLI_UPDATE_SELF_DESCRIPTION,
+    CLI_UPDATE_SELF_TARGET, CLI_UPDATE_TARGETS_USAGE, ENV_OFFLINE,
+};
 use tempfile::TempDir;
 
 use crate::runtime_support::{FakeProcess, MemorySink};
@@ -132,11 +136,37 @@ async fn validates_package_command_arguments() {
     assert!(missing.stderr.contains("Missing install source."));
     let conflict = run(dir.path(), &["update", "--models", "--all"]).await;
     assert!(conflict.stderr.contains("--all cannot be combined"));
+    assert!(conflict.stderr.contains(CLI_UPDATE_TARGETS_USAGE));
     let help = run(dir.path(), &["update", "--help"]).await;
     assert_eq!(help.code, 0);
+    assert!(help.stdout.contains(&format!(
+        "{CLI_UPDATE_SELF_DESCRIPTION}, installed packages, or model catalogs."
+    )));
+}
+
+#[tokio::test]
+async fn uses_product_update_targets_and_environment_keys_in_the_cli() {
+    let dir = TempDir::new().unwrap();
+    let help = run(dir.path(), &["--help"]).await;
+    assert_eq!(help.code, 0);
+    assert!(help.stdout.contains(CLI_UPDATE_TARGETS_USAGE));
+    assert!(help.stdout.contains(&format!("same as {ENV_OFFLINE}=1")));
+
+    for target in [CLI_UPDATE_SELF_TARGET, "self"] {
+        let result = run(dir.path(), &["update", target]).await;
+        assert_eq!(result.code, 1);
+        assert!(
+            result
+                .stderr
+                .contains(&format!("Updating {APP_EXECUTABLE} itself"))
+        );
+    }
+    let old_target = run(dir.path(), &["update", "pi"]).await;
+    assert_eq!(old_target.code, 1);
     assert!(
-        help.stdout
-            .contains("Update pi, installed packages, or model catalogs.")
+        old_target
+            .stderr
+            .contains("No matching package found for pi")
     );
 }
 
@@ -195,7 +225,11 @@ async fn prints_credentials_and_checks_providers() {
     assert!(none.stderr.contains("Auth checks require --provider"));
     let help = run(dir.path(), &["auth"]).await;
     assert_eq!(help.code, 0);
-    assert!(help.stdout.starts_with("Usage:\n  pi auth login"));
+    assert!(
+        help.stdout
+            .starts_with(&format!("Usage:\n  {CLI_AUTH_COMMAND} login"))
+    );
+    assert!(help.stdout.contains(CLI_AUTH_CREDENTIALS_PATH));
 }
 
 #[tokio::test]

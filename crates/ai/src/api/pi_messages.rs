@@ -501,13 +501,9 @@ fn is_falsy(value: &Value) -> bool {
 }
 
 fn resolve_cache_retention(options: &StreamOptions) -> Option<CacheRetention> {
-    options.cache_retention.or_else(|| {
-        options
-            .env
-            .get("PI_CACHE_RETENTION")
-            .is_some_and(|value| value == "long")
-            .then_some(CacheRetention::Long)
-    })
+    options
+        .cache_retention
+        .or_else(|| CacheRetention::from_env(&options.env))
 }
 
 fn request_url(model: &Model, debug: bool) -> Result<String, StreamError> {

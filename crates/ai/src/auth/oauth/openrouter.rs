@@ -5,7 +5,7 @@ use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 use url::{Url, form_urlencoded};
 
-use crate::{env_api_keys::provider_env_value, types::ProviderEnv, utils::http::Fetch};
+use crate::utils::http::Fetch;
 
 use super::{
     callback_server::{
@@ -142,12 +142,7 @@ impl OAuthAuth for OpenRouterOAuth {
     ) -> AuthFuture<'a, OAuthCredential> {
         Box::pin(async move {
             let pkce = generate_pkce();
-            let host = provider_env_value(
-                &*self.context,
-                &ProviderEnv::new(),
-                "PI_OAUTH_CALLBACK_HOST",
-            )
-            .unwrap_or_else(|| "127.0.0.1".into());
+            let host = super::callback_host(&*self.context);
             let fetch = self.fetch.clone();
             let verifier = pkce.verifier.clone();
             let exchange_signal = signal.clone();

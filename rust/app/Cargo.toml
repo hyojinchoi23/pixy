@@ -13,6 +13,7 @@ path = "src/main.rs"
 futures = "0.3"
 parking_lot = "0.12"
 pixy-core = { path = "../../crates/core" }
+pixy-identity = { path = "../../crates/identity" }
 pixy-serve = { path = "../../crates/serve" }
 tokio = { version = "1", features = ["signal", "io-std", "io-util", "macros", "rt"] }
 

@@ -7,7 +7,7 @@ use std::{
 use futures::FutureExt;
 use parking_lot::Mutex;
 use pixy_core::{
-    config::AppConfig,
+    config::{APP_NAME, AppConfig, CONFIG_DIR_NAME},
     core::{session_environment::SessionEnvironment, trust_manager::ProjectTrustStore},
     extensions::mcp::{
         cli::{CliLine, McpCommandOptions, run_mcp_command},
@@ -366,7 +366,7 @@ async fn sends_the_token_of_the_provider_named_by_auth_provider() {
     assert!(
         signed_out
             .output
-            .contains("  sign in with: /login radius in pi")
+            .contains(&format!("  sign in with: /login radius in {APP_NAME}"))
     );
 
     for command in ["login", "logout"] {
@@ -381,7 +381,7 @@ async fn sends_the_token_of_the_provider_named_by_auth_provider() {
         assert_eq!(
             result.output,
             format!(
-                "MCP server \"radius\" uses the credentials of provider \"radius\". Run \"pi auth {command} radius\"."
+                "MCP server \"radius\" uses the credentials of provider \"radius\". Run \"{APP_NAME} auth {command} radius\"."
             )
         );
     }
@@ -524,11 +524,9 @@ async fn adds_http_servers_and_keeps_other_content_of_the_file() {
         Extras::default(),
     )
     .await;
-    assert!(
-        oauth
-            .output
-            .contains("If it requires sign-in: pi mcp login sentry")
-    );
+    assert!(oauth.output.contains(&format!(
+        "If it requires sign-in: {APP_NAME} mcp login sentry"
+    )));
     let config = read_config(&result.agent_dir.join("mcp.json"));
     assert_eq!(
         config["mcpServers"]["sentry"],
@@ -596,7 +594,7 @@ async fn adds_and_removes_project_servers() {
     )
     .await;
     assert!(added.output.contains("The project is not trusted"));
-    let project_config = added.agent_dir.join(".pi").join("mcp.json");
+    let project_config = added.agent_dir.join(CONFIG_DIR_NAME).join("mcp.json");
     assert_eq!(
         read_config(&project_config),
         json!({ "mcpServers": { "local": { "command": "node", "args": ["server.js"] } } })

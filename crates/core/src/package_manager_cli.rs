@@ -1,6 +1,9 @@
 use std::path::Path;
 
 use pixy_ai::auth::types::AuthErrorKind;
+use pixy_identity::{
+    CLI_UPDATE_SELF_DESCRIPTION, CLI_UPDATE_SELF_TARGET, CLI_UPDATE_TARGETS_USAGE,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -91,7 +94,7 @@ fn usage(app: &str, command: PackageCommand) -> String {
         PackageCommand::Install => format!("{app} install <source> [-l] [--approve|--no-approve]"),
         PackageCommand::Remove => format!("{app} remove <source> [-l] [--approve|--no-approve]"),
         PackageCommand::Update => format!(
-            "{app} update [source|self|pi] [--self|--extensions|--models|--all] [--extension <source>] [--approve|--no-approve] [--force]"
+            "{app} update {CLI_UPDATE_TARGETS_USAGE} [--self|--extensions|--models|--all] [--extension <source>] [--approve|--no-approve] [--force]"
         ),
         PackageCommand::List => format!("{app} list [--approve|--no-approve]"),
     }
@@ -143,24 +146,24 @@ Examples:
             "{bold}
   {usage}
 
-Update pi, installed packages, or model catalogs.
+{CLI_UPDATE_SELF_DESCRIPTION}, installed packages, or model catalogs.
 
 Options:
-  --self                  Update pi only (default when no target is given)
+  --self                  {CLI_UPDATE_SELF_DESCRIPTION} only (default when no target is given)
   --extensions            Update installed packages only
   --models                Refresh model catalogs only
-  --all                   Update pi and installed packages
+  --all                   {CLI_UPDATE_SELF_DESCRIPTION} and installed packages
   --extension <source>    Update one package only
   -a, --approve           Trust project-local files for this command
   -na, --no-approve       Ignore project-local files for this command
-  --force                 Reinstall pi even if the current version is latest
+  --force                 Reinstall {CLI_UPDATE_SELF_TARGET} even if the current version is latest
 
 Short forms:
-  {app} update                Update pi only
-  {app} update --all          Update pi and all extensions
+  {app} update                {CLI_UPDATE_SELF_DESCRIPTION} only
+  {app} update --all          {CLI_UPDATE_SELF_DESCRIPTION} and all extensions
   {app} update --models       Refresh model catalogs only
   {app} update <source>       Update one package
-  {app} update pi             Update pi only (self works as alias to pi)
+  {app} update {CLI_UPDATE_SELF_TARGET}             {CLI_UPDATE_SELF_DESCRIPTION} only (self works as alias to {CLI_UPDATE_SELF_TARGET})
 "
         ),
         PackageCommand::List => format!(
@@ -295,7 +298,7 @@ pub fn parse_package_command(args: &[String]) -> Option<PackageCommandOptions> {
             }
             update_target = Some(UpdateTarget::Extensions(Some(extension.clone())));
         } else if let Some(positional) = &source {
-            if positional == "self" || positional == "pi" {
+            if matches!(positional.as_str(), "self" | CLI_UPDATE_SELF_TARGET) {
                 update_target = Some(if extensions_flag {
                     UpdateTarget::All
                 } else {
@@ -332,12 +335,6 @@ pub fn parse_package_command(args: &[String]) -> Option<PackageCommandOptions> {
         invalid_argument,
         missing_option_value,
         conflicting_options,
-    })
-}
-
-fn is_truthy(value: Option<String>) -> bool {
-    value.is_some_and(|value| {
-        value == "1" || value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("yes")
     })
 }
 
@@ -725,7 +722,7 @@ fn update(
                     )
                 }),
         };
-        let offline = is_truthy(environment.env("PI_OFFLINE"));
+        let offline = environment.product_env().offline().is_enabled();
         if remote && !offline {
             return Ok(not_supported(console, "Updating npm and git packages"));
         }

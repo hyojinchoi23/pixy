@@ -3,6 +3,9 @@ use std::{ffi::OsStr, io, path::Path, process::Stdio, sync::Arc, time::Duration}
 #[cfg(windows)]
 use std::{path::PathBuf, process::Command as StdCommand};
 
+#[cfg(windows)]
+use crate::utils::shell::windows_env_command_runner;
+
 use indexmap::IndexMap;
 use pixy_ai::{auth::types::AuthContext, types::ProviderEnv};
 
@@ -10,7 +13,7 @@ use super::session_environment::SessionEnvironment;
 use crate::utils::{
     platform::HostPlatform,
     shell::{
-        CommandTransport, SHELL_COMMAND_ENV_VAR, ShellConfig, ShellContext, SystemShellProbe,
+        CommandTransport, ShellConfig, ShellContext, SystemShellProbe, bash_command_env,
         get_shell_config,
     },
 };
@@ -278,8 +281,8 @@ async fn run_shell_command(
                 shell.args(["-c", command]);
             } else {
                 shell
-                    .args(["-c", ": \"${PI_BASH_COMMAND?pi: the command was not passed in PI_BASH_COMMAND}\"; eval -- \"unset PI_BASH_COMMAND; $PI_BASH_COMMAND\""])
-                    .env("PI_BASH_COMMAND", command);
+                    .args(["-c", &windows_env_command_runner()])
+                    .envs(bash_command_env(command.to_owned()));
             }
             None
         };
@@ -453,7 +456,7 @@ fn run_configured_blocking(
             None
         }
         CommandTransport::Env => {
-            shell.env(SHELL_COMMAND_ENV_VAR, command);
+            shell.envs(bash_command_env(command.to_owned()));
             None
         }
         CommandTransport::Stdin => Some(command),
@@ -613,16 +616,16 @@ mod shell_command_tests {
 
     #[test]
     fn a_configured_shell_receives_the_command_by_its_transport() {
-        let env = [("PI_TEST_VALUE".to_owned(), "from-env".to_owned())];
-        let command = "printf '%s' \"$PI_TEST_VALUE\"";
-        let runner =
-            ": \"${PI_BASH_COMMAND?missing}\"; eval -- \"unset PI_BASH_COMMAND; $PI_BASH_COMMAND\"";
+        let key = pixy_identity::ENV_SHELL_TEST_VALUE;
+        let env = [(key.to_owned(), "from-env".to_owned())];
+        let command = format!("printf '%s' \"${key}\"");
+        let runner = crate::utils::shell::windows_env_command_runner();
         for config in [
             shell(&["-c"], None),
-            shell(&["-c", runner], Some(CommandTransport::Env)),
+            shell(&["-c", &runner], Some(CommandTransport::Env)),
             shell(&["-s"], Some(CommandTransport::Stdin)),
         ] {
-            let output = run_configured_blocking(&config, command, Path::new("/"), &env).unwrap();
+            let output = run_configured_blocking(&config, &command, Path::new("/"), &env).unwrap();
             assert_eq!(output.as_deref(), Some("from-env"), "{config:?}");
         }
     }

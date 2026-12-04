@@ -14,6 +14,7 @@ use pixy_core::core::{
     radius::{RADIUS_PROVIDER_ID, get_radius_gateway_url},
     session_environment::SessionEnvironment,
 };
+use pixy_identity::ENV_RADIUS_GATEWAY;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -241,7 +242,7 @@ async fn requires_base_url_for_custom_radius_gateways() {
 fn honors_the_radius_gateway_override() {
     let with = |value: Option<&'static str>| {
         get_radius_gateway_url(&SessionEnvironment::new("/", "/", move |name| {
-            (name == "PI_RADIUS_GATEWAY")
+            (name == ENV_RADIUS_GATEWAY)
                 .then_some(value)
                 .flatten()
                 .map(str::to_owned)

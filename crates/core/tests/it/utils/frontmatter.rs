@@ -3,7 +3,7 @@ use pixy_core::utils::{
     text::split_bom,
 };
 use pixy_core::{
-    config::AppConfig,
+    config::{AppConfig, CONFIG_DIR_NAME},
     core::{
         session_environment::SessionEnvironment,
         settings_manager::{SettingsManager, SettingsManagerCreateOptions},
@@ -96,7 +96,7 @@ fn loads_settings_with_a_leading_bom() {
     let dir = tempfile::TempDir::new().unwrap();
     let agent = dir.path().join("agent");
     let project = dir.path().join("project");
-    std::fs::create_dir_all(project.join(".pi")).unwrap();
+    std::fs::create_dir_all(project.join(CONFIG_DIR_NAME)).unwrap();
     std::fs::create_dir_all(&agent).unwrap();
     let global_path = agent.join("settings.json");
     std::fs::write(
@@ -105,7 +105,7 @@ fn loads_settings_with_a_leading_bom() {
     )
     .unwrap();
     std::fs::write(
-        project.join(".pi").join("settings.json"),
+        project.join(CONFIG_DIR_NAME).join("settings.json"),
         "\u{feff}".to_owned() + &json!({ "defaultProvider": "project-provider" }).to_string(),
     )
     .unwrap();

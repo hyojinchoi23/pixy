@@ -3,7 +3,7 @@ use pixy_ai::providers::radius_config::{DEFAULT_RADIUS_GATEWAY, normalize_radius
 use crate::core::session_environment::SessionEnvironment;
 
 pub const RADIUS_PROVIDER_ID: &str = "radius";
-pub const ENV_RADIUS_GATEWAY: &str = "PI_RADIUS_GATEWAY";
+pub use pixy_identity::ENV_RADIUS_GATEWAY;
 
 /// MCP endpoint of the gateway the built-in Radius provider signs in to.
 pub fn radius_mcp_url() -> String {
@@ -13,11 +13,12 @@ pub fn radius_mcp_url() -> String {
     )
 }
 
-/// Radius gateway origin, honoring the `PI_RADIUS_GATEWAY` override.
+/// Radius gateway origin, honoring the [`ENV_RADIUS_GATEWAY`] override.
 pub fn get_radius_gateway_url(environment: &SessionEnvironment) -> String {
     normalize_radius_gateway_url(
         &environment
-            .env(ENV_RADIUS_GATEWAY)
+            .product_env()
+            .radius_gateway()
             .unwrap_or_else(|| DEFAULT_RADIUS_GATEWAY.to_owned()),
     )
 }

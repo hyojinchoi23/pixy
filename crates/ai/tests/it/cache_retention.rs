@@ -69,7 +69,7 @@ async fn responses_sets_prompt_cache_retention_for_non_api_open_ai_base_urls_by_
     );
     let outcome = responses(
         &proxy,
-        json!({"apiKey": "sk-fake-key", "env": {"PI_CACHE_RETENTION": "long"}}),
+        json!({"apiKey": "sk-fake-key", "env": {(pixy_identity::ENV_CACHE_RETENTION): "long"}}),
     )
     .await;
     assert_eq!(outcome.payload["prompt_cache_retention"], json!("24h"));
