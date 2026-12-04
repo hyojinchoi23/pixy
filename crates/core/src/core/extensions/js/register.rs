@@ -26,6 +26,7 @@ use pixy_ai::{
     utils::event_stream::EventSender,
 };
 use pixy_ext_host::BridgeReply;
+use pixy_identity as identity;
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
@@ -240,22 +241,22 @@ pub(super) fn dispatch(
     })
 }
 
-pub(super) fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Option<Reply> {
+pub(super) fn extension_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Option<Reply> {
     let api = shared.api();
     Some(match name {
-        "registerProvider" => register_provider(shared, arg),
-        "unregisterProvider" => api
+        identity::EXTENSION_BRIDGE_REGISTER_PROVIDER => register_provider(shared, arg),
+        identity::EXTENSION_BRIDGE_UNREGISTER_PROVIDER => api
             .unregister_provider(arg.as_str().unwrap_or_default())
             .map(|()| Value::Null),
-        "registerMcpServer" => (|| {
+        identity::EXTENSION_BRIDGE_REGISTER_MCP_SERVER => (|| {
             let name = required_text(&arg, "name")?;
             api.register_mcp_server(name, arg.get("config").cloned().unwrap_or(Value::Null))?;
             Ok(Value::Null)
         })(),
-        "unregisterMcpServer" => api
+        identity::EXTENSION_BRIDGE_UNREGISTER_MCP_SERVER => api
             .unregister_mcp_server(arg.as_str().unwrap_or_default())
             .map(|()| Value::Null),
-        "getMcpServers" => api.get_mcp_servers().map(|servers| {
+        identity::EXTENSION_BRIDGE_GET_MCP_SERVERS => api.get_mcp_servers().map(|servers| {
             Value::Array(
                 servers
                     .into_iter()
@@ -269,15 +270,15 @@ pub(super) fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Option
                     .collect(),
             )
         }),
-        "registerVirtualModel" => register_virtual_model(shared, &arg),
-        "unregisterVirtualModel" => (|| {
+        identity::EXTENSION_BRIDGE_REGISTER_VIRTUAL_MODEL => register_virtual_model(shared, &arg),
+        identity::EXTENSION_BRIDGE_UNREGISTER_VIRTUAL_MODEL => (|| {
             api.unregister_virtual_model(
                 required_text(&arg, "provider")?,
                 required_text(&arg, "id")?,
             )?;
             Ok(Value::Null)
         })(),
-        "registerComponentHost" => {
+        identity::EXTENSION_BRIDGE_REGISTER_COMPONENT_HOST => {
             let render = handler_id(&arg, "render");
             let release = handler_id(&arg, "release");
             let input = handler_id(&arg, "input");
@@ -287,10 +288,14 @@ pub(super) fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Option
                 .map(|((render, release), input)| (render, release, input));
             Ok(Value::Null)
         }
-        "registerMessageRenderer" => register_message_renderer(shared, &arg),
-        "registerEntryRenderer" => register_entry_renderer(shared, &arg),
-        "registerMarkdownTransformer" => register_markdown_transformer(shared, &arg),
-        "registerToolRenderer" => register_tool_renderer(shared, &arg),
+        identity::EXTENSION_BRIDGE_REGISTER_MESSAGE_RENDERER => {
+            register_message_renderer(shared, &arg)
+        }
+        identity::EXTENSION_BRIDGE_REGISTER_ENTRY_RENDERER => register_entry_renderer(shared, &arg),
+        identity::EXTENSION_BRIDGE_REGISTER_MARKDOWN_TRANSFORMER => {
+            register_markdown_transformer(shared, &arg)
+        }
+        identity::EXTENSION_BRIDGE_REGISTER_TOOL_RENDERER => register_tool_renderer(shared, &arg),
         _ => return None,
     })
 }

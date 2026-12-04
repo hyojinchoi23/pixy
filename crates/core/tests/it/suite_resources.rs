@@ -18,6 +18,7 @@ use pixy_core::{
         settings_manager::{Settings, SettingsManager, SettingsManagerCreateOptions},
     },
 };
+use pixy_identity::EXTENSION_PACKAGE_MANIFEST;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -84,7 +85,7 @@ fn package_with_skill(fx: &Fx, name: &str, description: &str) -> std::path::Path
     let package = fx.temp.join(format!("fake-package-{name}"));
     fx.write(
         &package.join("package.json"),
-        &json!({"name": format!("fake-pkg-{name}"), "version": "1.0.0", "pi": {"skills": [format!("skills/{name}")]}}).to_string(),
+        &json!({"name": format!("fake-pkg-{name}"), "version": "1.0.0", (EXTENSION_PACKAGE_MANIFEST): {"skills": [format!("skills/{name}")]}}).to_string(),
     );
     fx.write(
         &package.join("skills").join(name).join("SKILL.md"),
@@ -363,7 +364,7 @@ async fn malformed_package_resource_fields_are_ignored_without_dropping_valid_fi
         &json!({
             "name": "bad-package",
             "version": "1.0.0",
-            "pi": {"skills": "./skills", "prompts": ["./prompts"]}
+            (EXTENSION_PACKAGE_MANIFEST): {"skills": "./skills", "prompts": ["./prompts"]}
         })
         .to_string(),
     );

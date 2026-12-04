@@ -1,11 +1,12 @@
 use std::{fs, path::Path};
 
+use pixy_identity::EXTENSION_PACKAGE_MANIFEST;
 use serde_json::Value;
 
 use crate::utils::text::strip_bom;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PiManifest {
+pub struct PixyManifest {
     pub extensions: Option<Vec<String>>,
     pub skills: Option<Vec<String>>,
     pub prompts: Option<Vec<String>>,
@@ -21,17 +22,17 @@ fn string_list(value: Option<&Value>) -> Option<Vec<String>> {
         .collect()
 }
 
-pub fn read_pi_manifest(package_json_path: &Path) -> Option<PiManifest> {
+pub fn read_pixy_manifest(package_json_path: &Path) -> Option<PixyManifest> {
     let text = fs::read(package_json_path).ok()?;
     let text = String::from_utf8_lossy(&text);
     let package: Value = serde_json::from_str(strip_bom(&text)).ok()?;
-    let pi = package.as_object()?.get("pi")?.as_object()?;
-    Some(PiManifest {
-        extensions: string_list(pi.get("extensions")),
-        skills: string_list(pi.get("skills")),
-        prompts: string_list(pi.get("prompts")),
-        themes: string_list(pi.get("themes")),
-        changelog_path: pi
+    let manifest = package.get(EXTENSION_PACKAGE_MANIFEST)?.as_object()?;
+    Some(PixyManifest {
+        extensions: string_list(manifest.get("extensions")),
+        skills: string_list(manifest.get("skills")),
+        prompts: string_list(manifest.get("prompts")),
+        themes: string_list(manifest.get("themes")),
+        changelog_path: manifest
             .get("changelogPath")
             .and_then(Value::as_str)
             .map(str::to_owned),

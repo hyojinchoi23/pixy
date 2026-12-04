@@ -82,7 +82,7 @@
     "Agent > previews the next selected queued messages without consuming them": "tests/port/agent.rs::previews_queue_without_draining",
     "Agent > forwards provider stream event observers through AgentOptions": "tests/port/agent.rs::provider_stream_event_observer_is_forwarded",
     "Agent > forwards sessionId to streamFunction options": "tests/port/agent.rs::forwards_session_id_and_updates",
-    "Agent > attributes requests to pi by default and merges a configured identity over it": "tests/port/agent.rs::merges_request_identity_over_pi_defaults"
+    "Agent > attributes requests to pi by default and merges a configured identity over it": "tests/port/agent.rs::merges_request_identity_over_product_defaults"
   },
   "test/proxy.test.ts": {
     "streamProxy > preserves tool-call metadata received only on toolcall_end": "tests/port/proxy.rs::retains_tool_call_metadata_from_toolcall_end",

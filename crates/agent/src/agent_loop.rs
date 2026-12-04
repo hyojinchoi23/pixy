@@ -12,7 +12,7 @@ use pixy_ai::{
         StopReason, StreamError, SystemMessage, TextContent, Tool, ToolReference,
         ToolResultMessage, TranscriptContext,
     },
-    utils::{event_stream::now_ms, identity::ClientAttribution},
+    utils::{event_stream::now_ms, identity::product_attribution},
 };
 use serde_json::{Map, Value};
 use tokio::{
@@ -26,7 +26,7 @@ pub type AgentEventSink = AsyncCallback<AgentEvent, Result<(), StreamError>>;
 pub type ToolUpdateSink = AsyncCallback<AgentToolResult, Result<(), StreamError>>;
 type RunResult = Result<Vec<AgentMessage>, StreamError>;
 
-pub const DEFAULT_AGENT_IDENTITY: (&str, &str, &[&str]) = ("pi", "https://pi.dev", &["cli-agent"]);
+pub use pixy_ai::utils::identity::PRODUCT_ATTRIBUTION as DEFAULT_AGENT_IDENTITY;
 
 pub struct AgentEventStream {
     events: mpsc::UnboundedReceiver<AgentEvent>,
@@ -301,15 +301,7 @@ impl AgentLoop {
         if self.config.disable_attribution {
             options.stream.identity.attribution = None;
         } else if options.stream.identity.attribution.is_none() {
-            let (name, url, categories) = DEFAULT_AGENT_IDENTITY;
-            options.stream.identity.attribution = Some(ClientAttribution {
-                name: name.into(),
-                url: url.into(),
-                categories: categories
-                    .iter()
-                    .map(|category| (*category).into())
-                    .collect(),
-            });
+            options.stream.identity.attribution = Some(product_attribution());
         }
         options.stream.signal = self.signal.clone();
         let mut stream = (self.stream_fn)(

@@ -1,17 +1,13 @@
+use pixy_identity::{
+    PROVIDER_ATTRIBUTION_DISPLAY_NAME, PROVIDER_ATTRIBUTION_NAME, PROVIDER_ATTRIBUTION_URL,
+    PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX,
+};
 use serde_json::{Value, json};
 
 use crate::utils::identity::{
     ClientAttribution, ClientIdentity, UserAgentMode, UserAgentName, get_identity_headers_for,
-    get_open_code_session_headers_for, merge_client_identity,
+    get_open_code_session_headers_for, merge_client_identity, product_attribution,
 };
-
-fn pi() -> ClientAttribution {
-    ClientAttribution {
-        name: "pi".into(),
-        url: "https://pi.dev".into(),
-        categories: vec!["cli-agent".into()],
-    }
-}
 
 fn acme(categories: &[&str]) -> ClientAttribution {
     ClientAttribution {
@@ -33,7 +29,7 @@ fn headers(provider: &str, base_url: &str, identity: &ClientIdentity) -> Value {
 
 fn default_user_agent(version: &str) -> String {
     format!(
-        "pi/{version} ({}; rust; {})",
+        "{PROVIDER_USER_AGENT_VERSION_PREFIX}{version} ({}; rust; {})",
         std::env::consts::OS,
         std::env::consts::ARCH
     )
@@ -81,7 +77,7 @@ fn formats_user_agents() {
             version: Some("9.9.9".into()),
             ..Default::default()
         }),
-        "pi"
+        PROVIDER_USER_AGENT_SHORT
     );
     assert_eq!(
         user_agent(&ClientIdentity {
@@ -98,7 +94,7 @@ fn formats_user_agents() {
 fn merges_identities_field_by_field() {
     let merged = merge_client_identity(
         &ClientIdentity {
-            attribution: Some(pi()),
+            attribution: Some(product_attribution()),
             user_agent: Some(UserAgentMode::Named(UserAgentName::Short)),
             ..Default::default()
         },
@@ -107,7 +103,10 @@ fn merges_identities_field_by_field() {
             ..Default::default()
         },
     );
-    assert_eq!(merged.attribution.expect("attribution").name, "pi");
+    assert_eq!(
+        merged.attribution.expect("attribution").name,
+        PROVIDER_ATTRIBUTION_NAME
+    );
     assert!(matches!(
         merged.user_agent,
         Some(UserAgentMode::Named(UserAgentName::Short))
@@ -132,10 +131,10 @@ fn sends_no_attribution_unless_enabled() {
 fn attributes_open_router_requests() {
     let url = "https://openrouter.ai/api/v1";
     assert_eq!(
-        headers("openrouter", url, &with_attribution(pi())),
+        headers("openrouter", url, &with_attribution(product_attribution())),
         json!({
-            "http-referer": "https://pi.dev",
-            "x-openrouter-title": "pi",
+            "http-referer": PROVIDER_ATTRIBUTION_URL,
+            "x-openrouter-title": PROVIDER_ATTRIBUTION_NAME,
             "x-openrouter-categories": "cli-agent",
         })
     );
@@ -155,15 +154,23 @@ fn attributes_open_router_requests() {
         headers("openrouter", url, &with_attribution(acme(&[]))),
         json!({"http-referer": "https://acme.example", "x-openrouter-title": "acme"})
     );
-    let custom = headers("custom", "not-a-url-openrouter.ai", &with_attribution(pi()));
-    assert_eq!(custom["x-openrouter-title"], "pi");
+    let custom = headers(
+        "custom",
+        "not-a-url-openrouter.ai",
+        &with_attribution(product_attribution()),
+    );
+    assert_eq!(custom["x-openrouter-title"], PROVIDER_ATTRIBUTION_NAME);
 }
 
 #[test]
 fn attributes_nvidia_nim_requests_with_a_capitalized_name_and_open_code_requests_with_the_name() {
     assert_eq!(
-        headers("nvidia", "https://example.test/v1", &with_attribution(pi())),
-        json!({"x-billing-invoke-origin": "Pi"})
+        headers(
+            "nvidia",
+            "https://example.test/v1",
+            &with_attribution(product_attribution())
+        ),
+        json!({"x-billing-invoke-origin": PROVIDER_ATTRIBUTION_DISPLAY_NAME})
     );
     assert_eq!(
         headers(
@@ -177,9 +184,9 @@ fn attributes_nvidia_nim_requests_with_a_capitalized_name_and_open_code_requests
         headers(
             "opencode",
             "https://opencode.ai/zen/v1",
-            &with_attribution(pi())
+            &with_attribution(product_attribution())
         ),
-        json!({"x-opencode-client": "pi"})
+        json!({"x-opencode-client": PROVIDER_ATTRIBUTION_NAME})
     );
     assert_eq!(
         headers(
@@ -196,14 +203,14 @@ fn does_not_attribute_nvidia_models_routed_through_gateways_to_nvidia() {
     let openrouter = headers(
         "openrouter",
         "https://openrouter.ai/api/v1",
-        &with_attribution(pi()),
+        &with_attribution(product_attribution()),
     );
     assert!(openrouter.get("x-billing-invoke-origin").is_none());
     assert_eq!(
         headers(
             "vercel-ai-gateway",
             "https://ai-gateway.vercel.sh/v1",
-            &with_attribution(pi())
+            &with_attribution(product_attribution())
         ),
         json!({})
     );

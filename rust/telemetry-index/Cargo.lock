@@ -315,12 +315,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
+name = "pixy-identity"
+version = "0.1.0"
+
+[[package]]
 name = "pixy-telemetry"
 version = "0.1.0"
 dependencies = [
  "futures",
  "indexmap",
  "parking_lot",
+ "pixy-identity",
  "serde",
  "serde_json",
  "uuid",

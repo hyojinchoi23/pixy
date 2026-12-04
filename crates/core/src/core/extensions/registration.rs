@@ -10,7 +10,10 @@ use std::{
 use indexmap::IndexMap;
 use serde_json::Value;
 
-use crate::core::{model_registry::ModelRegistry, source_info::BUILTIN_PATH_PREFIX};
+use crate::core::{
+    model_registry::ModelRegistry, source_info::BUILTIN_PATH_PREFIX,
+    virtual_models::is_virtual_model,
+};
 
 use super::runner::{
     EventBusHandler, ExtensionHandler, ExtensionRunner, RegisteredHandler, RunnerInner,
@@ -200,7 +203,7 @@ impl ExtensionRunner {
                     && runtime
                         .lock()
                         .get_model(&model.provider, &model.id)
-                        .is_some_and(|model| model.api != "pi-virtual")
+                        .is_some_and(|model| !is_virtual_model(&model.api))
                 {
                     return Err(format!(
                         "Virtual model {}/{} conflicts with a physical model.",
@@ -470,8 +473,9 @@ impl ExtensionAPI {
         let name = name.into();
         if name.is_empty() {
             return Err(format!(
-                "Command registered by extension \"{}\" must have a non-empty string name. Use pi.registerCommand(\"name\", {{ description, handler }}).",
+                "Command registered by extension \"{}\" must have a non-empty string name. Use {}(\"name\", {{ description, handler }}).",
                 self.path.display(),
+                pixy_identity::EXTENSION_REGISTER_COMMAND_USAGE,
             ));
         }
         self.modify(|_, ext| {

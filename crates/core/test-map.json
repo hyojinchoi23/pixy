@@ -5703,7 +5703,7 @@
     "ModelRegistry Cloudflare compat streaming > materializes the Cloudflare endpoint through ModelRuntime streaming": "tests/it/model_runtime_images.rs::materializes_the_cloudflare_endpoint_through_model_runtime_streaming"
   },
   "test/sdk-client-identity.test.ts": {
-    "createAgentSession client identity > identifies pi with a detailed User-Agent and attribution as a CLI agent": "tests/it/sdk_stream_options.rs::identifies_pi_with_a_detailed_user_agent_and_attribution_as_a_cli_agent",
+    "createAgentSession client identity > identifies pi with a detailed User-Agent and attribution as a CLI agent": "tests/it/sdk_stream_options.rs::identifies_pixy_with_a_detailed_user_agent_and_attribution_as_a_cli_agent",
     "createAgentSession client identity > always sends provider attribution headers": "tests/it/sdk_stream_options.rs::always_sends_provider_attribution_headers",
     "createAgentSession client identity > adds OpenCode session headers for custom OpenCode providers": "tests/it/sdk_stream_options.rs::adds_open_code_session_headers_for_custom_open_code_providers",
     "createAgentSession client identity > lets configured OpenCode headers override the session header": "tests/it/sdk_stream_options.rs::lets_configured_open_code_headers_override_the_session_header"

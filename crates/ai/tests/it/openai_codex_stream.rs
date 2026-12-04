@@ -235,8 +235,11 @@ async fn streams_sse_responses_and_forwards_raw_provider_events() {
     );
     assert_eq!(headers["chatgpt-account-id"], "acc_test");
     assert_eq!(headers["openai-beta"], "responses=experimental");
-    assert_eq!(headers["originator"], "pi");
-    assert!(headers["user-agent"].starts_with("pi/"));
+    assert_eq!(
+        headers["originator"],
+        pixy_identity::PROVIDER_DEFAULT_ORIGINATOR
+    );
+    assert!(headers["user-agent"].starts_with(pixy_identity::PROVIDER_USER_AGENT_VERSION_PREFIX));
     assert_eq!(headers["accept"], "text/event-stream");
     assert!(!headers.contains_key("x-api-key"));
     assert_eq!(

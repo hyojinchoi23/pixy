@@ -139,8 +139,12 @@ async fn user_agent_of(headers: Option<Value>) -> String {
 }
 
 #[tokio::test]
-async fn uses_pi_user_agent_by_default() {
-    assert!(user_agent_of(None).await.starts_with("pi/"));
+async fn uses_product_user_agent_by_default() {
+    assert!(
+        user_agent_of(None)
+            .await
+            .starts_with(pixy_identity::PROVIDER_USER_AGENT_VERSION_PREFIX)
+    );
 }
 
 #[tokio::test]

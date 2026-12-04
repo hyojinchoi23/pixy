@@ -3,6 +3,7 @@ mod streaming;
 use std::collections::HashMap;
 
 use indexmap::IndexSet;
+use pixy_identity::PROVIDER_TOOL_LOAD_CALL_ID_PREFIX;
 use serde_json::{Value, json};
 
 use crate::{
@@ -146,7 +147,7 @@ pub(super) fn prepare_responses_prompt(
                                 .map(|tool| tool.name.as_str())
                                 .collect();
                             let id = format!(
-                                "pi_tool_load_{}",
+                                "{PROVIDER_TOOL_LOAD_CALL_ID_PREFIX}{}",
                                 short_hash(&format!("system:{message_index}:{}", names.join(",")))
                             );
                             input.push(json!({

@@ -17,6 +17,7 @@ use pixy_core::{
         source_info::{SourceOrigin, SourceScope},
     },
 };
+use pixy_identity::EXTENSION_PACKAGE_MANIFEST;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -373,7 +374,7 @@ fn should_resolve_directory_with_package_json_pi_extensions_in_extensions_settin
     let pkg = fx.temp.join("my-extensions-pkg");
     manifest(
         &pkg,
-        json!({"name": "my-extensions-pkg", "pi": {"extensions": ["./extensions/clip.ts", "./extensions/cost.ts"]}}),
+        json!({"name": "my-extensions-pkg", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["./extensions/clip.ts", "./extensions/cost.ts"]}}),
     );
     fx.ext(&pkg.join("extensions").join("clip.ts"));
     fx.ext(&pkg.join("extensions").join("cost.ts"));
@@ -638,7 +639,7 @@ fn should_handle_directories_with_pi_manifest() {
     let pkg = fx.temp.join("my-package");
     manifest(
         &pkg,
-        json!({"name": "my-package", "pi": {"extensions": ["./src/index.ts"], "skills": ["./skills"]}}),
+        json!({"name": "my-package", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["./src/index.ts"], "skills": ["./skills"]}}),
     );
     fx.ext(&pkg.join("src").join("index.ts"));
     let skill = pkg.join("skills/my-skill/SKILL.md");
@@ -665,7 +666,7 @@ fn should_keep_pi_manifest_entries_with_leading_tilde_package_relative() {
     fx.skill(&slash_skill, "slash-skill", "Slash");
     manifest(
         &pkg,
-        json!({"name": "tilde-manifest-package", "pi": {"extensions": ["~extensions/main.ts", "~/extensions/alt.ts"], "skills": ["~skills", "~/skills"]}}),
+        json!({"name": "tilde-manifest-package", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["~extensions/main.ts", "~/extensions/alt.ts"], "skills": ["~skills", "~/skills"]}}),
     );
     let result = sources(&fx, &[&pkg]);
     assert!(enabled_path(&result.extensions, &direct_ext));
@@ -684,7 +685,7 @@ fn should_expose_manifest_changelog_path_on_package_resources() {
     fx.write(&changelog, "## [1.0.0]\n\n- Initial release");
     manifest(
         &pkg,
-        json!({"name": "changelog-manifest-package", "pi": {"extensions": ["src/index.ts"], "changelogPath": "docs/CHANGELOG.md"}}),
+        json!({"name": "changelog-manifest-package", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["src/index.ts"], "changelogPath": "docs/CHANGELOG.md"}}),
     );
     let result = sources(&fx, &[&pkg]);
     assert_eq!(
@@ -724,7 +725,7 @@ fn should_still_auto_discover_resources_when_pi_manifest_only_declares_changelog
     fx.write(&changelog, "## [1.0.0]\n\n- Initial release");
     manifest(
         &pkg,
-        json!({"name": "changelog-only-manifest-package", "pi": {"changelogPath": "CHANGELOG.md"}}),
+        json!({"name": "changelog-only-manifest-package", (EXTENSION_PACKAGE_MANIFEST): {"changelogPath": "CHANGELOG.md"}}),
     );
     let result = sources(&fx, &[&pkg]);
     assert_eq!(
@@ -749,7 +750,7 @@ fn should_ignore_manifest_changelog_path_outside_the_package_root() {
     );
     manifest(
         &pkg,
-        json!({"name": "unsafe-changelog-package", "pi": {"extensions": ["src/index.ts"], "changelogPath": "../CHANGELOG.md"}}),
+        json!({"name": "unsafe-changelog-package", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["src/index.ts"], "changelogPath": "../CHANGELOG.md"}}),
     );
     let result = sources(&fx, &[&pkg]);
     assert_eq!(
@@ -1204,7 +1205,7 @@ fn should_support_glob_patterns_in_manifest_extensions() {
     fx.ext(&pkg.join("node_modules/dep/extensions/skip.ts"));
     manifest(
         &pkg,
-        json!({"name": "manifest-pkg", "pi": {"extensions": ["extensions", "node_modules/dep/extensions", "!**/skip.ts"]}}),
+        json!({"name": "manifest-pkg", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["extensions", "node_modules/dep/extensions", "!**/skip.ts"]}}),
     );
     let result = sources(&fx, &[&pkg]);
     assert!(enabled_end(&result.extensions, "local.ts"));
@@ -1224,7 +1225,7 @@ fn should_support_glob_patterns_in_manifest_skills() {
     fx.skill(&pkg.join("skills/bad-skill/SKILL.md"), "bad-skill", "Bad");
     manifest(
         &pkg,
-        json!({"name": "skill-manifest-pkg", "pi": {"skills": ["skills", "!**/bad-skill"]}}),
+        json!({"name": "skill-manifest-pkg", (EXTENSION_PACKAGE_MANIFEST): {"skills": ["skills", "!**/bad-skill"]}}),
     );
     let result = sources(&fx, &[&pkg]);
     assert!(enabled_inc(&result.skills, "good-skill"));
@@ -1247,7 +1248,7 @@ fn should_expand_positive_glob_manifest_entries_before_collecting_skills() {
     );
     manifest(
         &pkg,
-        json!({"name": "skill-manifest-glob-pkg", "pi": {"skills": ["./plugins/*/skills"]}}),
+        json!({"name": "skill-manifest-glob-pkg", (EXTENSION_PACKAGE_MANIFEST): {"skills": ["./plugins/*/skills"]}}),
     );
     let result = sources(&fx, &[&pkg]);
     assert!(enabled_inc(&result.skills, "pdf-to-markdown"));
@@ -1277,7 +1278,7 @@ fn should_sort_manifest_glob_matches_and_use_exact_entries_for_dot_paths_and_sym
     std::os::unix::fs::symlink(&linked_source, pkg.join("plugins").join("linked")).unwrap();
     manifest(
         &pkg,
-        json!({"name": "manifest-glob-semantics-pkg", "pi": {
+        json!({"name": "manifest-glob-semantics-pkg", (EXTENSION_PACKAGE_MANIFEST): {
             "extensions": ["./extension-files/*.ts", "./extension-files/**/.ignored.ts", "./extension-files/nested/.hidden.ts", "./extension-groups/*/"],
             "skills": ["./plugins/*/skills", "./plugins/linked/skills"]
         }}),
@@ -1330,7 +1331,7 @@ fn should_apply_user_filters_on_top_of_manifest_filters_not_replace() {
     }
     manifest(
         &pkg,
-        json!({"name": "layered-pkg", "pi": {"extensions": ["extensions", "!**/baz.ts"]}}),
+        json!({"name": "layered-pkg", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["extensions", "!**/baz.ts"]}}),
     );
     fx.set_packages(vec![filter_entry(&pkg, &["!**/bar.ts"], &[], &[])]);
     let result = fx.resolve();
@@ -1513,7 +1514,7 @@ fn should_handle_force_include_in_manifest_patterns() {
     }
     manifest(
         &pkg,
-        json!({"name": "manifest-force-pkg", "pi": {"extensions": ["extensions", "!**/two.ts", "+extensions/two.ts"]}}),
+        json!({"name": "manifest-force-pkg", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["extensions", "!**/two.ts", "+extensions/two.ts"]}}),
     );
     let result = sources(&fx, &[&pkg]);
     for name in ["one.ts", "two.ts", "three.ts"] {
@@ -1707,7 +1708,10 @@ fn should_respect_package_json_pi_extensions_manifest_in_subdirectories() {
     let fx = Fx::new();
     let pkg = fx.temp.join("manifest-subdir-pkg");
     let custom = pkg.join("extensions").join("custom");
-    manifest(&custom, json!({"pi": {"extensions": ["./main.ts"]}}));
+    manifest(
+        &custom,
+        json!({(EXTENSION_PACKAGE_MANIFEST): {"extensions": ["./main.ts"]}}),
+    );
     fx.write(&custom.join("main.ts"), "export default function(api) {}");
     fx.write(&custom.join("utils.ts"), "export const util = 1;");
     let result = sources(&fx, &[&pkg]);

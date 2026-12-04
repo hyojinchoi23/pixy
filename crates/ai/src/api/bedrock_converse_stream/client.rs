@@ -12,7 +12,7 @@ use crate::{
     utils::{
         event_stream::now_ms,
         http::{Fetch, HttpHeaders, HttpRequest, HttpResponse},
-        identity::{ClientIdentity, UserAgentMode, UserAgentName},
+        identity::{ClientIdentity, UserAgentStyle, product_user_agent},
         provider_retry::abortable,
     },
 };
@@ -222,11 +222,7 @@ pub(super) fn resolve_target(
 }
 
 fn user_agent(identity: &ClientIdentity) -> String {
-    let product = match &identity.user_agent {
-        Some(UserAgentMode::Named(UserAgentName::Short)) => "pi".to_owned(),
-        Some(UserAgentMode::Custom { custom }) => custom.clone(),
-        _ => format!("pi/{}", identity.version.as_deref().unwrap_or("1.7.0")),
-    };
+    let product = product_user_agent(identity, UserAgentStyle::VersionOnly);
     format!("aws-sdk-js/{SDK_VERSION} ua/2.1 api/bedrock-runtime#{SDK_VERSION} {product}")
 }
 

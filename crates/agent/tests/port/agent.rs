@@ -886,7 +886,7 @@ async fn forwards_session_id_and_updates() {
 }
 
 #[tokio::test]
-async fn merges_request_identity_over_pi_defaults() {
+async fn merges_request_identity_over_product_defaults() {
     let (stream, requests) = scripted(vec![answer("done"); 4]);
     let agent = new_agent(stream, AgentInitialState::default());
     agent.prompt("first").await.unwrap();
@@ -907,10 +907,9 @@ async fn merges_request_identity_over_pi_defaults() {
     let requests = lock(&requests);
     let identity = |index: usize| &requests[index].options.stream.identity;
     let first = identity(0).attribution.as_ref().unwrap();
-    assert_eq!(
-        (&*first.name, &*first.url, &first.categories[..]),
-        ("pi", "https://pi.dev", &["cli-agent".to_owned()][..])
-    );
+    let (name, url, categories) = DEFAULT_AGENT_IDENTITY;
+    assert_eq!((&*first.name, &*first.url), (name, url));
+    assert_eq!(first.categories.as_slice(), categories);
     assert!(identity(0).user_agent.is_none());
     let second = identity(1).attribution.as_ref().unwrap();
     assert_eq!(
@@ -921,7 +920,7 @@ async fn merges_request_identity_over_pi_defaults() {
         identity(1).user_agent,
         Some(UserAgentMode::Named(UserAgentName::Short))
     ));
-    assert_eq!(identity(2).attribution.as_ref().unwrap().name, "pi");
+    assert_eq!(identity(2).attribution.as_ref().unwrap().name, name);
     assert!(matches!(
         identity(2).user_agent,
         Some(UserAgentMode::Named(UserAgentName::Short))

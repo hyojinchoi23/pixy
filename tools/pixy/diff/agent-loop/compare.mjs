@@ -12,18 +12,27 @@ const scenarioDir = join(here, "scenarios");
 const expectedDir = join(root, "rust", "diff-cases", "agent-loop");
 const manifest = join(root, "crates", "agent", "Cargo.toml");
 
+function defaultAttribution(nameOf) {
+	return {
+		name: nameOf("provider.attributionName"),
+		url: nameOf("provider.attributionUrl"),
+		categories: [nameOf("provider.attributionCategory")],
+	};
+}
+
 export function compareRun(expected, run, scenario) {
 	const actual = normalizeRun(run);
 	if (!Object.hasOwn(scenario.config?.identity ?? {}, "attribution")) {
-		const name = "provider.attributionName";
-		const url = "provider.attributionUrl";
-		for (const entry of actual.trace) {
-			if (entry.kind !== "stream") continue;
-			const attribution = entry.options?.identity?.attribution;
-			if (attribution?.name === productName(name) && attribution.url === productName(url)) {
-				attribution.name = originalName(name);
-				attribution.url = originalName(url);
-			}
+		const original = defaultAttribution(originalName);
+		const product = defaultAttribution(productName);
+		for (const [index, entry] of actual.trace.entries()) {
+			const expectedEntry = expected.trace[index];
+			if (entry.kind !== "stream" || expectedEntry?.kind !== "stream"
+				|| !isDeepStrictEqual(expectedEntry.options?.identity?.attribution, original)) continue;
+			const mismatch = firstDifference(product, entry.options?.identity?.attribution,
+				`$.trace[${index}].options.identity.attribution`);
+			if (mismatch) return mismatch;
+			entry.options.identity.attribution = original;
 		}
 	}
 	return firstDifference(expected, actual);

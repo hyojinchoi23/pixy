@@ -21,8 +21,11 @@ export function compareRun(expected, run, scenario) {
 	if (scenario.api === "openai-codex-responses"
 		&& !hasOriginator(scenario.model?.headers) && !hasOriginator(scenario.options?.headers)) {
 		const id = "provider.defaultOriginator";
-		for (const { headers } of actual.requests) {
-			if (headers.originator === productName(id)) headers.originator = originalName(id);
+		for (const [index, { headers }] of actual.requests.entries()) {
+			if (expected.requests[index]?.headers.originator !== originalName(id)) continue;
+			const mismatch = differences(productName(id), headers.originator, `$.requests[${index}].headers.originator`);
+			if (mismatch.length) return mismatch;
+			headers.originator = originalName(id);
 		}
 	}
 	return differences(expected, actual);

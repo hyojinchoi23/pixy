@@ -7,6 +7,7 @@ use std::ptr;
 use attributes::attrs;
 use callback::okay;
 use futures::{FutureExt, TryFutureExt, channel::oneshot, executor::block_on, join};
+use pixy_identity::{SESSION_MEMORY_SCOPE, SESSION_MEMORY_SPAN, SESSION_MEMORY_TRACE};
 use pixy_telemetry::{
     InMemoryTelemetryContext, NOOP_TELEMETRY_CONTEXT, NOOP_TELEMETRY_PROPAGATION,
     RecordedTelemetryLink, RecordedTelemetrySpan, SpanFailure, SpanLink, SpanOptions,
@@ -45,6 +46,14 @@ fn continues_a_parent_in_another_process() {
 
     let telemetry = InMemoryTelemetryContext::new();
     let carrier = caller_carrier(&telemetry, "caller");
+    assert_eq!(
+        carrier.keys().map(String::as_str).collect::<Vec<_>>(),
+        [
+            SESSION_MEMORY_SCOPE,
+            SESSION_MEMORY_SPAN,
+            SESSION_MEMORY_TRACE
+        ]
+    );
     let input = format!("{CARRIER_ARG}{}", serde_json::to_string(&carrier).unwrap());
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
@@ -146,7 +155,7 @@ fn detaches_carriers_and_links_for_settled_targets() {
     let target = block_on(telemetry.start_span_sync(SpanOptions::new("target"), okay)).unwrap();
     let original = telemetry.inject(&*target).unwrap();
     let mut injected = telemetry.inject(&*target).unwrap();
-    injected.insert("pi-memory-span".into(), "999".into());
+    injected.insert(SESSION_MEMORY_SPAN.into(), "999".into());
     assert_eq!(telemetry.inject(&*target).as_ref(), Some(&original));
     let tags = attrs(json!({"tags": ["original"]}));
     let options = SpanOptions {
@@ -160,10 +169,10 @@ fn detaches_carriers_and_links_for_settled_targets() {
     let mut detached = telemetry.get_spans();
     detached[0]
         .context
-        .insert("pi-memory-span".into(), "123".into());
+        .insert(SESSION_MEMORY_SPAN.into(), "123".into());
     detached[1].links[0]
         .context
-        .insert("pi-memory-span".into(), "456".into());
+        .insert(SESSION_MEMORY_SPAN.into(), "456".into());
     detached[1].links[0].attributes = attrs(json!({"tags": ["mutated"]}));
     assert_eq!(
         telemetry.get_spans()[1].links,
@@ -245,9 +254,9 @@ fn uses_the_root_for_absent_and_unknown_carriers() {
 fn treats_recognized_identifiers_as_opaque_strings() {
     let telemetry = InMemoryTelemetryContext::new();
     let carrier = TelemetryCarrier::from([
-        ("pi-memory-scope".into(), "external-recorder".into()),
-        ("pi-memory-span".into(), "external-span".into()),
-        ("pi-memory-trace".into(), "external-trace".into()),
+        (SESSION_MEMORY_SCOPE.into(), "external-recorder".into()),
+        (SESSION_MEMORY_SPAN.into(), "external-span".into()),
+        (SESSION_MEMORY_TRACE.into(), "external-trace".into()),
     ]);
     let parent = telemetry.extract(Some(&carrier));
     block_on(parent.start_span_sync(SpanOptions::new("receiver"), |_| okay(()))).unwrap();

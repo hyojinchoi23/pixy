@@ -528,7 +528,10 @@ async fn login_by_pasting(originator: Option<&str>) -> TestResult {
     assert_eq!(opened.lock().unwrap().as_ref(), Some(&url));
     assert_eq!(url.host_str(), Some("auth.openai.com"));
     let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-    assert_eq!(query["originator"], originator.unwrap_or("pi"));
+    assert_eq!(
+        query["originator"],
+        originator.unwrap_or(pixy_identity::OAUTH_CODEX_ORIGINATOR)
+    );
     assert_eq!(query["redirect_uri"], CALLBACK);
     assert_eq!(query["code_challenge_method"], "S256");
     assert_eq!(query["state"].len(), 32);

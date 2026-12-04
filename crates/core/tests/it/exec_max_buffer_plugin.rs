@@ -4,8 +4,8 @@ use serde_json::json;
 use crate::plugin_support::{Plugins, tool_details};
 
 const EXEC_PLUGIN: &str = r#"
-export default function (pi) {
-  pi.registerTool({
+export default function (pixy) {
+  pixy.registerTool({
     name: "exec",
     label: "exec",
     description: "exec",
@@ -14,7 +14,7 @@ export default function (pi) {
       const options = {};
       if (params.maxBuffer !== undefined) options.maxBuffer = Number(params.maxBuffer);
       try {
-        const result = await pi.exec(params.command, params.args ?? [], options);
+        const result = await pixy.exec(params.command, params.args ?? [], options);
         return { content: [], details: { ok: result } };
       } catch (error) {
         return { content: [], details: { error: { name: error.name, message: error.message } } };

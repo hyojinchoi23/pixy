@@ -8,7 +8,12 @@ use crate::{
     provider_support::{Script, context, message},
 };
 
-const USER_AGENT_PREFIX: &str = "pi/1.7.0 (";
+fn user_agent_prefix() -> String {
+    format!(
+        "{}1.7.0 (",
+        pixy_identity::PROVIDER_USER_AGENT_VERSION_PREFIX
+    )
+}
 
 fn hello() -> pixy_ai::types::TranscriptContext {
     context(
@@ -113,7 +118,7 @@ async fn uses_responses_with_bearer_auth_and_xai_compatible_request_fields() {
     assert!(
         outcome
             .header("user-agent")
-            .is_some_and(|agent| agent.starts_with(USER_AGENT_PREFIX))
+            .is_some_and(|agent| agent.starts_with(&user_agent_prefix()))
     );
     assert_eq!(outcome.header("session-id"), Some("pi-session-123"));
     assert_eq!(outcome.header("session_id"), None);
@@ -203,7 +208,7 @@ async fn uses_pi_s_user_agent_by_default_for_responses_requests() {
     assert!(
         outcome
             .header("user-agent")
-            .is_some_and(|agent| agent.starts_with(USER_AGENT_PREFIX))
+            .is_some_and(|agent| agent.starts_with(&user_agent_prefix()))
     );
 }
 
@@ -235,7 +240,7 @@ async fn completions_user_agent(headers: Option<serde_json::Value>) -> Option<St
 #[tokio::test]
 async fn uses_pi_s_user_agent_by_default_for_completions_requests() {
     let agent = completions_user_agent(None).await.expect("user agent");
-    assert!(agent.starts_with(USER_AGENT_PREFIX), "{agent}");
+    assert!(agent.starts_with(&user_agent_prefix()), "{agent}");
 }
 
 #[tokio::test]

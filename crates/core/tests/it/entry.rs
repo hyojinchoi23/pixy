@@ -14,7 +14,7 @@ use pixy_core::{
     },
     utils::shell::DetachedChildTracker,
 };
-use pixy_identity::ENV_STARTUP_BENCHMARK;
+use pixy_identity::{ENV_STARTUP_BENCHMARK, EXTENSION_CODING_AGENT_MODULE};
 use tempfile::TempDir;
 
 use crate::runtime_support::{FakeProcess, MemorySink};
@@ -725,7 +725,7 @@ async fn runs_a_user_extension_file_that_hooks_the_agent_in_the_pixy_host() {
     fs::create_dir_all(&extensions).unwrap();
     fs::write(
         extensions.join("hook.ts"),
-        "export default function(pi: any) {\n  pi.on(\"input\", async (event: { text: string }) => ({ action: \"transform\", text: event.text + \" (hooked)\" }));\n}",
+        "export default function(pixy: any) {\n  pixy.on(\"input\", async (event: { text: string }) => ({ action: \"transform\", text: event.text + \" (hooked)\" }));\n}",
     )
     .unwrap();
 
@@ -752,7 +752,7 @@ async fn runs_an_extension_given_with_dash_e_in_the_pixy_host() {
     let extension = dir.path().join("explicit.ts");
     fs::write(
         &extension,
-        "export default function(pi: any) {\n  pi.on(\"input\", async (event: { text: string }) => ({ action: \"transform\", text: event.text + \" (explicit)\" }));\n}",
+        "export default function(pixy: any) {\n  pixy.on(\"input\", async (event: { text: string }) => ({ action: \"transform\", text: event.text + \" (explicit)\" }));\n}",
     )
     .unwrap();
     let path = extension.to_string_lossy().into_owned();
@@ -817,13 +817,12 @@ async fn continues_with_the_session_when_an_extension_package_only_warns() {
     fs::create_dir_all(package.join("extensions")).unwrap();
     fs::write(
         package.join("package.json"),
-        serde_json::json!({"dependencies": {"@earendil-works/pi-coding-agent": "1.0.0"}})
-            .to_string(),
+        serde_json::json!({"dependencies": {(EXTENSION_CODING_AGENT_MODULE): "1.0.0"}}).to_string(),
     )
     .unwrap();
     fs::write(
         package.join("extensions/ext.ts"),
-        "export default function(pi: any) {\n  pi.on(\"input\", async (event: { text: string }) => ({ action: \"transform\", text: event.text + \" (packaged)\" }));\n}",
+        "export default function(pixy: any) {\n  pixy.on(\"input\", async (event: { text: string }) => ({ action: \"transform\", text: event.text + \" (packaged)\" }));\n}",
     )
     .unwrap();
     fs::write(

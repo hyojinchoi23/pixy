@@ -13,20 +13,20 @@ use tokio_util::sync::CancellationToken;
 const FILE_LIMIT: usize = 16 * 1024 * 1024;
 
 const PLUGIN: &str = r#"
-export default function (pi) {
-  pi.registerTool({
+export default function (pixy) {
+  pixy.registerTool({
     name: "spin", label: "spin", description: "start a command and never return", parameters: { type: "object", properties: {} },
     async execute(_id, params) {
-      pi.exec("sh", ["-c", params.script]);
+      pixy.exec("sh", ["-c", params.script]);
       for (;;) {}
     },
   });
-  pi.registerTool({
+  pixy.registerTool({
     name: "run", label: "run", description: "run a host call", parameters: { type: "object", properties: {} },
     async execute(_id, params, signal) {
       const [group, name] = params.api.split(".");
       const options = { ...(params.options ?? {}), ...(params.withSignal ? { signal } : {}) };
-      const target = name === undefined ? pi[group].bind(pi) : pi[group][name];
+      const target = name === undefined ? pixy[group].bind(pixy) : pixy[group][name];
       let outcome;
       try {
         outcome = { ok: (await target(...params.args, options)) ?? null };

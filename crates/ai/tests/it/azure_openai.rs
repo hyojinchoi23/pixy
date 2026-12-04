@@ -272,7 +272,10 @@ async fn uses_pis_user_agent_by_default_and_lets_explicit_headers_override_it() 
         },
     )
     .await;
-    assert!(script.requests()[0].headers["user-agent"].starts_with("pi/"));
+    assert!(
+        script.requests()[0].headers["user-agent"]
+            .starts_with(pixy_identity::PROVIDER_USER_AGENT_VERSION_PREFIX)
+    );
     let script = responses_script();
     run(
         &azure("gpt-4o-mini"),

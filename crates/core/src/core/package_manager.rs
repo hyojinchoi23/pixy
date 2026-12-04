@@ -31,7 +31,7 @@ use patterns::{
 };
 
 use super::{
-    pi_manifest::read_pi_manifest,
+    pixy_manifest::read_pixy_manifest,
     resource_support::{relative_path, resolve_path},
     session_environment::SessionEnvironment,
     settings_manager::{SettingsFailure, SettingsManager},
@@ -1090,7 +1090,7 @@ impl DefaultPackageManager {
     ) -> bool {
         let home = self.home_dir();
         let matcher = Matcher::new(&home);
-        let manifest = read_pi_manifest(&package_root.join("package.json"));
+        let manifest = read_pixy_manifest(&package_root.join("package.json"));
         metadata.changelog_path = resolve_package_changelog_path(package_root, manifest.as_ref());
 
         if let Some(filter) = filter {
@@ -1164,7 +1164,7 @@ impl DefaultPackageManager {
         target: &mut ResourceMap,
         metadata: &PathMetadata,
     ) {
-        let manifest = read_pi_manifest(&package_root.join("package.json"));
+        let manifest = read_pixy_manifest(&package_root.join("package.json"));
         if let Some(entries) = manifest
             .as_ref()
             .and_then(|manifest| manifest_entries(manifest, kind))
@@ -1228,7 +1228,7 @@ impl DefaultPackageManager {
         package_root: &Path,
         kind: ResourceType,
     ) -> Vec<PathBuf> {
-        let manifest = read_pi_manifest(&package_root.join("package.json"));
+        let manifest = read_pixy_manifest(&package_root.join("package.json"));
         if let Some(entries) = manifest
             .as_ref()
             .and_then(|manifest| manifest_entries(manifest, kind))

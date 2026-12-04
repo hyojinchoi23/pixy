@@ -1,4 +1,5 @@
 use indexmap::IndexSet;
+use pixy_identity::PROVIDER_DEFERRED_TOOL_PLACEHOLDER;
 use serde_json::{Value, json};
 
 use crate::{
@@ -194,7 +195,7 @@ pub(super) fn build_params(
     if let Some(initial) = initial.filter(|_| native_tools) {
         let mut tools = conversion.tools(&initial.tools_added, tool_cache)?;
         tools.push(json!({
-            "name":"__pi_deferred_placeholder__",
+            "name": PROVIDER_DEFERRED_TOOL_PLACEHOLDER,
             "description":"Reserved placeholder. Never available. Never call this.",
             "input_schema":{"type":"object","properties":{},"required":[]},
             "defer_loading":true,

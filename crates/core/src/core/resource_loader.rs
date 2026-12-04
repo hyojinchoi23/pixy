@@ -7,6 +7,10 @@ use std::{
 
 use futures::future::BoxFuture;
 use indexmap::IndexMap;
+use pixy_identity::{
+    EXTENSION_AGENT_CORE_MODULE, EXTENSION_AI_MODULE, EXTENSION_CODING_AGENT_MODULE,
+    EXTENSION_TUI_MODULE,
+};
 
 use super::{
     diagnostics::{CollisionResourceType, ResourceCollision, ResourceDiagnostic},
@@ -169,15 +173,11 @@ pub trait ResourceLoader {
     }
 }
 
-const HOST_PROVIDED_EXTENSION_PACKAGES: [&str; 10] = [
-    "@earendil-works/pi-agent-core",
-    "@earendil-works/pi-ai",
-    "@earendil-works/pi-coding-agent",
-    "@earendil-works/pi-tui",
-    "@mariozechner/pi-agent-core",
-    "@mariozechner/pi-ai",
-    "@mariozechner/pi-coding-agent",
-    "@mariozechner/pi-tui",
+const HOST_PROVIDED_EXTENSION_PACKAGES: [&str; 6] = [
+    EXTENSION_AGENT_CORE_MODULE,
+    EXTENSION_AI_MODULE,
+    EXTENSION_CODING_AGENT_MODULE,
+    EXTENSION_TUI_MODULE,
     "@sinclair/typebox",
     "typebox",
 ];

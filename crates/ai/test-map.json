@@ -618,7 +618,7 @@
     "Google raw stop reasons > maps STOP with a tool call to toolUse for 'Google Vertex'": "tests/it/google_generative_ai.rs::maps_stop_with_a_tool_call_to_tool_use",
     "Google provider stream events > forwards each SDK chunk in order before normalizing it for 'Google Generative AI'": "tests/it/google_generative_ai.rs::forwards_each_chunk_in_order_before_normalizing_it",
     "Google provider stream events > forwards each SDK chunk in order before normalizing it for 'Google Vertex'": "tests/it/google_generative_ai.rs::forwards_each_chunk_in_order_before_normalizing_it",
-    "Google Generative AI user agent > uses pi's User-Agent by default": "tests/it/google_generative_ai.rs::uses_pi_user_agent_by_default",
+    "Google Generative AI user agent > uses pi's User-Agent by default": "tests/it/google_generative_ai.rs::uses_product_user_agent_by_default",
     "Google Generative AI user agent > lets explicit headers override the default User-Agent": "tests/it/google_generative_ai.rs::lets_explicit_headers_override_the_default_user_agent"
   },
   "test/google-stop-reason-continuation.test.ts": {

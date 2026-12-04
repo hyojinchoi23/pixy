@@ -1,8 +1,12 @@
+use pixy_identity::{
+    PROVIDER_ATTRIBUTION_CATEGORY, PROVIDER_ATTRIBUTION_NAME, PROVIDER_ATTRIBUTION_URL,
+    PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX,
+};
 use serde::Deserialize;
 
 use crate::types::{Model, ProviderHeaders};
 
-use super::openrouter_cost::is_openrouter_target;
+use super::{openrouter_cost::is_openrouter_target, version::PIXY_AI_VERSION};
 
 #[derive(Clone, Debug, Default)]
 pub struct ClientIdentity {
@@ -61,6 +65,49 @@ pub struct ClientAttribution {
     pub categories: Vec<String>,
 }
 
+pub const PRODUCT_ATTRIBUTION: (&str, &str, &[&str]) = (
+    PROVIDER_ATTRIBUTION_NAME,
+    PROVIDER_ATTRIBUTION_URL,
+    &[PROVIDER_ATTRIBUTION_CATEGORY],
+);
+
+pub fn product_attribution() -> ClientAttribution {
+    let (name, url, categories) = PRODUCT_ATTRIBUTION;
+    ClientAttribution {
+        name: name.into(),
+        url: url.into(),
+        categories: categories
+            .iter()
+            .map(|category| (*category).into())
+            .collect(),
+    }
+}
+
+pub(crate) enum UserAgentStyle {
+    PlatformDetails,
+    VersionOnly,
+}
+
+pub(crate) fn product_user_agent(identity: &ClientIdentity, style: UserAgentStyle) -> String {
+    match &identity.user_agent {
+        Some(UserAgentMode::Named(UserAgentName::Short)) => PROVIDER_USER_AGENT_SHORT.into(),
+        Some(UserAgentMode::Custom { custom }) => custom.clone(),
+        _ => {
+            let version = identity.version.as_deref().unwrap_or(PIXY_AI_VERSION);
+            match style {
+                UserAgentStyle::PlatformDetails => format!(
+                    "{PROVIDER_USER_AGENT_VERSION_PREFIX}{version} ({}; rust; {})",
+                    std::env::consts::OS,
+                    std::env::consts::ARCH
+                ),
+                UserAgentStyle::VersionOnly => {
+                    format!("{PROVIDER_USER_AGENT_VERSION_PREFIX}{version}")
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn get_identity_headers(model: &Model, identity: &ClientIdentity) -> ProviderHeaders {
     get_identity_headers_for(&model.provider, &model.base_url, identity)
 }
@@ -70,16 +117,7 @@ pub(crate) fn get_identity_headers_for(
     base_url: &str,
     identity: &ClientIdentity,
 ) -> ProviderHeaders {
-    let agent = match &identity.user_agent {
-        Some(UserAgentMode::Named(UserAgentName::Short)) => "pi".into(),
-        Some(UserAgentMode::Custom { custom }) => custom.clone(),
-        _ => format!(
-            "pi/{} ({}; rust; {})",
-            identity.version.as_deref().unwrap_or("1.7.0"),
-            std::env::consts::OS,
-            std::env::consts::ARCH
-        ),
-    };
+    let agent = product_user_agent(identity, UserAgentStyle::PlatformDetails);
     let mut headers = ProviderHeaders::from([("user-agent".into(), Some(agent))]);
     if let Some(attribution) = &identity.attribution {
         let url = reqwest::Url::parse(base_url).ok();

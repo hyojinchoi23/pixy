@@ -682,8 +682,8 @@ const functions = {
   markCompletedSteps,
 };
 
-export default function (pi) {
-  pi.registerTool({
+export default function (pixy) {
+  pixy.registerTool({
     name: "utils",
     label: "utils",
     description: "plan mode helpers",

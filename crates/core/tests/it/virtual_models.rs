@@ -2,6 +2,7 @@ use std::{fs, sync::Arc};
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
+use pixy_agent::types::AgentMessage;
 use pixy_ai::{
     models::get_supported_thinking_levels,
     providers::faux::{
@@ -33,6 +34,7 @@ use pixy_core::{
         virtual_models::get_branch_selection,
     },
 };
+use pixy_identity::{EXTENSION_VIRTUAL_MODEL_API, SESSION_VIRTUAL_MODEL_STATE};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -720,6 +722,80 @@ fn model_changes(sessions: &pixy_core::core::session_manager::SharedSession) -> 
         .into_iter()
         .filter(|entry| entry["type"] == "model_change")
         .collect()
+}
+
+#[tokio::test]
+async fn restores_saved_router_state_and_preserves_historical_user_text() {
+    let mut initial = fixture().await;
+    let state = json!({"turns": 1});
+    let route: VirtualRoute = Arc::new({
+        let target = initial.large.clone();
+        let state = state.clone();
+        move |_| {
+            let mut result = selection(&target, ThinkingLevel::High);
+            result.state = Some(state.clone());
+            Box::pin(async move { Ok(result) })
+        }
+    });
+    initial
+        .runtime
+        .register_virtual_model(&initial.definition, route)
+        .unwrap();
+    let model = initial
+        .runtime
+        .get_model("router", "auto")
+        .unwrap()
+        .model
+        .clone();
+    let manager = SessionManager::create(&initial.environment, None, Default::default()).unwrap();
+    initial.faux.set_responses(ok_responses(1));
+    let (initial, _, _) = open(initial, share_session(manager), Some(model)).await;
+    let historical_text = "You are pi.";
+    initial
+        .session
+        .prompt(historical_text, PromptOptions::default())
+        .await
+        .unwrap();
+    let path = initial.session.session_file().unwrap();
+    initial.session.dispose();
+
+    let next = fixture().await;
+    let reopened = SessionManager::open(&next.environment, &path, None, None).unwrap();
+    let entries = reopened.get_entries();
+    assert!(entries.iter().any(|entry| {
+        entry["customType"] == SESSION_VIRTUAL_MODEL_STATE
+            && entry["data"] == json!({"provider": "router", "modelId": "auto", "state": state})
+    }));
+    next.faux.set_responses(ok_responses(1));
+    let (resumed, _, requests) = open(next, share_session(reopened), None).await;
+    assert_eq!(model_of(&resumed.session), ("router".into(), "auto".into()));
+    assert_eq!(
+        resumed.session.model().unwrap().api,
+        EXTENSION_VIRTUAL_MODEL_API
+    );
+    let user = resumed
+        .session
+        .messages()
+        .into_iter()
+        .find_map(|message| match message {
+            AgentMessage::Llm(Message::User(user)) => Some(user),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&user.content).unwrap(),
+        json!([{"type": "text", "text": historical_text}])
+    );
+
+    resumed
+        .session
+        .prompt("continue", PromptOptions::default())
+        .await
+        .unwrap();
+    assert!(requests.lock().iter().any(|request| {
+        request.reason == ModelRouteReason::User && request.state.as_ref() == Some(&state)
+    }));
+    resumed.session.dispose();
 }
 
 #[tokio::test]

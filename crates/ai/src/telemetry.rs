@@ -5,6 +5,11 @@ use std::{
 };
 
 use indexmap::IndexMap;
+use pixy_identity::{
+    TELEMETRY_AI_BLOCK, TELEMETRY_AI_COST, TELEMETRY_AI_FIRST_CHUNK,
+    TELEMETRY_AI_FIRST_CHUNK_DURATION, TELEMETRY_AI_POLL, TELEMETRY_AI_REQUEST,
+    TELEMETRY_AI_REQUEST_DURATION, TELEMETRY_AI_TOKENS,
+};
 use pixy_telemetry::{
     AttributeValue, MetricKind, NOOP_TELEMETRY_CONTEXT, NOOP_TELEMETRY_METRICS, SpanAttributes,
     SpanError, SpanFailure, SpanHandle, SpanStatus, TelemetryAttributeDefinition,
@@ -130,7 +135,7 @@ fn request_span(description: &str) -> TelemetrySpanDefinition {
     );
     let mut events = IndexMap::new();
     events.insert(
-        "pi.ai.first_chunk".to_owned(),
+        TELEMETRY_AI_FIRST_CHUNK.to_owned(),
         TelemetryEventDefinition {
             description: "First normalized stream event delivered.".into(),
             attributes: IndexMap::new(),
@@ -162,7 +167,7 @@ fn request_span(description: &str) -> TelemetrySpanDefinition {
         ),
     );
     events.insert(
-        "pi.ai.block".to_owned(),
+        TELEMETRY_AI_BLOCK.to_owned(),
         TelemetryEventDefinition {
             description: "A completed content block; content is never recorded.".into(),
             attributes: block,
@@ -206,11 +211,11 @@ fn provider_model() -> IndexMap<String, TelemetryStartAttributeDefinition> {
 pub fn ai_telemetry_schema() -> TelemetrySchemaDefinition {
     let mut spans = IndexMap::new();
     spans.insert(
-        "pi.ai.request".to_owned(),
+        TELEMETRY_AI_REQUEST.to_owned(),
         request_span("One logical model request, including authentication and provider setup."),
     );
     spans.insert(
-        "pi.ai.poll".to_owned(),
+        TELEMETRY_AI_POLL.to_owned(),
         request_span("One deferred-response poll, not the deferred request's lifetime."),
     );
     let mut metrics = IndexMap::new();
@@ -223,7 +228,7 @@ pub fn ai_telemetry_schema() -> TelemetrySchemaDefinition {
         },
     );
     metrics.insert(
-        "pi.ai.request.duration".to_owned(),
+        TELEMETRY_AI_REQUEST_DURATION.to_owned(),
         metric(
             MetricKind::Histogram,
             "Logical request or poll duration.",
@@ -232,7 +237,7 @@ pub fn ai_telemetry_schema() -> TelemetrySchemaDefinition {
         ),
     );
     metrics.insert(
-        "pi.ai.first_chunk.duration".to_owned(),
+        TELEMETRY_AI_FIRST_CHUNK_DURATION.to_owned(),
         metric(
             MetricKind::Histogram,
             "Time to the first normalized stream event.",
@@ -250,7 +255,7 @@ pub fn ai_telemetry_schema() -> TelemetrySchemaDefinition {
         ),
     );
     metrics.insert(
-        "pi.ai.tokens".to_owned(),
+        TELEMETRY_AI_TOKENS.to_owned(),
         metric(
             MetricKind::Counter,
             "Reported model token usage; pending and deferred polls are excluded.",
@@ -259,7 +264,7 @@ pub fn ai_telemetry_schema() -> TelemetrySchemaDefinition {
         ),
     );
     metrics.insert(
-        "pi.ai.cost".to_owned(),
+        TELEMETRY_AI_COST.to_owned(),
         metric(
             MetricKind::Counter,
             "Reported model cost; pending and deferred polls are excluded.",
@@ -285,10 +290,10 @@ fn create_instruments(adapter: &dyn TelemetryMetrics) -> Instruments {
     let schemas = [ai_telemetry_schema()];
     let metrics = create_typed_metrics(adapter, &schemas);
     Instruments {
-        request_duration: metrics.histogram("pi.ai.request.duration"),
-        first_chunk_duration: metrics.histogram("pi.ai.first_chunk.duration"),
-        tokens: metrics.counter("pi.ai.tokens"),
-        cost: metrics.counter("pi.ai.cost"),
+        request_duration: metrics.histogram(TELEMETRY_AI_REQUEST_DURATION),
+        first_chunk_duration: metrics.histogram(TELEMETRY_AI_FIRST_CHUNK_DURATION),
+        tokens: metrics.counter(TELEMETRY_AI_TOKENS),
+        cost: metrics.counter(TELEMETRY_AI_COST),
     }
 }
 
@@ -448,7 +453,7 @@ impl LazyStreamObserver for ModelRequestObserver {
         };
         if active.first {
             active.first = false;
-            span.add_event("pi.ai.first_chunk", SpanAttributes::new());
+            span.add_event(TELEMETRY_AI_FIRST_CHUNK, SpanAttributes::new());
             let elapsed = (self.clock)() - self.started;
             self.instruments.first_chunk_duration.record(
                 elapsed,
@@ -464,7 +469,7 @@ impl LazyStreamObserver for ModelRequestObserver {
             if let Some(tool) = tool {
                 attributes.insert("tool".into(), text(tool));
             }
-            span.add_event("pi.ai.block", attributes);
+            span.add_event(TELEMETRY_AI_BLOCK, attributes);
         };
         match event {
             AssistantMessageEvent::ToolCallDelta {
@@ -621,7 +626,11 @@ pub fn observe_model_request_with_clock(
         None => &NOOP_TELEMETRY_CONTEXT,
     };
     let starter = create_typed_span_starter(context, &schemas);
-    let name = if poll { "pi.ai.poll" } else { "pi.ai.request" };
+    let name = if poll {
+        TELEMETRY_AI_POLL
+    } else {
+        TELEMETRY_AI_REQUEST
+    };
     let holder = observer.clone();
     let operation = starter.start_span::<(), (), _, _, _>(name, attributes, move |span, _| {
         holder

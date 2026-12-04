@@ -26,8 +26,8 @@ pub struct CodemodeExtensionOptions {
     pub env: Option<CodemodeEnv>,
 }
 
-fn read_mode(pi: &ExtensionAPI) -> CodemodeMode {
-    let mode = pi.get_settings().ok().and_then(|settings| {
+fn read_mode(extension_api: &ExtensionAPI) -> CodemodeMode {
+    let mode = extension_api.get_settings().ok().and_then(|settings| {
         settings
             .get("codemode")
             .and_then(|codemode| codemode.get("mode"))
@@ -40,8 +40,8 @@ fn read_mode(pi: &ExtensionAPI) -> CodemodeMode {
     }
 }
 
-fn read_inline_budget(pi: &ExtensionAPI) -> Option<usize> {
-    let settings = pi.get_settings().ok()?;
+fn read_inline_budget(extension_api: &ExtensionAPI) -> Option<usize> {
+    let settings = extension_api.get_settings().ok()?;
     let budget = settings
         .get("codemode")?
         .get("inlineBudget")?
@@ -53,18 +53,19 @@ fn read_inline_budget(pi: &ExtensionAPI) -> Option<usize> {
 pub fn create_codemode_extension(
     options: CodemodeExtensionOptions,
 ) -> impl Fn(ExtensionAPI) -> ExtensionResult<()> {
-    move |pi: ExtensionAPI| {
+    move |extension_api: ExtensionAPI| {
         let append_entry: AppendEntry = {
-            let pi = pi.clone();
+            let extension_api = extension_api.clone();
             Arc::new(move |custom_type, data| {
                 let data = serde_json::to_value(data).map_err(|error| error.to_string())?;
-                pi.append_entry(custom_type, Some(data))
+                extension_api.append_entry(custom_type, Some(data))
             })
         };
         let get_tool_namespace: NamespaceGetter = {
-            let pi = pi.clone();
+            let extension_api = extension_api.clone();
             Arc::new(move |name| {
-                pi.get_all_tools()
+                extension_api
+                    .get_all_tools()
                     .ok()?
                     .into_iter()
                     .find(|tool| tool.definition.name() == name)
@@ -72,9 +73,10 @@ pub fn create_codemode_extension(
             })
         };
         let get_tool_guidelines: GuidelinesGetter = {
-            let pi = pi.clone();
+            let extension_api = extension_api.clone();
             Arc::new(move || {
-                pi.get_all_tools()
+                extension_api
+                    .get_all_tools()
                     .unwrap_or_default()
                     .into_iter()
                     .map(|tool| {
@@ -94,12 +96,12 @@ pub fn create_codemode_extension(
             models: options.models.unwrap_or(true),
             append_entry: Some(append_entry),
             get_mode: Some({
-                let pi = pi.clone();
-                Arc::new(move || mode.unwrap_or_else(|| read_mode(&pi)))
+                let extension_api = extension_api.clone();
+                Arc::new(move || mode.unwrap_or_else(|| read_mode(&extension_api)))
             }),
             get_inline_budget: Some({
-                let pi = pi.clone();
-                Arc::new(move || inline_budget.or_else(|| read_inline_budget(&pi)))
+                let extension_api = extension_api.clone();
+                Arc::new(move || inline_budget.or_else(|| read_inline_budget(&extension_api)))
             }),
             docs_path: options.docs_path.clone(),
             limiter: options.limiter.clone().unwrap_or_default(),
@@ -110,6 +112,6 @@ pub fn create_codemode_extension(
             default_active: Some(false),
             ..definition.options
         };
-        pi.register_tool(definition)
+        extension_api.register_tool(definition)
     }
 }

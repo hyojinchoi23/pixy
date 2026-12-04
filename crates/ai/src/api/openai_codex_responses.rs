@@ -5,6 +5,7 @@ pub use websocket::CodexWebSocketStats;
 
 use std::{sync::Arc, time::Instant};
 
+use pixy_identity::PROVIDER_DEFAULT_ORIGINATOR;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -393,8 +394,10 @@ fn build_headers(
     account_id: &str,
     session_id: Option<&str>,
 ) -> Result<HttpHeaders, StreamError> {
-    let mut defaults =
-        crate::types::ProviderHeaders::from([("originator".into(), Some("pi".into()))]);
+    let mut defaults = crate::types::ProviderHeaders::from([(
+        "originator".into(),
+        Some(PROVIDER_DEFAULT_ORIGINATOR.into()),
+    )]);
     defaults.extend(get_identity_headers(model, &base.identity));
     let mut headers = HttpHeaders::new();
     apply_headers(&mut headers, defaults)?;

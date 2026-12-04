@@ -21,7 +21,12 @@ use super::types::*;
 
 pub use super::registration::ExtensionAPI;
 
-const STALE_CONTEXT: &str = "This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().";
+fn stale_context_message() -> String {
+    format!(
+        "This extension ctx is stale after session replacement or reload. Do not use a captured {} or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().",
+        pixy_identity::EXTENSION_FACTORY_PARAMETER,
+    )
+}
 
 const RESERVED_KEYBINDINGS: &[&str] = &[
     "app.interrupt",
@@ -128,7 +133,7 @@ impl ExtensionRunner {
     }
 
     pub(super) fn upgrade(inner: &Weak<RunnerInner>) -> ExtensionResult<Self> {
-        let inner = inner.upgrade().ok_or_else(|| STALE_CONTEXT.to_owned())?;
+        let inner = inner.upgrade().ok_or_else(stale_context_message)?;
         inner.state.lock().check_active()?;
         Ok(Self { inner })
     }
@@ -193,7 +198,7 @@ impl ExtensionRunner {
             if state.stale.is_some() {
                 return;
             }
-            state.stale = Some(message.unwrap_or_else(|| STALE_CONTEXT.into()));
+            state.stale = Some(message.unwrap_or_else(stale_context_message));
             state.notifications = None;
             std::mem::take(&mut state.bus)
         };

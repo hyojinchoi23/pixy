@@ -8,6 +8,7 @@ use attributes::attrs;
 use callback::okay;
 use futures::executor::block_on;
 use parking_lot::Mutex;
+use pixy_identity::SESSION_MEMORY_TRACE;
 use pixy_telemetry::{
     InMemoryTelemetryContext, MetricQuery, SpanError, SpanLink, SpanOptions, SpanStatus,
     StoredEvent, StoredSpan, StoredTrace, TelemetryClock, TelemetryContextExt, TelemetryMetrics,
@@ -55,7 +56,7 @@ fn records_wall_clock_boundaries_and_relative_event_times() {
     }))
     .unwrap();
     let raw = recorder.get_spans();
-    let id = raw[0].context["pi-memory-trace"].clone();
+    let id = raw[0].context[SESSION_MEMORY_TRACE].clone();
     assert_eq!(
         block_on(recorder.get_trace(&id)),
         Some(StoredTrace {

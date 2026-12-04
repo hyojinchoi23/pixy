@@ -26,6 +26,9 @@ use pixy_core::{
         settings_manager::SettingsManager,
     },
 };
+use pixy_identity::{
+    PROVIDER_ATTRIBUTION_CATEGORY, PROVIDER_ATTRIBUTION_NAME, PROVIDER_ATTRIBUTION_URL,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -242,7 +245,7 @@ fn identity_debug(identity: &ClientIdentity) -> String {
 }
 
 #[tokio::test]
-async fn identifies_pi_with_a_detailed_user_agent_and_attribution_as_a_cli_agent() {
+async fn identifies_pixy_with_a_detailed_user_agent_and_attribution_as_a_cli_agent() {
     let mut setup = Capture::new("openai-completions");
     setup.provider = "openrouter";
     setup.base_url = "https://openrouter.ai/api/v1";
@@ -263,7 +266,11 @@ async fn identifies_pi_with_a_detailed_user_agent_and_attribution_as_a_cli_agent
             attribution.url.as_str(),
             attribution.categories.clone()
         ),
-        ("pi", "https://pi.dev", vec!["cli-agent".to_owned()])
+        (
+            PROVIDER_ATTRIBUTION_NAME,
+            PROVIDER_ATTRIBUTION_URL,
+            vec![PROVIDER_ATTRIBUTION_CATEGORY.to_owned()]
+        )
     );
     assert_eq!(
         identity_debug(identity),

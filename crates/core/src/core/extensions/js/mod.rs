@@ -15,6 +15,7 @@ use std::{
 use parking_lot::Mutex;
 use pixy_agent::types::AgentToolUpdateCallback;
 use pixy_ext_host::{Bridge, BridgeReply, HostOptions, JsHost, Limits, Spawner};
+use pixy_identity::{EXTENSION_AI_MODULE, EXTENSION_CODING_AGENT_MODULE};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -24,7 +25,6 @@ pub use register::JsRenderComponent;
 
 use super::{ExtensionAPI, ExtensionContext, ExtensionResult, Subscription};
 
-const API_SOURCE: &str = include_str!("api.js");
 const TYPEBOX_SOURCE: &str = include_str!("typebox.js");
 const PI_AI_SOURCE: &str = include_str!("pi_ai.js");
 const PI_CODING_AGENT_SOURCE: &str = include_str!("pi_coding_agent.js");
@@ -249,18 +249,15 @@ fn helper_runtime() -> ExtensionResult<(Spawner, tokio::sync::oneshot::Sender<()
 }
 
 fn virtual_modules() -> Vec<(String, String)> {
-    let mut modules = Vec::new();
-    for name in ["typebox", "@sinclair/typebox"] {
-        modules.push((name.to_owned(), TYPEBOX_SOURCE.to_owned()));
-    }
-    for scope in ["@earendil-works", "@mariozechner"] {
-        modules.push((format!("{scope}/pi-ai"), PI_AI_SOURCE.to_owned()));
-        modules.push((
-            format!("{scope}/pi-coding-agent"),
-            PI_CODING_AGENT_SOURCE.to_owned(),
-        ));
-    }
-    modules
+    [
+        ("typebox", TYPEBOX_SOURCE),
+        ("@sinclair/typebox", TYPEBOX_SOURCE),
+        (EXTENSION_AI_MODULE, PI_AI_SOURCE),
+        (EXTENSION_CODING_AGENT_MODULE, PI_CODING_AGENT_SOURCE),
+    ]
+    .into_iter()
+    .map(|(name, source)| (name.to_owned(), source.to_owned()))
+    .collect()
 }
 
 fn bridge_for(shared: Weak<ExtShared>) -> Bridge {
@@ -294,7 +291,7 @@ fn start_extension(
     });
     let host = JsHost::start(HostOptions {
         limits: Limits::default(),
-        bootstrap: API_SOURCE.to_owned(),
+        bootstrap: bridge::bootstrap(),
         modules: virtual_modules(),
         bridge: bridge_for(Arc::downgrade(&shared)),
         spawn: shared.spawn.clone(),

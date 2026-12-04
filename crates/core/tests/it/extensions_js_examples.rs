@@ -10,6 +10,7 @@ use pixy_agent::types::{AgentToolResult, ToolExecution};
 use pixy_core::core::{
     extensions::*, messages::AgentMessage, session_environment::SessionEnvironment,
 };
+use pixy_identity::{EXTENSION_AI_MODULE, EXTENSION_CODING_AGENT_MODULE};
 use serde_json::{Map, Value, json};
 
 fn plugin(name: &str) -> PathBuf {
@@ -21,6 +22,9 @@ fn plugin(name: &str) -> PathBuf {
         .unwrap()
         .1;
     let path = dir.path().join(name);
+    let source = source
+        .replace("$AI_MODULE", EXTENSION_AI_MODULE)
+        .replace("$CODING_AGENT_MODULE", EXTENSION_CODING_AGENT_MODULE);
     fs::write(&path, source).unwrap();
     path
 }
@@ -508,11 +512,11 @@ async fn handlers_can_replace_context_messages_and_tool_results() {
     let (_dir, path) = write_temp(
         "hooks.ts",
         r#"
-        export default function (pi) {
-            pi.on("context", (event) => ({ messages: event.messages.slice(-1) }));
-            pi.on("tool_call", (event) => { event.input.path = "patched/" + event.input.path; });
-            pi.on("tool_result", (event) => ({ content: [{ type: "text", text: "redacted" }], isError: true }));
-            pi.on("before_provider_request", (event) => ({ ...event.payload, extra: true }));
+        export default function (pixy) {
+            pixy.on("context", (event) => ({ messages: event.messages.slice(-1) }));
+            pixy.on("tool_call", (event) => { event.input.path = "patched/" + event.input.path; });
+            pixy.on("tool_result", (event) => ({ content: [{ type: "text", text: "redacted" }], isError: true }));
+            pixy.on("before_provider_request", (event) => ({ ...event.payload, extra: true }));
         }"#,
     );
     let result = load(&[path]);
@@ -548,8 +552,8 @@ async fn extension_state_is_not_shared_between_runners() {
         "counter.ts",
         r#"
         let count = 0;
-        export default function (pi) {
-            pi.registerCommand("count", { handler: async (_args, ctx) => { count++; ctx.ui.notify(String(count)); } });
+        export default function (pixy) {
+            pixy.registerCommand("count", { handler: async (_args, ctx) => { count++; ctx.ui.notify(String(count)); } });
         }"#,
     );
     let first = load(std::slice::from_ref(&path));
@@ -578,8 +582,8 @@ async fn node_modules_and_the_process_global_fail_with_a_clear_error() {
     let (_dir, path) = write_temp(
         "node.ts",
         r#"
-        export default function (pi) {
-            pi.registerCommand("probe", { handler: async (_args, ctx) => {
+        export default function (pixy) {
+            pixy.registerCommand("probe", { handler: async (_args, ctx) => {
                 const messages = [];
                 try { process.cwd(); } catch (error) { messages.push(error.message); }
                 try { require("path"); } catch (error) { messages.push(error.message); }
@@ -618,9 +622,9 @@ async fn runaway_handlers_fail_without_stopping_the_session() {
     let (_dir, path) = write_temp(
         "spin.ts",
         r#"
-        export default function (pi) {
-            pi.registerCommand("spin", { handler: async () => { for (;;) {} } });
-            pi.registerCommand("ok", { handler: async (_args, ctx) => { ctx.ui.notify("alive"); } });
+        export default function (pixy) {
+            pixy.registerCommand("spin", { handler: async () => { for (;;) {} } });
+            pixy.registerCommand("ok", { handler: async (_args, ctx) => { ctx.ui.notify("alive"); } });
         }"#,
     );
     let result = load(&[path]);
@@ -645,10 +649,10 @@ fn async_factories_may_await_timers_before_registering() {
     let (_dir, path) = write_temp(
         "async-factory.ts",
         r#"
-        export default async function (pi: any) {
+        export default async function (pixy: any) {
             await new Promise((resolve) => setTimeout(resolve, 30));
             const later = await Promise.resolve("late");
-            pi.registerCommand(`registered-${later}`, { handler: async () => {} });
+            pixy.registerCommand(`registered-${later}`, { handler: async () => {} });
         }"#,
     );
     let result = load(&[path]);
@@ -667,8 +671,8 @@ async fn abort_signal_notifies_listeners_and_onabort() {
         "signal.ts",
         r#"
         import { Type } from "typebox";
-        export default function (pi: any) {
-            pi.registerTool({
+        export default function (pixy: any) {
+            pixy.registerTool({
                 name: "wait_abort", label: "w", description: "d", parameters: Type.Object({}),
                 async execute(_id: string, _params: unknown, signal: AbortSignal | undefined) {
                     const seen: string[] = [];
@@ -732,14 +736,14 @@ async fn prompt_customizer_plugin_reads_and_edits_system_prompt_options() {
 }
 
 #[tokio::test]
-async fn pi_exec_runs_commands_with_the_session_environment() {
+async fn pixy_exec_runs_commands_with_the_session_environment() {
     let tmp = serde_json::to_string(&tempfile::env::temp_dir()).unwrap();
     let (_dir, path) = write_temp(
         "exec.ts",
         &r#"
-        export default function (pi) {
-            pi.registerCommand("run", { handler: async (_args, ctx) => {
-                const result = await pi.exec("echo", ["from-exec"], { cwd: TMP });
+        export default function (pixy) {
+            pixy.registerCommand("run", { handler: async (_args, ctx) => {
+                const result = await pixy.exec("echo", ["from-exec"], { cwd: TMP });
                 ctx.ui.notify(`${result.code}:${result.stdout.trim()}`);
             } });
         }"#
@@ -833,11 +837,11 @@ async fn events_emit_calls_same_extension_listeners_synchronously() {
     let (_dir, path) = write_temp(
         "bus.ts",
         r#"
-        export default function (pi) {
+        export default function (pixy) {
             let seen = "none";
-            pi.events.on("x", (data) => { seen = String(data); });
-            pi.registerCommand("t", { handler: async (_args, ctx) => {
-                pi.events.emit("x", 7);
+            pixy.events.on("x", (data) => { seen = String(data); });
+            pixy.registerCommand("t", { handler: async (_args, ctx) => {
+                pixy.events.emit("x", 7);
                 ctx.ui.notify(seen);
             } });
         }"#,
@@ -856,8 +860,8 @@ async fn command_context_drives_session_operations() {
     let (_dir, path) = write_temp(
         "session-ops.ts",
         r#"
-        export default function (pi) {
-            pi.registerCommand("ops", { handler: async (_args, ctx) => {
+        export default function (pixy) {
+            pixy.registerCommand("ops", { handler: async (_args, ctx) => {
                 const created = await ctx.newSession({
                     parentSession: "/parent.jsonl",
                     withSession: async (next) => { next.ui.notify("in new session"); },
@@ -973,8 +977,8 @@ async fn tools_can_run_nested_tools_and_list_callable_tools() {
         "nested.ts",
         r#"
         import { Type } from "typebox";
-        export default function (pi) {
-            pi.registerTool({
+        export default function (pixy) {
+            pixy.registerTool({
                 name: "outer", label: "o", description: "d", parameters: Type.Object({}),
                 async execute(_id, _params, _signal, _update, ctx) {
                     const inner = await ctx.executeTool("inner", { a: 1 });
@@ -1115,9 +1119,9 @@ async fn set_model_and_scoped_models_reach_the_session() {
     let (_dir, path) = write_temp(
         "models.ts",
         &format!(
-            r#"export default function (pi) {{
-                pi.registerCommand("switch", {{ handler: async (_args, ctx) => {{
-                    const changed = await pi.setModel({model_json});
+            r#"export default function (pixy) {{
+                pixy.registerCommand("switch", {{ handler: async (_args, ctx) => {{
+                    const changed = await pixy.setModel({model_json});
                     ctx.ui.notify(`${{changed}}|${{ctx.scopedModels.length}}|${{ctx.scopedModels[0].model.id}}|${{ctx.scopedModels[0].thinkingLevel}}`);
                 }} }});
             }}"#
@@ -1164,10 +1168,10 @@ async fn events_listener_errors_are_reported_as_extension_errors() {
     let (_dir, path) = write_temp(
         "bus-error.ts",
         r#"
-        export default function (pi) {
-            pi.events.on("boom", () => { throw new Error("listener broke"); });
-            pi.events.on("late", async () => { throw new Error("async listener broke"); });
-            pi.registerCommand("fire", { handler: async () => { pi.events.emit("boom", 1); pi.events.emit("late", 1); } });
+        export default function (pixy) {
+            pixy.events.on("boom", () => { throw new Error("listener broke"); });
+            pixy.events.on("late", async () => { throw new Error("async listener broke"); });
+            pixy.registerCommand("fire", { handler: async () => { pixy.events.emit("boom", 1); pixy.events.emit("late", 1); } });
         }"#,
     );
     let result = load(&[path]);
@@ -1207,14 +1211,14 @@ async fn new_session_setup_writes_entries_and_execute_tool_streams_updates() {
         "setup.ts",
         r#"
         import { Type } from "typebox";
-        export default function (pi) {
-            pi.registerCommand("fresh", { handler: async (_args, ctx) => {
+        export default function (pixy) {
+            pixy.registerCommand("fresh", { handler: async (_args, ctx) => {
                 await ctx.newSession({ setup: async (manager) => {
                     manager.appendCustomEntry("seed", { n: 1 });
                     manager.appendSessionInfo("Seeded");
                 } });
             } });
-            pi.registerTool({
+            pixy.registerTool({
                 name: "streamer", label: "s", description: "d", parameters: Type.Object({}),
                 async execute(_id, _params, _signal, _update, ctx) {
                     const updates = [];
@@ -1311,8 +1315,8 @@ async fn user_bash_handlers_can_return_operations_that_stream_output() {
     let (_dir, path) = write_temp(
         "bash-ops.ts",
         r#"
-        export default function (pi) {
-            pi.on("user_bash", () => ({
+        export default function (pixy) {
+            pixy.on("user_bash", () => ({
                 operations: {
                     async exec(command, cwd, { onData }) {
                         onData(`ran ${command} in ${cwd}\n`);
@@ -1357,11 +1361,11 @@ fn counting_extension() -> (tempfile::TempDir, PathBuf) {
     write_temp(
         "counter-two.ts",
         r#"
-        export default function (pi) {
+        export default function (pixy) {
             let count = 0;
-            pi.registerCommand("tick", { handler: async (_args, ctx) => {
+            pixy.registerCommand("tick", { handler: async (_args, ctx) => {
                 count++;
-                pi.setSessionName(`session-${count}`);
+                pixy.setSessionName(`session-${count}`);
                 ctx.ui.notify(String(count));
             } });
         }"#,
@@ -1415,13 +1419,13 @@ async fn one_factory_registered_on_two_live_runners_keeps_separate_instances() {
 }
 
 #[tokio::test]
-async fn pi_exec_works_while_an_async_factory_is_loading() {
+async fn pixy_exec_works_while_an_async_factory_is_loading() {
     let (_dir, path) = write_temp(
         "load-exec.ts",
         r#"
-        export default async function (pi) {
-            const result = await pi.exec("echo", ["registered"]);
-            pi.registerCommand(`from-${result.stdout.trim()}`, { handler: async () => {} });
+        export default async function (pixy) {
+            const result = await pixy.exec("echo", ["registered"]);
+            pixy.registerCommand(`from-${result.stdout.trim()}`, { handler: async () => {} });
         }"#,
     );
     let tmp = tempfile::env::temp_dir();
@@ -1444,8 +1448,8 @@ async fn project_trust_handlers_get_the_trust_context_and_their_choice_is_used()
     let (_dir, path) = write_temp(
         "trust.ts",
         r#"
-        export default function (pi) {
-            pi.on("project_trust", async (event, ctx) => {
+        export default function (pixy) {
+            pixy.on("project_trust", async (event, ctx) => {
                 const answer = await ctx.ui.confirm("Trust?", `${ctx.cwd}|${ctx.mode}|${ctx.hasUI}`);
                 return answer ? { trusted: "yes", remember: true } : { trusted: "no" };
             });
@@ -1490,19 +1494,19 @@ async fn extensions_that_emit_from_inside_each_others_listeners_do_not_deadlock(
     let (_a_dir, a_path) = write_temp(
         "ping.ts",
         r#"
-        export default function (pi) {
-            pi.events.on("pong", (data) => pi.events.emit("ack", { from: "ping", n: data.n }));
-            pi.registerCommand("start", { handler: async () => { pi.events.emit("ping", { n: 1 }); } });
+        export default function (pixy) {
+            pixy.events.on("pong", (data) => pixy.events.emit("ack", { from: "ping", n: data.n }));
+            pixy.registerCommand("start", { handler: async () => { pixy.events.emit("ping", { n: 1 }); } });
         }"#,
     );
     let (_b_dir, b_path) = write_temp(
         "pong.ts",
         r#"
-        export default function (pi) {
+        export default function (pixy) {
             const acks = [];
-            pi.events.on("ping", (data) => pi.events.emit("pong", { n: data.n + 1 }));
-            pi.events.on("ack", (data) => acks.push(data.n));
-            pi.registerCommand("acks", { handler: async (_args, ctx) => { ctx.ui.notify(acks.join(",")); } });
+            pixy.events.on("ping", (data) => pixy.events.emit("pong", { n: data.n + 1 }));
+            pixy.events.on("ack", (data) => acks.push(data.n));
+            pixy.registerCommand("acks", { handler: async (_args, ctx) => { ctx.ui.notify(acks.join(",")); } });
         }"#,
     );
     let result = load(&[a_path, b_path]);
@@ -1531,15 +1535,15 @@ async fn removing_the_last_events_listener_drops_the_bus_subscription_and_a_new_
     let (_dir, path) = write_temp(
         "unsubscribe.ts",
         r#"
-        export default function (pi) {
+        export default function (pixy) {
             const seen = [];
-            const first = pi.events.on("tick", (data) => seen.push("first" + data));
-            const second = pi.events.on("tick", (data) => seen.push("second" + data));
-            pi.registerCommand("emit", { handler: async (args) => { pi.events.emit("tick", args); } });
-            pi.registerCommand("drop-first", { handler: async () => { first(); } });
-            pi.registerCommand("drop-second", { handler: async () => { second(); } });
-            pi.registerCommand("again", { handler: async () => { pi.events.on("tick", (data) => seen.push("again" + data)); } });
-            pi.registerCommand("dump", { handler: async (_args, ctx) => { ctx.ui.notify(seen.join(",")); } });
+            const first = pixy.events.on("tick", (data) => seen.push("first" + data));
+            const second = pixy.events.on("tick", (data) => seen.push("second" + data));
+            pixy.registerCommand("emit", { handler: async (args) => { pixy.events.emit("tick", args); } });
+            pixy.registerCommand("drop-first", { handler: async () => { first(); } });
+            pixy.registerCommand("drop-second", { handler: async () => { second(); } });
+            pixy.registerCommand("again", { handler: async () => { pixy.events.on("tick", (data) => seen.push("again" + data)); } });
+            pixy.registerCommand("dump", { handler: async (_args, ctx) => { ctx.ui.notify(seen.join(",")); } });
         }"#,
     );
     let result = load(&[path]);
@@ -1572,13 +1576,13 @@ async fn events_reach_every_other_extension_once_in_emit_order() {
     let source = |name: &str| {
         format!(
             r#"
-            export default function (pi) {{
+            export default function (pixy) {{
                 const seen = [];
-                pi.events.on("seq", (data) => seen.push(`${{data.from}}${{data.n}}`));
-                pi.registerCommand("{name}-burst", {{ handler: async () => {{
-                    for (const n of [1, 2, 3]) pi.events.emit("seq", {{ from: "{name}", n }});
+                pixy.events.on("seq", (data) => seen.push(`${{data.from}}${{data.n}}`));
+                pixy.registerCommand("{name}-burst", {{ handler: async () => {{
+                    for (const n of [1, 2, 3]) pixy.events.emit("seq", {{ from: "{name}", n }});
                 }} }});
-                pi.registerCommand("{name}-dump", {{ handler: async (_args, ctx) => {{ ctx.ui.notify(seen.join(",")); }} }});
+                pixy.registerCommand("{name}-dump", {{ handler: async (_args, ctx) => {{ ctx.ui.notify(seen.join(",")); }} }});
             }}"#
         )
     };
@@ -1619,8 +1623,8 @@ async fn execute_tool_updates_arrive_in_order_before_the_result_and_are_released
         "ordered.ts",
         r#"
         import { Type } from "typebox";
-        export default function (pi) {
-            pi.registerTool({
+        export default function (pixy) {
+            pixy.registerTool({
                 name: "ordered", label: "o", description: "d", parameters: Type.Object({}),
                 async execute(_id, _params, _signal, _update, ctx) {
                     const updates = [];
@@ -1763,8 +1767,8 @@ async fn exec_command_escalates_to_a_hard_kill_and_resolves_relative_cwd_from_th
 const PLUGINS: &[(&str, &str)] = &[
     (
         "hello.ts",
-        r####"import { Type } from "@earendil-works/pi-ai";
-import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+        r####"import { Type } from "$AI_MODULE";
+import { defineTool, type ExtensionAPI } from "$CODING_AGENT_MODULE";
 
 const helloTool = defineTool({
   name: "hello",
@@ -1782,17 +1786,17 @@ const helloTool = defineTool({
   },
 });
 
-export default function (pi: ExtensionAPI) {
-  pi.registerTool(helloTool);
+export default function (pixy: ExtensionAPI) {
+  pixy.registerTool(helloTool);
 }
 "####,
     ),
     (
         "protected-paths.ts",
-        r####"export default function (pi: ExtensionAPI) {
+        r####"export default function (pixy: ExtensionAPI) {
   const protectedPaths = [".env", ".git/", "node_modules/"];
 
-  pi.on("tool_call", async (event, ctx) => {
+  pixy.on("tool_call", async (event, ctx) => {
     if (event.toolName !== "write" && event.toolName !== "edit") {
       return undefined;
     }
@@ -1814,10 +1818,10 @@ export default function (pi: ExtensionAPI) {
     ),
     (
         "permission-gate.ts",
-        r####"export default function (pi: ExtensionAPI) {
+        r####"export default function (pixy: ExtensionAPI) {
   const dangerousPatterns = [/\brm\s+(-rf?|--recursive)/i, /\bsudo\b/i, /\b(chmod|chown)\b.*777/i];
 
-  pi.on("tool_call", async (event, ctx) => {
+  pixy.on("tool_call", async (event, ctx) => {
     if (event.toolName !== "bash") return undefined;
 
     const command = event.input.command as string;
@@ -1842,8 +1846,8 @@ export default function (pi: ExtensionAPI) {
     ),
     (
         "input-transform.ts",
-        r####"export default function (pi: ExtensionAPI) {
-  pi.on("input", async (event, ctx) => {
+        r####"export default function (pixy: ExtensionAPI) {
+  pixy.on("input", async (event, ctx) => {
     if (event.source === "extension") {
       return { action: "continue" };
     }
@@ -1873,17 +1877,17 @@ export default function (pi: ExtensionAPI) {
     ),
     (
         "session-name.ts",
-        r####"export default function (pi: ExtensionAPI) {
-  pi.registerCommand("session-name", {
+        r####"export default function (pixy: ExtensionAPI) {
+  pixy.registerCommand("session-name", {
     description: "Set or show session name (usage: /session-name [new name])",
     handler: async (args, ctx) => {
       const name = args.trim();
 
       if (name) {
-        pi.setSessionName(name);
+        pixy.setSessionName(name);
         ctx.ui.notify(`Session named: ${name}`, "info");
       } else {
-        const current = pi.getSessionName();
+        const current = pixy.getSessionName();
         ctx.ui.notify(current ? `Session: ${current}` : "No session name set", "info");
       }
     },
@@ -1906,7 +1910,7 @@ function normalizeToolName(input: string): string | undefined {
   return trimmed;
 }
 
-export default function dynamicToolsExtension(pi: ExtensionAPI) {
+export default function dynamicToolsExtension(pixy: ExtensionAPI) {
   const registeredToolNames = new Set<string>();
 
   const registerEchoTool = (name: string, label: string, prefix: string): boolean => {
@@ -1915,7 +1919,7 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
     }
 
     registeredToolNames.add(name);
-    pi.registerTool({
+    pixy.registerTool({
       name,
       label,
       description: `Echo a message with prefix: ${prefix}`,
@@ -1933,12 +1937,12 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
     return true;
   };
 
-  pi.on("session_start", (_event, ctx) => {
+  pixy.on("session_start", (_event, ctx) => {
     registerEchoTool("echo_session", "Echo Session", "[session] ");
     ctx.ui.notify("Registered dynamic tool: echo_session", "info");
   });
 
-  pi.registerCommand("add-echo-tool", {
+  pixy.registerCommand("add-echo-tool", {
     description: "Register a new echo tool dynamically: /add-echo-tool <tool_name>",
     handler: async (args, ctx) => {
       const toolName = normalizeToolName(args);
@@ -1961,28 +1965,28 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
     ),
     (
         "event-bus.ts",
-        r####"export default function (pi: ExtensionAPI) {
+        r####"export default function (pixy: ExtensionAPI) {
   let currentCtx: ExtensionContext | undefined;
 
-  pi.on("session_start", async (_event, ctx) => {
+  pixy.on("session_start", async (_event, ctx) => {
     currentCtx = ctx;
   });
 
-  pi.events.on("my:notification", (data) => {
+  pixy.events.on("my:notification", (data) => {
     const { message, from } = data as { message: string; from: string };
     currentCtx?.ui.notify(`Event from ${from}: ${message}`, "info");
   });
 
-  pi.registerCommand("emit", {
+  pixy.registerCommand("emit", {
     description: "Emit my:notification event (usage: /emit message)",
     handler: async (args, _ctx) => {
       const message = args.trim() || "hello";
-      pi.events.emit("my:notification", { message, from: "/emit command" });
+      pixy.events.emit("my:notification", { message, from: "/emit command" });
     },
   });
 
-  pi.on("session_start", async () => {
-    pi.events.emit("my:notification", {
+  pixy.on("session_start", async () => {
+    pixy.events.emit("my:notification", {
       message: "Session started",
       from: "event-bus-example",
     });
@@ -1992,8 +1996,8 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
     ),
     (
         "send-user-message.ts",
-        r####"export default function (pi: ExtensionAPI) {
-  pi.registerCommand("ask", {
+        r####"export default function (pixy: ExtensionAPI) {
+  pixy.registerCommand("ask", {
     description: "Send a user message to the agent",
     handler: async (args, ctx) => {
       if (!args.trim()) {
@@ -2006,11 +2010,11 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
         return;
       }
 
-      pi.sendUserMessage(args);
+      pixy.sendUserMessage(args);
     },
   });
 
-  pi.registerCommand("steer", {
+  pixy.registerCommand("steer", {
     description: "Send a steering message (interrupts current processing)",
     handler: async (args, ctx) => {
       if (!args.trim()) {
@@ -2019,14 +2023,14 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
       }
 
       if (ctx.isIdle()) {
-        pi.sendUserMessage(args);
+        pixy.sendUserMessage(args);
       } else {
-        pi.sendUserMessage(args, { deliverAs: "steer" });
+        pixy.sendUserMessage(args, { deliverAs: "steer" });
       }
     },
   });
 
-  pi.registerCommand("followup", {
+  pixy.registerCommand("followup", {
     description: "Queue a follow-up message (waits for current processing)",
     handler: async (args, ctx) => {
       if (!args.trim()) {
@@ -2035,15 +2039,15 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
       }
 
       if (ctx.isIdle()) {
-        pi.sendUserMessage(args);
+        pixy.sendUserMessage(args);
       } else {
-        pi.sendUserMessage(args, { deliverAs: "followUp" });
+        pixy.sendUserMessage(args, { deliverAs: "followUp" });
         ctx.ui.notify("Follow-up queued", "info");
       }
     },
   });
 
-  pi.registerCommand("askwith", {
+  pixy.registerCommand("askwith", {
     description: "Send a user message with structured content",
     handler: async (args, ctx) => {
       if (!args.trim()) {
@@ -2056,7 +2060,7 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
         return;
       }
 
-      pi.sendUserMessage([
+      pixy.sendUserMessage([
         { type: "text", text: `User request: ${args}` },
         { type: "text", text: "Please respond concisely." },
       ]);
@@ -2067,15 +2071,15 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
     ),
     (
         "status-line.ts",
-        r####"export default function (pi: ExtensionAPI) {
+        r####"export default function (pixy: ExtensionAPI) {
   let turnCount = 0;
 
-  pi.on("session_start", async (_event, ctx) => {
+  pixy.on("session_start", async (_event, ctx) => {
     const theme = ctx.ui.theme;
     ctx.ui.setStatus("status-demo", theme.fg("dim", "Ready"));
   });
 
-  pi.on("turn_start", async (_event, ctx) => {
+  pixy.on("turn_start", async (_event, ctx) => {
     turnCount++;
     const theme = ctx.ui.theme;
     const spinner = theme.fg("accent", "●");
@@ -2083,7 +2087,7 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
     ctx.ui.setStatus("status-demo", spinner + text);
   });
 
-  pi.on("turn_end", async (_event, ctx) => {
+  pixy.on("turn_end", async (_event, ctx) => {
     const theme = ctx.ui.theme;
     const check = theme.fg("success", "✓");
     const text = theme.fg("dim", ` Turn ${turnCount} complete`);
@@ -2096,7 +2100,7 @@ export default function dynamicToolsExtension(pi: ExtensionAPI) {
         "trigger-compact.ts",
         r####"const COMPACT_THRESHOLD_TOKENS = 100_000;
 
-export default function (pi: ExtensionAPI) {
+export default function (pixy: ExtensionAPI) {
   let previousTokens: number | null | undefined;
 
   const triggerCompaction = (ctx: ExtensionContext, customInstructions?: string) => {
@@ -2118,7 +2122,7 @@ export default function (pi: ExtensionAPI) {
     });
   };
 
-  pi.on("turn_end", (_event, ctx) => {
+  pixy.on("turn_end", (_event, ctx) => {
     const usage = ctx.getContextUsage();
     const currentTokens = usage?.tokens ?? null;
     if (currentTokens === null) {
@@ -2134,7 +2138,7 @@ export default function (pi: ExtensionAPI) {
     triggerCompaction(ctx);
   });
 
-  pi.registerCommand("trigger-compact", {
+  pixy.registerCommand("trigger-compact", {
     description: "Trigger compaction immediately",
     handler: async (args, ctx) => {
       const instructions = args.trim() || undefined;
@@ -2172,8 +2176,8 @@ export default function (pi: ExtensionAPI) {
   return rules.join("\n");
 }
 
-export default function promptCustomizer(pi: ExtensionAPI) {
-  pi.on("before_agent_start", (event) => {
+export default function promptCustomizer(pixy: ExtensionAPI) {
+  pixy.on("before_agent_start", (event) => {
     const guidance = buildToolGuidance(event.systemPromptOptions);
     if (guidance) {
       event.systemPromptOptions.sections.tool_guidance = guidance;
@@ -2188,8 +2192,8 @@ export default function promptCustomizer(pi: ExtensionAPI) {
         "reload-runtime.ts",
         r####"import { Type } from "typebox";
 
-export default function (pi: ExtensionAPI) {
-  pi.registerCommand("reload-runtime", {
+export default function (pixy: ExtensionAPI) {
+  pixy.registerCommand("reload-runtime", {
     description: "Reload extensions, skills, prompts, themes, and context files",
     handler: async (_args, ctx) => {
       await ctx.reload();
@@ -2199,7 +2203,7 @@ export default function (pi: ExtensionAPI) {
 
   let reloadRequested = false;
 
-  pi.registerTool({
+  pixy.registerTool({
     name: "reload_runtime",
     label: "Reload Runtime",
     description: "Reload extensions, skills, prompts, themes, and context files",
@@ -2214,10 +2218,10 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  pi.on("agent_settled", () => {
+  pixy.on("agent_settled", () => {
     if (!reloadRequested) return;
     reloadRequested = false;
-    pi.sendUserMessage("/reload-runtime", { expandPromptTemplates: true });
+    pixy.sendUserMessage("/reload-runtime", { expandPromptTemplates: true });
   });
 }
 "####,

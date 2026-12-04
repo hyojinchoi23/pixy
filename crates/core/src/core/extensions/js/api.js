@@ -1,8 +1,9 @@
-(function (host, g) {
+(function (host, g, names) {
   "use strict";
+  const { displayName, tags, onUsage, registerCommandUsage } = names;
   const { call, callAsync } = host;
   const unsupported = (name) => () => {
-    throw new Error(`${name} is not supported by Pixy extensions yet`);
+    throw new Error(`${name} is not supported by ${displayName} extensions yet`);
   };
   const hide = (name, value) =>
     Object.defineProperty(g, name, { value, writable: true, configurable: true, enumerable: false });
@@ -274,7 +275,7 @@
     theme: plainTheme,
     getAllThemes: () => [],
     getTheme: () => undefined,
-    setTheme: () => ({ success: false, error: "Themes are not available to Pixy extensions yet" }),
+    setTheme: () => ({ success: false, error: `Themes are not available to ${displayName} extensions yet` }),
     onTerminalInput: (handler) => {
       if (typeof handler !== "function") return () => {};
       const id = host.register((payload) => handler(payload.data));
@@ -609,7 +610,7 @@
 
   return function createApi() {
     const reportListenerError = (channel, error) => {
-      call("pi.reportError", 0, { event: `events:${channel}`, error: error?.message ?? String(error) });
+      call(tags.reportError, 0, { event: `events:${channel}`, error: error?.message ?? String(error) });
     };
     const channels = new Map();
     const eventBus = {
@@ -627,7 +628,7 @@
             }
           }
         }
-        call("pi.events.emit", 0, { channel, data });
+        call(tags["events.emit"], 0, { channel, data });
       },
       on(channel, handler) {
         let entry = channels.get(channel);
@@ -648,14 +649,14 @@
             return undefined;
           });
           entry.handler = id;
-          entry.subscription = call("pi.events.on", 0, { channel, handler: id });
+          entry.subscription = call(tags["events.on"], 0, { channel, handler: id });
         }
         entry.listeners.add(handler);
         return () => {
           entry.listeners.delete(handler);
           if (entry.listeners.size === 0 && channels.get(channel) === entry) {
             channels.delete(channel);
-            call("pi.off", 0, entry.subscription);
+            call(tags.off, 0, entry.subscription);
             host.unregister(entry.handler);
           }
         };
@@ -680,10 +681,10 @@
       if (entry?.instance && typeof entry.instance.dispose === "function") entry.instance.dispose();
       return null;
     });
-    call("pi.registerComponentHost", 0, { render: renderHandler, release: releaseHandler, input: inputHandler });
-    const pi = {
+    call(tags.registerComponentHost, 0, { render: renderHandler, release: releaseHandler, input: inputHandler });
+    const pixy = {
       on(event, handler) {
-        if (typeof handler !== "function") throw new Error(`pi.on("${event}") needs a handler function`);
+        if (typeof handler !== "function") throw new Error(`${onUsage}("${event}") needs a handler function`);
         const id = host.register((payload, scope) => {
           const eventObject = payload.event;
           const handlerCtx =
@@ -710,9 +711,9 @@
             return { result: result === undefined ? null : result, event: eventObject };
           });
         });
-        const subscription = call("pi.on", 0, { event, handler: id });
+        const subscription = call(tags.on, 0, { event, handler: id });
         return () => {
-          call("pi.off", 0, subscription);
+          call(tags.off, 0, subscription);
           host.unregister(id);
         };
       },
@@ -737,7 +738,7 @@
           typeof tool.prepareArguments === "function"
             ? host.register((payload) => tool.prepareArguments(payload.args))
             : null;
-        call("pi.registerTool", 0, {
+        call(tags.registerTool, 0, {
           name: tool.name,
           label: tool.label,
           description: tool.description,
@@ -758,7 +759,7 @@
       registerCommand(name, options) {
         if (typeof name !== "string" || name.length === 0) {
           throw new Error(
-            'Command must have a non-empty string name. Use pi.registerCommand("name", { description, handler }).',
+            `Command must have a non-empty string name. Use ${registerCommandUsage}("name", { description, handler }).`,
           );
         }
         if (typeof options?.handler !== "function") {
@@ -769,17 +770,17 @@
           typeof options.getArgumentCompletions === "function"
             ? host.register((payload) => options.getArgumentCompletions(payload.prefix))
             : null;
-        call("pi.registerCommand", 0, { name, description: options.description, handler, completions });
+        call(tags.registerCommand, 0, { name, description: options.description, handler, completions });
       },
 
       registerShortcut(shortcut, options) {
         if (typeof options?.handler !== "function") throw new Error(`Shortcut "${shortcut}" must define handler().`);
         const handler = host.register((_payload, scope) => options.handler(makeCtx(scope, false)));
-        call("pi.registerShortcut", 0, { shortcut, description: options.description, handler });
+        call(tags.registerShortcut, 0, { shortcut, description: options.description, handler });
       },
 
       registerFlag(name, options) {
-        call("pi.registerFlag", 0, {
+        call(tags.registerFlag, 0, {
           name,
           description: options?.description,
           type: options?.type,
@@ -787,22 +788,22 @@
         });
       },
 
-      getFlag: (name) => orUndefined(call("pi.getFlag", 0, name)),
+      getFlag: (name) => orUndefined(call(tags.getFlag, 0, name)),
       sendMessage: (message, options) => {
-        call("pi.sendMessage", 0, { message, options });
+        call(tags.sendMessage, 0, { message, options });
       },
       sendUserMessage: (content, options) => {
-        call("pi.sendUserMessage", 0, { content, options });
+        call(tags.sendUserMessage, 0, { content, options });
       },
       appendEntry: (customType, data) => {
-        call("pi.appendEntry", 0, { customType, data });
+        call(tags.appendEntry, 0, { customType, data });
       },
       setSessionName: (name) => {
-        call("pi.setSessionName", 0, name);
+        call(tags.setSessionName, 0, name);
       },
-      getSessionName: () => orUndefined(call("pi.getSessionName", 0, null)),
+      getSessionName: () => orUndefined(call(tags.getSessionName, 0, null)),
       setLabel: (entryId, label) => {
-        call("pi.setLabel", 0, { entryId, label });
+        call(tags.setLabel, 0, { entryId, label });
       },
       exec: async (command, args, options) => {
         const maxBuffer = options?.maxBuffer;
@@ -812,7 +813,7 @@
             throw new RangeError(`maxBuffer must be an integer between 0 and ${limit} bytes`);
           }
         }
-        return callAsync("pi.exec", 0, {
+        return callAsync(tags.exec, 0, {
           command,
           args: args ?? [],
           cwd: options?.cwd,
@@ -823,24 +824,24 @@
       },
       fs: {
         readFile: (path, options) =>
-          callAsync("pi.fs.readFile", 0, { path, encoding: options?.encoding, signal: options?.signal?.__ref }),
+          callAsync(tags["fs.readFile"], 0, { path, encoding: options?.encoding, signal: options?.signal?.__ref }),
         writeFile: (path, data, options) =>
-          callAsync("pi.fs.writeFile", 0, {
+          callAsync(tags["fs.writeFile"], 0, {
             path,
             data,
             encoding: options?.encoding,
             flag: options?.flag,
             signal: options?.signal?.__ref,
           }).then(() => undefined),
-        readdir: (path, options) => callAsync("pi.fs.readdir", 0, { path, signal: options?.signal?.__ref }),
-        stat: (path, options) => callAsync("pi.fs.stat", 0, { path, signal: options?.signal?.__ref }),
-        exists: (path, options) => callAsync("pi.fs.exists", 0, { path, signal: options?.signal?.__ref }),
+        readdir: (path, options) => callAsync(tags["fs.readdir"], 0, { path, signal: options?.signal?.__ref }),
+        stat: (path, options) => callAsync(tags["fs.stat"], 0, { path, signal: options?.signal?.__ref }),
+        exists: (path, options) => callAsync(tags["fs.exists"], 0, { path, signal: options?.signal?.__ref }),
         mkdir: (path, options) =>
-          callAsync("pi.fs.mkdir", 0, { path, recursive: options?.recursive, signal: options?.signal?.__ref }).then(
+          callAsync(tags["fs.mkdir"], 0, { path, recursive: options?.recursive, signal: options?.signal?.__ref }).then(
             () => undefined,
           ),
         rm: (path, options) =>
-          callAsync("pi.fs.rm", 0, {
+          callAsync(tags["fs.rm"], 0, {
             path,
             recursive: options?.recursive,
             force: options?.force,
@@ -849,7 +850,7 @@
       },
       http: {
         fetch: (url, options) =>
-          callAsync("pi.http.fetch", 0, {
+          callAsync(tags["http.fetch"], 0, {
             url,
             method: options?.method,
             headers: options?.headers,
@@ -859,16 +860,16 @@
             signal: options?.signal?.__ref,
           }),
       },
-      getActiveTools: () => call("pi.getActiveTools", 0, null),
-      getAllTools: () => call("pi.getAllTools", 0, null),
-      getSettings: () => call("pi.getSettings", 0, null),
+      getActiveTools: () => call(tags.getActiveTools, 0, null),
+      getAllTools: () => call(tags.getAllTools, 0, null),
+      getSettings: () => call(tags.getSettings, 0, null),
       setActiveTools: (names) => {
-        call("pi.setActiveTools", 0, names);
+        call(tags.setActiveTools, 0, names);
       },
-      getCommands: () => call("pi.getCommands", 0, null),
-      getThinkingLevel: () => orUndefined(call("pi.getThinkingLevel", 0, null)),
+      getCommands: () => call(tags.getCommands, 0, null),
+      getThinkingLevel: () => orUndefined(call(tags.getThinkingLevel, 0, null)),
       setThinkingLevel: (level) => {
-        call("pi.setThinkingLevel", 0, level);
+        call(tags.setThinkingLevel, 0, level);
       },
       events: eventBus,
       registerProvider(name, config) {
@@ -976,18 +977,18 @@
                 : null,
           };
         }
-        call("pi.registerProvider", 0, payload);
+        call(tags.registerProvider, 0, payload);
       },
       unregisterProvider(name) {
-        call("pi.unregisterProvider", 0, name);
+        call(tags.unregisterProvider, 0, name);
       },
       registerMcpServer(name, config) {
-        call("pi.registerMcpServer", 0, { name, config });
+        call(tags.registerMcpServer, 0, { name, config });
       },
       unregisterMcpServer(name) {
-        call("pi.unregisterMcpServer", 0, name);
+        call(tags.unregisterMcpServer, 0, name);
       },
-      getMcpServers: () => call("pi.getMcpServers", 0, null),
+      getMcpServers: () => call(tags.getMcpServers, 0, null),
       registerVirtualModel(model) {
         if (typeof model?.route !== "function") throw new Error("Virtual model must define route().");
         const route = host.register((request, scope) =>
@@ -999,7 +1000,7 @@
             state: result.state,
           })),
         );
-        call("pi.registerVirtualModel", 0, {
+        call(tags.registerVirtualModel, 0, {
           provider: model.provider,
           id: model.id,
           name: model.name,
@@ -1011,7 +1012,7 @@
         });
       },
       unregisterVirtualModel(provider, id) {
-        call("pi.unregisterVirtualModel", 0, { provider, id });
+        call(tags.unregisterVirtualModel, 0, { provider, id });
       },
       registerMessageRenderer(customType, renderer) {
         if (typeof renderer !== "function") throw new Error(`Message renderer "${customType}" must be a function.`);
@@ -1019,7 +1020,7 @@
           const component = renderer(payload.message, payload.options, stubTheme());
           return { componentId: componentFromInstance(component) };
         });
-        call("pi.registerMessageRenderer", 0, { customType, handler });
+        call(tags.registerMessageRenderer, 0, { customType, handler });
       },
       registerEntryRenderer(customType, renderer) {
         if (typeof renderer !== "function") throw new Error(`Entry renderer "${customType}" must be a function.`);
@@ -1027,12 +1028,12 @@
           const component = renderer(payload.entry, payload.options, stubTheme());
           return { componentId: componentFromInstance(component) };
         });
-        call("pi.registerEntryRenderer", 0, { customType, handler });
+        call(tags.registerEntryRenderer, 0, { customType, handler });
       },
       registerMarkdownTransformer(transformer, options) {
         if (typeof transformer !== "function") throw new Error("Markdown transformer must be a function.");
         const handler = host.register((payload) => transformer(payload.markdown, payload.context));
-        call("pi.registerMarkdownTransformer", 0, {
+        call(tags.registerMarkdownTransformer, 0, {
           handler,
           messageTypes: options?.messageTypes ? [...options.messageTypes] : undefined,
         });
@@ -1048,10 +1049,10 @@
           cache.set(name, reply);
           return reply;
         });
-        call("pi.registerToolRenderer", 0, { handler });
+        call(tags.registerToolRenderer, 0, { handler });
       },
-      setModel: (model) => callAsync("pi.setModel", 0, model),
+      setModel: (model) => callAsync(tags.setModel, 0, model),
     };
-    return pi;
+    return pixy;
   };
 })

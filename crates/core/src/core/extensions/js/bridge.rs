@@ -1,9 +1,10 @@
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
 use futures::{FutureExt, StreamExt};
 use pixy_agent::types::{AgentToolResult, ToolExecutionMode};
 use pixy_ai::types::{ThinkingLevel, Tool};
 use pixy_ext_host::BridgeReply;
+use pixy_identity as identity;
 use serde_json::{Value, json};
 
 use crate::core::extensions::{
@@ -18,25 +19,36 @@ use super::{ExtShared, Scope, events, host_io, register};
 
 type Reply = Result<Value, String>;
 
+pub(super) fn bootstrap() -> String {
+    let source = include_str!("api.js");
+    let names = json!({
+        "displayName": identity::APP_DISPLAY_NAME,
+        "onUsage": identity::EXTENSION_ON_USAGE,
+        "registerCommandUsage": identity::EXTENSION_REGISTER_COMMAND_USAGE,
+        "tags": identity::EXTENSION_BRIDGE_TAGS.iter().copied().collect::<BTreeMap<_, _>>(),
+    });
+    format!("((host, global) => {source}(host, global, {names}))")
+}
+
 const REPLAYED: [&str; 18] = [
-    "on",
-    "events.on",
-    "registerTool",
-    "registerCommand",
-    "registerShortcut",
-    "registerFlag",
-    "registerProvider",
-    "registerMcpServer",
-    "registerVirtualModel",
-    "registerMessageRenderer",
-    "registerEntryRenderer",
-    "registerMarkdownTransformer",
-    "registerToolRenderer",
-    "registerComponentHost",
-    "off",
-    "unregisterProvider",
-    "unregisterMcpServer",
-    "unregisterVirtualModel",
+    identity::EXTENSION_BRIDGE_ON,
+    identity::EXTENSION_BRIDGE_EVENTS_ON,
+    identity::EXTENSION_BRIDGE_REGISTER_TOOL,
+    identity::EXTENSION_BRIDGE_REGISTER_COMMAND,
+    identity::EXTENSION_BRIDGE_REGISTER_SHORTCUT,
+    identity::EXTENSION_BRIDGE_REGISTER_FLAG,
+    identity::EXTENSION_BRIDGE_REGISTER_PROVIDER,
+    identity::EXTENSION_BRIDGE_REGISTER_MCP_SERVER,
+    identity::EXTENSION_BRIDGE_REGISTER_VIRTUAL_MODEL,
+    identity::EXTENSION_BRIDGE_REGISTER_MESSAGE_RENDERER,
+    identity::EXTENSION_BRIDGE_REGISTER_ENTRY_RENDERER,
+    identity::EXTENSION_BRIDGE_REGISTER_MARKDOWN_TRANSFORMER,
+    identity::EXTENSION_BRIDGE_REGISTER_TOOL_RENDERER,
+    identity::EXTENSION_BRIDGE_REGISTER_COMPONENT_HOST,
+    identity::EXTENSION_BRIDGE_OFF,
+    identity::EXTENSION_BRIDGE_UNREGISTER_PROVIDER,
+    identity::EXTENSION_BRIDGE_UNREGISTER_MCP_SERVER,
+    identity::EXTENSION_BRIDGE_UNREGISTER_VIRTUAL_MODEL,
 ];
 
 fn text(value: &Value, key: &str) -> Option<String> {
@@ -89,7 +101,7 @@ fn timeout_of(value: &Value) -> Option<Duration> {
 }
 
 pub(super) fn replay(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
-    pi_call(shared, name, arg)
+    extension_call(shared, name, arg)
 }
 
 pub(super) fn dispatch(shared: &Arc<ExtShared>, name: &str, scope: u64, arg: Value) -> BridgeReply {
@@ -100,14 +112,14 @@ pub(super) fn dispatch(shared: &Arc<ExtShared>, name: &str, scope: u64, arg: Val
         return reply;
     }
     match name {
-        "pi.exec" => exec(shared, arg),
+        identity::EXTENSION_BRIDGE_EXEC => exec(shared, arg),
         "ui.select" | "ui.confirm" | "ui.input" | "ui.editor" => {
             ui_prompt(shared, name, scope, arg)
         }
         "ctx.newSession" | "ctx.fork" | "ctx.navigateTree" | "ctx.switchSession" | "ctx.reload" => {
             session_operation(shared, name, scope, arg)
         }
-        "pi.setModel" => {
+        identity::EXTENSION_BRIDGE_SET_MODEL => {
             let shared = shared.clone();
             pending(async move {
                 let model: pixy_ai::types::Model = decode(arg, "model")?;
@@ -242,11 +254,11 @@ fn ui_prompt(shared: &Arc<ExtShared>, name: &str, scope: u64, arg: Value) -> Bri
 }
 
 fn call(shared: &Arc<ExtShared>, name: &str, scope: u64, arg: Value) -> Reply {
-    if let Some(rest) = name.strip_prefix("pi.") {
-        let kept = REPLAYED.contains(&rest).then(|| arg.clone());
-        let reply = pi_call(shared, rest, arg);
+    if name.starts_with(identity::EXTENSION_BRIDGE_PREFIX) {
+        let kept = REPLAYED.contains(&name).then(|| arg.clone());
+        let reply = extension_call(shared, name, arg);
         if let (Ok(value), Some(arg)) = (&reply, kept) {
-            shared.record(rest, arg, value.as_u64());
+            shared.record(name, arg, value.as_u64());
         }
         return reply;
     }
@@ -321,16 +333,16 @@ pub(super) fn signal_of(
     shared.context(scope).ok()?.signal().ok().flatten()
 }
 
-fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
+fn extension_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
     let api = &shared.api();
     match name {
-        "on" => {
+        identity::EXTENSION_BRIDGE_ON => {
             let event = required_text(&arg, "event")?;
             let handler = handler_id(&arg, "handler").ok_or("Missing handler")?;
             let subscription = events::subscribe(shared, &event, handler)?;
             Ok(json!(shared.keep(subscription)))
         }
-        "reportError" => {
+        identity::EXTENSION_BRIDGE_REPORT_ERROR => {
             let runner = shared.api().runner()?;
             runner.report(
                 shared.api().path(),
@@ -339,13 +351,13 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
             );
             Ok(Value::Null)
         }
-        "off" => {
+        identity::EXTENSION_BRIDGE_OFF => {
             if let Some(id) = arg.as_u64() {
                 shared.release(id);
             }
             Ok(Value::Null)
         }
-        "events.emit" => {
+        identity::EXTENSION_BRIDGE_EVENTS_EMIT => {
             let channel = required_text(&arg, "channel")?;
             let data = arg.get("data").cloned().unwrap_or(Value::Null);
             let api = shared.api();
@@ -353,7 +365,7 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
             (shared.spawn)(delivery);
             Ok(Value::Null)
         }
-        "events.on" => {
+        identity::EXTENSION_BRIDGE_EVENTS_ON => {
             let channel = required_text(&arg, "channel")?;
             let handler = handler_id(&arg, "handler").ok_or("Missing handler")?;
             let owner = shared.clone();
@@ -368,9 +380,9 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
             })?;
             Ok(json!(shared.keep(subscription)))
         }
-        "registerTool" => register_tool(shared, arg),
-        "registerCommand" => register_command(shared, arg),
-        "registerShortcut" => {
+        identity::EXTENSION_BRIDGE_REGISTER_TOOL => register_tool(shared, arg),
+        identity::EXTENSION_BRIDGE_REGISTER_COMMAND => register_command(shared, arg),
+        identity::EXTENSION_BRIDGE_REGISTER_SHORTCUT => {
             let shortcut = required_text(&arg, "shortcut")?;
             let handler = handler_id(&arg, "handler").ok_or("Missing handler")?;
             let owner = shared.clone();
@@ -390,7 +402,7 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
             )?;
             Ok(Value::Null)
         }
-        "registerFlag" => {
+        identity::EXTENSION_BRIDGE_REGISTER_FLAG => {
             let name = required_text(&arg, "name")?;
             let kind = match arg.get("type").and_then(Value::as_str) {
                 Some("boolean") => FlagType::Boolean,
@@ -416,12 +428,14 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
             api.register_flag(name, kind, text(&arg, "description"), default)?;
             Ok(Value::Null)
         }
-        "getFlag" => Ok(match api.get_flag(arg.as_str().unwrap_or_default())? {
-            Some(FlagValue::Boolean(value)) => Value::Bool(value),
-            Some(FlagValue::String(value)) => Value::String(value),
-            None => Value::Null,
-        }),
-        "sendMessage" => {
+        identity::EXTENSION_BRIDGE_GET_FLAG => {
+            Ok(match api.get_flag(arg.as_str().unwrap_or_default())? {
+                Some(FlagValue::Boolean(value)) => Value::Bool(value),
+                Some(FlagValue::String(value)) => Value::String(value),
+                None => Value::Null,
+            })
+        }
+        identity::EXTENSION_BRIDGE_SEND_MESSAGE => {
             let message: CustomMessage = decode(
                 arg.get("message").cloned().unwrap_or(Value::Null),
                 "custom message",
@@ -441,7 +455,7 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
             )?;
             Ok(Value::Null)
         }
-        "sendUserMessage" => {
+        identity::EXTENSION_BRIDGE_SEND_USER_MESSAGE => {
             let content: MessageContent = decode(
                 arg.get("content").cloned().unwrap_or(Value::Null),
                 "user message content",
@@ -462,7 +476,7 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
             )?;
             Ok(Value::Null)
         }
-        "appendEntry" => {
+        identity::EXTENSION_BRIDGE_APPEND_ENTRY => {
             let data = match arg.get("data") {
                 None | Some(Value::Null) => None,
                 Some(value) => Some(value.clone()),
@@ -470,17 +484,19 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
             api.append_entry(required_text(&arg, "customType")?, data)?;
             Ok(Value::Null)
         }
-        "setSessionName" => {
+        identity::EXTENSION_BRIDGE_SET_SESSION_NAME => {
             api.set_session_name(arg.as_str().unwrap_or_default())?;
             Ok(Value::Null)
         }
-        "getSessionName" => Ok(api.get_session_name()?.map_or(Value::Null, Value::String)),
-        "setLabel" => {
+        identity::EXTENSION_BRIDGE_GET_SESSION_NAME => {
+            Ok(api.get_session_name()?.map_or(Value::Null, Value::String))
+        }
+        identity::EXTENSION_BRIDGE_SET_LABEL => {
             api.set_label(required_text(&arg, "entryId")?, text(&arg, "label"))?;
             Ok(Value::Null)
         }
-        "getActiveTools" => encode(&api.get_active_tools()?),
-        "getAllTools" => Ok(Value::Array(
+        identity::EXTENSION_BRIDGE_GET_ACTIVE_TOOLS => encode(&api.get_active_tools()?),
+        identity::EXTENSION_BRIDGE_GET_ALL_TOOLS => Ok(Value::Array(
             api.get_all_tools()?
                 .iter()
                 .map(|tool| {
@@ -493,12 +509,12 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
                 })
                 .collect(),
         )),
-        "getSettings" => Ok(Value::Object(api.get_settings()?)),
-        "setActiveTools" => {
+        identity::EXTENSION_BRIDGE_GET_SETTINGS => Ok(Value::Object(api.get_settings()?)),
+        identity::EXTENSION_BRIDGE_SET_ACTIVE_TOOLS => {
             api.set_active_tools(decode(arg, "tool names")?)?;
             Ok(Value::Null)
         }
-        "getCommands" => Ok(Value::Array(
+        identity::EXTENSION_BRIDGE_GET_COMMANDS => Ok(Value::Array(
             api.get_commands()?
                 .into_iter()
                 .map(|command| {
@@ -511,17 +527,17 @@ fn pi_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
                 })
                 .collect(),
         )),
-        "getThinkingLevel" => match api.get_thinking_level()? {
+        identity::EXTENSION_BRIDGE_GET_THINKING_LEVEL => match api.get_thinking_level()? {
             Some(level) => encode(&level),
             None => Ok(Value::Null),
         },
-        "setThinkingLevel" => {
+        identity::EXTENSION_BRIDGE_SET_THINKING_LEVEL => {
             let level: ThinkingLevel = decode(arg, "thinking level")?;
             api.set_thinking_level(level)?;
             Ok(Value::Null)
         }
-        other => register::pi_call(shared, other, arg)
-            .unwrap_or_else(|| Err(format!("Unknown host call \"pi.{other}\""))),
+        other => register::extension_call(shared, other, arg)
+            .unwrap_or_else(|| Err(format!("Unknown host call \"{other}\""))),
     }
 }
 

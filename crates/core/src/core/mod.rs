@@ -27,7 +27,7 @@ pub mod models_store;
 pub mod nested_tool_calls;
 pub mod output_guard;
 pub mod package_manager;
-pub mod pi_manifest;
+pub mod pixy_manifest;
 pub mod preferred_providers;
 pub mod project_trust;
 pub mod prompt_templates;

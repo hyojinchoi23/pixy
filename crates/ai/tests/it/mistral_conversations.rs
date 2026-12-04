@@ -171,7 +171,10 @@ async fn serializes_sdk_style_payloads_to_the_mistral_wire_format() {
     assert_eq!(request.headers["accept"], "text/event-stream");
     assert_eq!(request.headers["x-affinity"], "session-1");
     assert_eq!(request.headers["x-custom"], "value");
-    assert!(request.headers["user-agent"].starts_with("pi/"));
+    assert!(
+        request.headers["user-agent"]
+            .starts_with(pixy_identity::PROVIDER_USER_AGENT_VERSION_PREFIX)
+    );
     let seen = hooks.seen.lock().expect("seen").clone().expect("payload");
     assert_eq!(seen["maxTokens"], 123);
     assert_eq!(seen["promptMode"], "reasoning");

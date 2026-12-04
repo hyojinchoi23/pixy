@@ -97,14 +97,25 @@ export function renderRust(entries) {
     const separator = declaration.length + 1 + literal.length > 100 ? '\n    ' : ' ';
     return declaration + separator + literal + '\n';
   }).join('');
+  const bridgeTags = entries.filter(({ id, kind }) => kind === 'bridgeTag' && !id.endsWith('.prefix')).map(({ id }) => {
+    const key = rustString(id.slice('extension.bridge.'.length));
+    const constant = rustName(id);
+    const inline = `(${key}, ${constant})`;
+    return inline.length <= 60 ? `    ${inline},` : `    (\n        ${key},\n        ${constant},\n    ),`;
+  });
+  const bridgeTable = bridgeTags.length === 0 ? '' : `
+pub const EXTENSION_BRIDGE_TAGS: &[(&str, &str)] = &[
+${bridgeTags.join('\n')}
+];
+`;
   const envKeys = entries.filter(({ kind }) => kind === 'envKey').map(({ id }) => {
     const name = id.slice('env.'.length);
     return [name[0].toUpperCase() + name.slice(1), rustName(id)];
   });
-  if (envKeys.length === 0) return constants;
+  if (envKeys.length === 0) return constants + bridgeTable;
   const variants = envKeys.map(([variant]) => `    ${variant},`).join('\n');
   const keyNames = envKeys.map(([variant, constant]) => `            Self::${variant} => ${constant},`).join('\n');
-  return `pub mod product_env;\n\n${constants}\n#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+  return `pub mod product_env;\n\n${constants}${bridgeTable}\n#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EnvKey {
 ${variants}
 }

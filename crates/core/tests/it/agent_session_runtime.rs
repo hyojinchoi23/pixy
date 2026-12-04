@@ -855,7 +855,7 @@ async fn runs_before_session_invalidate_after_session_shutdown_and_before_rebind
     );
     assert_eq!(
         old_session.extension_runner().create_context().cwd(),
-        Err("This extension ctx is stale after session replacement or reload. Do not use a captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().".to_owned())
+        Err("This extension ctx is stale after session replacement or reload. Do not use a captured pixy or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), or ctx.reload(). For newSession, fork, and switchSession, move post-replacement work into withSession and use the ctx passed to withSession. For reload, do not use the old ctx after await ctx.reload().".to_owned())
     );
     runtime.set_before_session_invalidate(None);
     runtime.set_rebind_session(None);
@@ -1198,8 +1198,8 @@ async fn js_new_session_setup_sees_only_the_new_session_and_with_session_runs_in
     std::fs::write(
         &path,
         r#"
-        export default function (pi) {
-            pi.registerCommand("fresh", { handler: async (_args, ctx) => {
+        export default function (pixy) {
+            pixy.registerCommand("fresh", { handler: async (_args, ctx) => {
                 await ctx.newSession({
                     setup: async (manager) => {
                         manager.appendCustomEntry("seed", { n: 1 });

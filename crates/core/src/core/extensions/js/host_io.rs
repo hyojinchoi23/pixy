@@ -1,12 +1,12 @@
-//! Pixy plugin API brokers `pi.fs` and `pi.http`.
+//! Pixy plugin API brokers `pixy.fs` and `pixy.http`.
 //!
-//! `pi.fs.readFile(path, { encoding })`, `writeFile(path, data, { encoding, flag })`, `readdir(path)`,
+//! `pixy.fs.readFile(path, { encoding })`, `writeFile(path, data, { encoding, flag })`, `readdir(path)`,
 //! `stat(path)`, `exists(path)`, `mkdir(path, { recursive })` and `rm(path, { recursive, force })`
 //! resolve relative paths against the session working directory and reject empty paths. Encodings are
 //! `"utf8"` (default) and `"base64"`; flags are `"w"` (default), `"a"`, `"wx"` and `"ax"`. A file is
 //! limited to 16 MiB, measured on the bytes actually read or written.
 //!
-//! `pi.http.fetch(url, { method, headers, body, encoding, timeout })` uses the session proxy, CA and idle
+//! `pixy.http.fetch(url, { method, headers, body, encoding, timeout })` uses the session proxy, CA and idle
 //! settings. It takes at most 30 s (`timeout` can only lower that), returns `{ status, ok, headers, body }`
 //! with the body capped at 4 MiB, and drops credential headers when a redirect leaves the origin.
 //!
@@ -27,6 +27,7 @@ use pixy_ai::utils::http::{
     redirected_request,
 };
 use pixy_ext_host::BridgeReply;
+use pixy_identity as identity;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
@@ -42,8 +43,9 @@ pub(super) const HTTP_BODY_LIMIT: usize = 4 * 1024 * 1024;
 pub(super) const HTTP_TIMEOUT_MS: u64 = 30_000;
 
 pub(super) fn dispatch(shared: &Arc<ExtShared>, name: &str, arg: &Value) -> Option<BridgeReply> {
-    let operation = name.strip_prefix("pi.fs.");
-    if operation.is_none() && name != "pi.http.fetch" {
+    if !name.starts_with(identity::EXTENSION_BRIDGE_FS_PREFIX)
+        && name != identity::EXTENSION_BRIDGE_HTTP_FETCH
+    {
         return None;
     }
     let shared = shared.clone();
@@ -59,7 +61,7 @@ pub(super) fn dispatch(shared: &Arc<ExtShared>, name: &str, arg: &Value) -> Opti
                 return Err(ABORTED.to_owned());
             }
             match name.as_str() {
-                "pi.http.fetch" => match token {
+                identity::EXTENSION_BRIDGE_HTTP_FETCH => match token {
                     Some(token) => tokio::select! {
                         biased;
                         () = token.cancelled() => Err(ABORTED.to_owned()),
@@ -67,15 +69,7 @@ pub(super) fn dispatch(shared: &Arc<ExtShared>, name: &str, arg: &Value) -> Opti
                     },
                     None => http_fetch(&shared, &arg).await,
                 },
-                other => {
-                    fs_call(
-                        &shared,
-                        other.trim_start_matches("pi.fs."),
-                        &arg,
-                        token.as_ref(),
-                    )
-                    .await
-                }
+                other => fs_call(&shared, other, &arg, token.as_ref()).await,
             }
         }
         .boxed(),
@@ -126,7 +120,7 @@ async fn fs_call(
 ) -> Reply {
     let path = resolve_path(shared.environment().cwd(), arg)?;
     match operation {
-        "readFile" => {
+        identity::EXTENSION_BRIDGE_FS_READ_FILE => {
             let encoding = encoding_of(arg)?;
             let file = tokio::fs::File::open(&path)
                 .await
@@ -144,7 +138,7 @@ async fn fs_call(
                 _ => String::from_utf8_lossy(&bytes).into_owned(),
             }))
         }
-        "writeFile" => {
+        identity::EXTENSION_BRIDGE_FS_WRITE_FILE => {
             let data = text(arg, "data").ok_or("The data must be a string")?;
             let bytes = match encoding_of(arg)? {
                 "base64" => base64::engine::general_purpose::STANDARD
@@ -197,7 +191,7 @@ async fn fs_call(
                 .await
                 .map_err(|error| io_error("write", &path, &error))?
         }
-        "readdir" => {
+        identity::EXTENSION_BRIDGE_FS_READDIR => {
             let mut entries = tokio::fs::read_dir(&path)
                 .await
                 .map_err(|error| io_error("list", &path, &error))?;
@@ -212,7 +206,7 @@ async fn fs_call(
             names.sort();
             Ok(json!(names))
         }
-        "stat" => {
+        identity::EXTENSION_BRIDGE_FS_STAT => {
             let metadata = tokio::fs::metadata(&path)
                 .await
                 .map_err(|error| io_error("stat", &path, &error))?;
@@ -228,10 +222,10 @@ async fn fs_call(
                 "mtimeMs": modified,
             }))
         }
-        "exists" => Ok(Value::Bool(
+        identity::EXTENSION_BRIDGE_FS_EXISTS => Ok(Value::Bool(
             tokio::fs::try_exists(&path).await.unwrap_or(false),
         )),
-        "mkdir" => {
+        identity::EXTENSION_BRIDGE_FS_MKDIR => {
             let recursive = arg
                 .get("recursive")
                 .and_then(Value::as_bool)
@@ -244,7 +238,7 @@ async fn fs_call(
             created.map_err(|error| io_error("create directory", &path, &error))?;
             Ok(Value::Null)
         }
-        "rm" => {
+        identity::EXTENSION_BRIDGE_FS_RM => {
             let recursive = arg
                 .get("recursive")
                 .and_then(Value::as_bool)
@@ -275,7 +269,7 @@ async fn fs_call(
                 Err(error) => Err(io_error("remove", &path, &error)),
             }
         }
-        other => Err(format!("Unknown host call \"pi.fs.{other}\"")),
+        other => Err(format!("Unknown host call \"{other}\"")),
     }
 }
 

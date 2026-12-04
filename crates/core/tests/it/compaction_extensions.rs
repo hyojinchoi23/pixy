@@ -321,8 +321,8 @@ async fn js_extension_compacts_the_real_session_and_gets_the_completion_callback
     std::fs::write(
         &path,
         r#"
-        export default function (pi) {
-            pi.registerCommand("compact-now", { handler: async (args, ctx) => {
+        export default function (pixy) {
+            pixy.registerCommand("compact-now", { handler: async (args, ctx) => {
                 ctx.compact({
                     customInstructions: args || undefined,
                     onComplete: (result) => ctx.ui.notify(`done:${result.summary.length > 0}`),
@@ -367,8 +367,8 @@ async fn js_extension_reads_the_session_model_registry() {
     std::fs::write(
         &path,
         r#"
-        export default function (pi) {
-            pi.registerCommand("models", { handler: async (_args, ctx) => {
+        export default function (pixy) {
+            pixy.registerCommand("models", { handler: async (_args, ctx) => {
                 const all = ctx.modelRegistry.getAll();
                 const first = all[0];
                 const found = ctx.modelRegistry.find(first.provider, first.id);

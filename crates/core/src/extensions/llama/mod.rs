@@ -104,7 +104,7 @@ async fn configured_client(
 }
 
 struct Manager {
-    pi: ExtensionAPI,
+    extension_api: ExtensionAPI,
     ctx: ExtensionCommandContext,
     controller: LlamaProviderController,
     fetch: FetchSource,
@@ -132,7 +132,7 @@ impl Manager {
         )
         .await
         .unwrap_or_else(|_| Err(client::TIMEOUT_MESSAGE.to_owned()))?;
-        self.pi
+        self.extension_api
             .register_native_provider(self.controller.provider())?;
         Ok(current)
     }
@@ -465,26 +465,26 @@ impl Manager {
 pub fn create_llama_extension(
     options: LlamaExtensionOptions,
 ) -> impl Fn(ExtensionAPI) -> ExtensionResult<()> {
-    move |pi: ExtensionAPI| {
+    move |extension_api: ExtensionAPI| {
         let mut fetch = FetchSource::new(options.fetch.clone());
         if let Some(http) = options.http.clone() {
             fetch = fetch.with_http(http);
         }
-        let env_api = pi.clone();
+        let env_api = extension_api.clone();
         let env: EnvLookup = Arc::new(move |name| env_api.env(name).ok().flatten());
         let controller = create_llama_provider(fetch.clone(), env);
-        pi.register_native_provider(controller.provider())?;
+        extension_api.register_native_provider(controller.provider())?;
 
-        let command_pi = pi.clone();
+        let command_extension_api = extension_api.clone();
         let hugging_face_url = options.hugging_face_url.clone();
         let ui_factory = options.ui.clone();
-        pi.register_command(
+        extension_api.register_command(
             "llama",
             CommandOptions {
                 description: Some("Manage llama.cpp router models".to_owned()),
                 get_argument_completions: None,
                 handler: Arc::new(move |(_args, ctx): (String, ExtensionCommandContext)| {
-                    let pi = command_pi.clone();
+                    let extension_api = command_extension_api.clone();
                     let controller = controller.clone();
                     let fetch = fetch.clone();
                     let hugging_face_url = hugging_face_url.clone();
@@ -506,7 +506,7 @@ pub fn create_llama_extension(
                             None => Arc::new(PromptLlamaUi::new(ctx.session.ui()?)),
                         };
                         let manager = Manager {
-                            pi,
+                            extension_api,
                             ctx: ctx.clone(),
                             controller,
                             fetch,

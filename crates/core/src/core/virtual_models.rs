@@ -9,9 +9,10 @@ use super::{
     extensions::VirtualModelDefinition, messages::AgentMessage, session_manager::SessionEntry,
 };
 
-pub const VIRTUAL_MODEL_API: &str = "pi-virtual";
-
-pub const VIRTUAL_MODEL_STATE_ENTRY: &str = "pi.virtual-model-state";
+pub use pixy_identity::{
+    EXTENSION_VIRTUAL_MODEL_API as VIRTUAL_MODEL_API,
+    SESSION_VIRTUAL_MODEL_STATE as VIRTUAL_MODEL_STATE_ENTRY,
+};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

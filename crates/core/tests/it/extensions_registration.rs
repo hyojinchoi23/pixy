@@ -17,6 +17,7 @@ use pixy_core::core::{
     extensions::*, messages::AgentMessage, provider_composer::ProviderConfigInput,
     session_environment::SessionEnvironment,
 };
+use pixy_identity::{EXTENSION_AI_MODULE, EXTENSION_VIRTUAL_MODEL_API};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -86,10 +87,10 @@ fn model_json() -> Value {
 }
 
 const PROVIDER_EXTENSION: &str = r#"
-import { AssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { AssistantMessageEventStream } from "$AI_MODULE";
 
-export default function (pi) {
-  pi.registerProvider("custom", {
+export default function (pixy) {
+  pixy.registerProvider("custom", {
     baseUrl: "https://example.test",
     apiKey: "test-key",
     api: "custom-api",
@@ -138,7 +139,10 @@ export default function (pi) {
 
 #[tokio::test]
 async fn register_provider_passes_models_stream_and_oauth_to_the_core() {
-    let (_dir, path) = write_temp("provider.ts", PROVIDER_EXTENSION);
+    let (_dir, path) = write_temp(
+        "provider.ts",
+        &PROVIDER_EXTENSION.replace("$AI_MODULE", EXTENSION_AI_MODULE),
+    );
     let result = load(&path);
     let providers = bind_providers(&result.runner).await;
     let registered = providers.registered.lock().clone();
@@ -219,7 +223,10 @@ impl AuthInteraction for Interaction {
 
 #[tokio::test]
 async fn oauth_login_refresh_and_api_key_run_through_the_extension() {
-    let (_dir, path) = write_temp("provider.ts", PROVIDER_EXTENSION);
+    let (_dir, path) = write_temp(
+        "provider.ts",
+        &PROVIDER_EXTENSION.replace("$AI_MODULE", EXTENSION_AI_MODULE),
+    );
     let result = load(&path);
     let providers = bind_providers(&result.runner).await;
     let oauth = providers.registered.lock()[0].1.oauth.clone().unwrap();
@@ -256,8 +263,8 @@ async fn oauth_login_refresh_and_api_key_run_through_the_extension() {
 async fn a_stream_that_throws_ends_with_an_error_event() {
     let (_dir, path) = write_temp(
         "provider.ts",
-        r#"export default function (pi) {
-  pi.registerProvider("broken", {
+        r#"export default function (pixy) {
+  pixy.registerProvider("broken", {
     baseUrl: "https://example.test", apiKey: "k", api: "broken-api",
     models: [{ id: "b", name: "B", reasoning: false, input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 10, maxTokens: 10 }],
@@ -293,11 +300,11 @@ async fn a_stream_that_throws_ends_with_an_error_event() {
 async fn unregister_provider_reaches_the_core() {
     let (_dir, path) = write_temp(
         "unregister.ts",
-        r#"export default function (pi) {
-  pi.registerProvider("gone", { baseUrl: "https://example.test", apiKey: "k", api: "openai-completions",
+        r#"export default function (pixy) {
+  pixy.registerProvider("gone", { baseUrl: "https://example.test", apiKey: "k", api: "openai-completions",
     models: [{ id: "g", name: "G", reasoning: false, input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 10, maxTokens: 10 }] });
-  pi.registerCommand("drop", { handler: async () => { pi.unregisterProvider("other"); } });
+  pixy.registerCommand("drop", { handler: async () => { pixy.unregisterProvider("other"); } });
 }"#,
     );
     let result = load(&path);
@@ -317,12 +324,12 @@ async fn unregister_provider_reaches_the_core() {
 async fn mcp_servers_register_and_list() {
     let (_dir, path) = write_temp(
         "mcp.ts",
-        r#"export default function (pi) {
-  pi.registerMcpServer("docs", { url: "https://mcp.example.test/docs" });
-  pi.registerMcpServer("local", { command: "node", args: ["server.js"] });
-  pi.unregisterMcpServer("local");
-  pi.registerCommand("servers", { handler: async () => {
-    pi.appendEntry("servers", pi.getMcpServers().map((server) => server.name));
+        r#"export default function (pixy) {
+  pixy.registerMcpServer("docs", { url: "https://mcp.example.test/docs" });
+  pixy.registerMcpServer("local", { command: "node", args: ["server.js"] });
+  pixy.unregisterMcpServer("local");
+  pixy.registerCommand("servers", { handler: async () => {
+    pixy.appendEntry("servers", pixy.getMcpServers().map((server) => server.name));
   } });
 }"#,
     );
@@ -338,7 +345,7 @@ async fn mcp_servers_register_and_list() {
 async fn invalid_mcp_config_is_a_load_error() {
     let (_dir, path) = write_temp(
         "mcp.ts",
-        r#"export default function (pi) { pi.registerMcpServer("bad", { nothing: true }); }"#,
+        r#"export default function (pixy) { pixy.registerMcpServer("bad", { nothing: true }); }"#,
     );
     let result = load_extensions(
         std::slice::from_ref(&path),
@@ -356,8 +363,8 @@ async fn invalid_mcp_config_is_a_load_error() {
 async fn virtual_models_route_through_the_extension() {
     let (_dir, path) = write_temp(
         "virtual.ts",
-        r#"export default function (pi) {
-  pi.registerVirtualModel({
+        r#"export default function (pixy) {
+  pixy.registerVirtualModel({
     provider: "router", id: "auto", name: "Auto", thinkingLevels: ["off", "high"], contextWindow: 5000,
     route(request, ctx) {
       const target = { ...request.model, id: "physical", api: "openai-completions", provider: "real" };
@@ -377,7 +384,7 @@ async fn virtual_models_route_through_the_extension() {
     assert_eq!(definition.thinking_levels.as_ref().unwrap().len(), 2);
     let mut virtual_model = model_json();
     virtual_model["id"] = json!("auto");
-    virtual_model["api"] = json!("pi-virtual");
+    virtual_model["api"] = json!(EXTENSION_VIRTUAL_MODEL_API);
     let request = ModelRouteRequest {
         model: Arc::new(serde_json::from_value(virtual_model).unwrap()),
         thinking_level: pixy_ai::types::ThinkingLevel::Off,
@@ -404,13 +411,13 @@ async fn virtual_models_route_through_the_extension() {
 const RENDERER_EXTENSION: &str = r#"
 const Text = (text) => ({ render: () => [text], invalidate() {} });
 
-export default function (pi) {
-  pi.registerMessageRenderer("note", (message, options, theme) => Text(" " + theme.fg("accent", `${message.content}:${options.expanded}`)));
-  pi.registerEntryRenderer("entry", (entry) => Text("entry " + entry.customType));
-  pi.registerMarkdownTransformer((markdown, context) => `${context.messageType}|${markdown.toUpperCase()}`, {
+export default function (pixy) {
+  pixy.registerMessageRenderer("note", (message, options, theme) => Text(" " + theme.fg("accent", `${message.content}:${options.expanded}`)));
+  pixy.registerEntryRenderer("entry", (entry) => Text("entry " + entry.customType));
+  pixy.registerMarkdownTransformer((markdown, context) => `${context.messageType}|${markdown.toUpperCase()}`, {
     messageTypes: ["assistant", "custom"],
   });
-  pi.registerToolRenderer((toolName) =>
+  pixy.registerToolRenderer((toolName) =>
     toolName === "echo"
       ? {
           renderCall: (args) => Text(`call ${args.value}`),
@@ -418,7 +425,7 @@ export default function (pi) {
         }
       : undefined,
   );
-  pi.registerTool({
+  pixy.registerTool({
     name: "echo", label: "Echo", description: "Echo", parameters: { type: "object", properties: {} },
     execute: async () => ({ content: [{ type: "text", text: "ok" }] }),
     renderCall: (args) => ({ render: () => [], invalidate() {} }),
@@ -536,9 +543,9 @@ const BUILT_IN_OVERRIDE_EXTENSION: &str = r#"
 const Text = (text) => ({ render: () => [text], invalidate() {} });
 const parameters = { type: "object", properties: { path: { type: "string" } }, required: ["path"] };
 
-export default function (pi) {
+export default function (pixy) {
   for (const name of ["read", "bash"]) {
-    pi.registerTool({
+    pixy.registerTool({
       name, label: name, description: `${name} tool`, parameters,
       execute: async () => ({ content: [{ type: "text", text: "ok" }] }),
       renderCall: (args, theme) => Text(theme.fg("accent", `${name} ${args.path}`)),
@@ -569,9 +576,9 @@ async fn tools_registered_under_a_built_in_name_carry_their_renderers() {
 }
 
 const FOOTER_EXTENSION: &str = r#"
-export default function (pi) {
+export default function (pixy) {
   let enabled = false;
-  pi.registerCommand("footer", { handler: async (_args, ctx) => {
+  pixy.registerCommand("footer", { handler: async (_args, ctx) => {
     enabled = !enabled;
     if (enabled) {
       ctx.ui.setFooter((tui, theme, data) => ({ dispose() {}, invalidate() {}, render: () => ["footer"] }));
@@ -612,8 +619,8 @@ async fn ui_components_reach_the_ui_context_as_lines() {
     let (_dir, path) = write_temp(
         "ui.ts",
         r#"const Text = (text) => ({ render: () => [text], invalidate() {} });
-export default function (pi) {
-  pi.registerCommand("ui", { handler: async (_args, ctx) => {
+export default function (pixy) {
+  pixy.registerCommand("ui", { handler: async (_args, ctx) => {
     ctx.ui.setFooter((tui, theme, data) => Text("footer " + data.getGitBranch()));
     ctx.ui.setHeader(() => ({ render: () => [], invalidate() {} }));
     ctx.ui.setWidget("w", (tui, theme) => Text("widget"), { placement: "belowEditor" });
@@ -707,8 +714,8 @@ async fn run_command(result: &LoadedExtensionPaths, name: &str) {
 async fn custom_ui_completes_once_from_the_component_done_callback() {
     let (_dir, path) = write_temp(
         "custom.ts",
-        r#"export default function (pi) {
-  pi.registerCommand("ask", { handler: async (_args, ctx) => {
+        r#"export default function (pixy) {
+  pixy.registerCommand("ask", { handler: async (_args, ctx) => {
     const seen = [];
     const result = await ctx.ui.custom((tui, theme, kb, done) => ({
       render: () => ["ask"],
@@ -763,13 +770,13 @@ async fn registry_runtime(runner: &ExtensionRunner) {
 }
 
 const CATALOG_EXTENSION: &str = r#"
-import { AssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { AssistantMessageEventStream } from "$AI_MODULE";
 
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const chat = (id) => ({ id, name: id, reasoning: true, input: ["text"], cost, contextWindow: 1000, maxTokens: 100 });
 
-export default function (pi) {
-  pi.registerProvider("openai-codex", {
+export default function (pixy) {
+  pixy.registerProvider("openai-codex", {
     baseUrl: "https://codex.test", apiKey: "codex-key", api: "codex-test",
     models: [chat("gpt-5.6-sol"), chat("gpt-5.6-terra"), chat("gpt-5.6-luna")],
     streamSimple(model, context, options) {
@@ -785,7 +792,7 @@ export default function (pi) {
       return stream;
     },
   });
-  pi.registerProvider("typesafe", {
+  pixy.registerProvider("typesafe", {
     baseUrl: "https://typesafe.test", apiKey: "ts-key",
     models: [{ type: "classifier", id: "jev-latest", name: "Jev", api: "typesafe-test", input: ["text"], cost, contextWindow: 1000 }],
     classifiers: {
@@ -802,7 +809,7 @@ export default function (pi) {
       },
     },
   });
-  pi.registerCommand("probe", { handler: async (_args, ctx) => {
+  pixy.registerCommand("probe", { handler: async (_args, ctx) => {
     const registry = ctx.modelRegistry;
     const sol = registry.find("openai-codex", "gpt-5.6-sol");
     const reply = await registry.complete(sol, { messages: [{ role: "user", content: "hi", timestamp: 1 }] });
@@ -823,7 +830,7 @@ fn route_request(prompt: &str) -> ModelRouteRequest {
     let mut model = model_json();
     model["id"] = json!("auto");
     model["provider"] = json!("jev");
-    model["api"] = json!("pi-virtual");
+    model["api"] = json!(EXTENSION_VIRTUAL_MODEL_API);
     ModelRouteRequest {
         signal: None,
         model: Arc::new(serde_json::from_value(model).unwrap()),
@@ -873,8 +880,8 @@ const choosePlanningModel = async (request, ctx) => {
   return answer?.type === "choice" && (answer.probabilities.complex ?? 0) >= 0.5 ? SOL : TERRA;
 };
 
-export default function (pi) {
-  pi.registerVirtualModel({
+export default function (pixy) {
+  pixy.registerVirtualModel({
     provider: "jev",
     id: "auto",
     name: "Auto (Jev)",
@@ -895,7 +902,10 @@ export default function (pi) {
 
 #[tokio::test]
 async fn virtual_model_routes_with_the_real_registry_and_a_registered_classifier() {
-    let (_dir, catalog) = write_temp("catalog.ts", CATALOG_EXTENSION);
+    let (_dir, catalog) = write_temp(
+        "catalog.ts",
+        &CATALOG_EXTENSION.replace("$AI_MODULE", EXTENSION_AI_MODULE),
+    );
     let (_router_dir, router) = write_temp("router.ts", ROUTER_EXTENSION);
     let result = load_extensions(&[catalog, router], Path::new("/work"), &environment());
     assert!(result.errors.is_empty(), "{:?}", result.errors);
@@ -957,7 +967,10 @@ async fn virtual_model_routes_with_the_real_registry_and_a_registered_classifier
 
 #[tokio::test]
 async fn model_registry_completes_classifies_and_resolves_auth() {
-    let (_dir, catalog) = write_temp("catalog.ts", CATALOG_EXTENSION);
+    let (_dir, catalog) = write_temp(
+        "catalog.ts",
+        &CATALOG_EXTENSION.replace("$AI_MODULE", EXTENSION_AI_MODULE),
+    );
     let result = load(&catalog);
     registry_runtime(&result.runner).await;
     let ui = NoteUi::new(Vec::new());
@@ -991,8 +1004,8 @@ async fn provider_images_classifiers_models_refresh_and_oauth_modification() {
         "refresh.ts",
         r#"const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const chat = (id, name) => ({ id, name, reasoning: false, input: ["text"], cost, contextWindow: 10, maxTokens: 10 });
-export default function (pi) {
-  pi.registerProvider("fresh", {
+export default function (pixy) {
+  pixy.registerProvider("fresh", {
     baseUrl: "https://fresh.test", api: "openai-completions",
     models: [chat("old", "Old")],
     async refreshModels(context) {
@@ -1112,8 +1125,8 @@ async fn unregistering_a_provider_does_not_block_on_another_providers_model_hook
         "modify.ts",
         r#"const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const chat = (id, name) => ({ id, name, reasoning: false, input: ["text"], cost, contextWindow: 10, maxTokens: 10 });
-export default function (pi) {
-  pi.registerProvider("fresh", {
+export default function (pixy) {
+  pixy.registerProvider("fresh", {
     baseUrl: "https://fresh.test", api: "openai-completions",
     models: [chat("old", "Old")],
     async refreshModels() { return [chat("new", "New")]; },
@@ -1125,8 +1138,8 @@ export default function (pi) {
       modifyModels: (models, credentials) => models.map((model) => ({ ...model, name: model.name + " @" + credentials.access })),
     },
   });
-  pi.registerProvider("other", { baseUrl: "https://other.test", api: "openai-completions", models: [chat("o", "Other")] });
-  pi.registerCommand("drop", { handler: async () => { pi.unregisterProvider("other"); } });
+  pixy.registerProvider("other", { baseUrl: "https://other.test", api: "openai-completions", models: [chat("o", "Other")] });
+  pixy.registerCommand("drop", { handler: async () => { pixy.unregisterProvider("other"); } });
 }"#,
     );
     let result = load(&path);
@@ -1221,8 +1234,8 @@ async fn published_models_are_stored_and_restored_in_a_new_session() {
         format!(
             r#"const cost = {{ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }};
 const chat = (id, name) => ({{ id, name, reasoning: false, input: ["text"], cost, contextWindow: 10, maxTokens: 10 }});
-export default function (pi) {{
-  pi.registerProvider("remote", {{
+export default function (pixy) {{
+  pixy.registerProvider("remote", {{
     baseUrl: "https://remote.test", api: "openai-completions",
     models: [chat("builtin", "Builtin")],
     async refreshModels(context) {{ {refresh} }},
@@ -1312,14 +1325,14 @@ async fn rebinding_replays_unregistrations_in_order() {
         r#"const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 const config = { baseUrl: "https://x.test", apiKey: "k", api: "openai-completions",
   models: [{ id: "m", name: "M", reasoning: false, input: ["text"], cost, contextWindow: 10, maxTokens: 10 }] };
-export default function (pi) {
-  pi.registerProvider("gone", config);
-  pi.registerProvider("kept", config);
-  pi.unregisterProvider("gone");
-  pi.registerMcpServer("old", { url: "https://mcp.test/old" });
-  pi.registerMcpServer("new", { url: "https://mcp.test/new" });
-  pi.unregisterMcpServer("old");
-  const off = pi.on("input", () => ({ action: "handled" }));
+export default function (pixy) {
+  pixy.registerProvider("gone", config);
+  pixy.registerProvider("kept", config);
+  pixy.unregisterProvider("gone");
+  pixy.registerMcpServer("old", { url: "https://mcp.test/old" });
+  pixy.registerMcpServer("new", { url: "https://mcp.test/new" });
+  pixy.unregisterMcpServer("old");
+  const off = pixy.on("input", () => ({ action: "handled" }));
   off();
 }"#,
     );
@@ -1361,8 +1374,8 @@ async fn rebinding_discards_the_previous_sessions_live_system_prompt_options() {
         "prompt-options.ts",
         r#"
 let previous;
-export default function (pi) {
-  pi.registerCommand("options", {
+export default function (pixy) {
+  pixy.registerCommand("options", {
     handler: (args, ctx) => {
       if (args === "remember") {
         previous = ctx.getSystemPromptOptions();
@@ -1423,12 +1436,15 @@ export default function (pi) {
 #[tokio::test]
 async fn retries_failed_system_prompt_option_updates_without_losing_edits() {
     use pixy_ext_host::{BridgeReply, HostOptions, JsHost, Limits};
+    use pixy_identity::{
+        EXTENSION_BRIDGE_REGISTER_COMMAND, EXTENSION_BRIDGE_REGISTER_COMPONENT_HOST,
+    };
 
     let (_dir, path) = write_temp(
         "retry-options.js",
         r#"
-export default function (pi) {
-  pi.registerCommand("options", {
+export default function (pixy) {
+  pixy.registerCommand("options", {
     handler: (args, ctx) => {
       const options = ctx.getSystemPromptOptions();
       if (args === "edit") {
@@ -1445,14 +1461,23 @@ export default function (pi) {
     let recorded = attempts.clone();
     let registered = command.clone();
     let runtime = tokio::runtime::Handle::current();
+    let source = include_str!("../../src/core/extensions/js/api.js");
+    let names = json!({
+        "tags": {
+            "registerCommand": EXTENSION_BRIDGE_REGISTER_COMMAND,
+            "registerComponentHost": EXTENSION_BRIDGE_REGISTER_COMPONENT_HOST,
+        },
+    });
     let host = JsHost::start(HostOptions {
         limits: Limits::default(),
-        bootstrap: include_str!("../../src/core/extensions/js/api.js").to_owned(),
+        bootstrap: format!("((host, global) => {source}(host, global, {names}))"),
         modules: Vec::new(),
         bridge: Arc::new(move |name, _, arg| {
             BridgeReply::Ready(match name {
-                "systemPrompt.registerReset" | "pi.registerComponentHost" => Ok(Value::Null),
-                "pi.registerCommand" => {
+                "systemPrompt.registerReset" | EXTENSION_BRIDGE_REGISTER_COMPONENT_HOST => {
+                    Ok(Value::Null)
+                }
+                EXTENSION_BRIDGE_REGISTER_COMMAND => {
                     *registered.lock() = arg["handler"].as_u64();
                     Ok(Value::Null)
                 }
@@ -1536,9 +1561,9 @@ impl pixy_ai::types::StreamHooks for PayloadHooks {
 async fn extension_streams_receive_the_payload_response_and_event_hooks() {
     let (_dir, path) = write_temp(
         "hooks.ts",
-        r#"import { AssistantMessageEventStream } from "@earendil-works/pi-ai";
-export default function (pi) {
-  pi.registerProvider("hooked", { baseUrl: "https://x.test", apiKey: "k", api: "hooked-api",
+        &r#"import { AssistantMessageEventStream } from "$AI_MODULE";
+export default function (pixy) {
+  pixy.registerProvider("hooked", { baseUrl: "https://x.test", apiKey: "k", api: "hooked-api",
     models: [{ id: "m", name: "M", reasoning: false, input: ["text"],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 10, maxTokens: 10 }],
     streamSimple(model, context, options) {
@@ -1556,7 +1581,8 @@ export default function (pi) {
       })();
       return stream;
     } });
-}"#,
+}"#
+        .replace("$AI_MODULE", EXTENSION_AI_MODULE),
     );
     let result = load(&path);
     let providers = bind_providers(&result.runner).await;
@@ -1597,12 +1623,12 @@ async fn tool_renderers_chain_through_next_within_and_across_extensions() {
     let (_a, first) = write_temp(
         "first.ts",
         r#"const Text = (text) => ({ render: () => [text], invalidate() {} });
-export default function (pi) {
-  pi.registerToolRenderer((name, next) => {
+export default function (pixy) {
+  pixy.registerToolRenderer((name, next) => {
     const previous = next();
     return name === "echo" ? { renderCall: (args, theme, ctx) => Text("B>" + previous.renderCall(args, theme, ctx).render(30)[0].trim()) } : previous;
   });
-  pi.registerToolRenderer((name, next) => {
+  pixy.registerToolRenderer((name, next) => {
     const previous = next();
     return name === "echo" ? { renderCall: (args, theme, ctx) => Text("C>" + previous.renderCall(args, theme, ctx).render(30)[0].trim()) } : previous;
   });
@@ -1611,8 +1637,8 @@ export default function (pi) {
     let (_b, second) = write_temp(
         "second.ts",
         r#"const Text = (text) => ({ render: () => [text], invalidate() {} });
-export default function (pi) {
-  pi.registerToolRenderer((name) => name === "echo" ? { renderCall: (args) => Text("A:" + args.value) } : undefined);
+export default function (pixy) {
+  pixy.registerToolRenderer((name) => name === "echo" ? { renderCall: (args) => Text("A:" + args.value) } : undefined);
 }"#,
     );
     let result = load_extensions(&[first, second], Path::new("/work"), &environment());

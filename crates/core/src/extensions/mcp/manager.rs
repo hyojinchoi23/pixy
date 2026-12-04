@@ -152,7 +152,7 @@ impl Ext {
         if !needs_codemode && !needs_tool_search {
             return;
         }
-        let tools = self.pi.get_all_tools().unwrap_or_default();
+        let tools = self.extension_api.get_all_tools().unwrap_or_default();
         let has_reaching_tool = |name: &str| {
             tools.iter().any(|tool| {
                 tool.definition.name() == name && tool.definition.options.reaches_tools.is_some()
@@ -160,7 +160,7 @@ impl Ext {
         };
         let has_codemode = has_reaching_tool(CODEMODE_TOOL_NAME);
         let has_tool_search = has_reaching_tool(TOOL_SEARCH_TOOL_NAME);
-        let active = self.pi.get_active_tools().unwrap_or_default();
+        let active = self.extension_api.get_active_tools().unwrap_or_default();
         let auto = self.state.lock().auto_enable_codemode;
         let mut activate: Vec<String> = Vec::new();
         if needs_codemode
@@ -179,7 +179,7 @@ impl Ext {
         if !activate.is_empty() {
             let mut next = active.clone();
             next.extend(activate.iter().cloned());
-            let _ = self.pi.set_active_tools(next);
+            let _ = self.extension_api.set_active_tools(next);
         }
         let reachable: Vec<&String> = active.iter().chain(activate.iter()).collect();
         if has_codemode && reachable.iter().any(|name| *name == CODEMODE_TOOL_NAME) {
@@ -673,7 +673,7 @@ impl Ext {
         }
         self.sync_resource_tools();
         let indirect: HashSet<String> = self
-            .pi
+            .extension_api
             .get_all_tools()
             .unwrap_or_default()
             .iter()
@@ -689,8 +689,8 @@ impl Ext {
             .get(&server.name)
             .cloned()
             .unwrap_or_default();
-        let active = self.pi.get_active_tools().unwrap_or_default();
-        let _ = self.pi.set_active_tools(
+        let active = self.extension_api.get_active_tools().unwrap_or_default();
+        let _ = self.extension_api.set_active_tools(
             active
                 .into_iter()
                 .filter(|name| !tools.contains(name) || !indirect.contains(name))
@@ -1715,49 +1715,51 @@ impl Ext {
 
     fn install(self: &Arc<Self>) -> ExtensionResult<()> {
         let ext = self.clone();
-        self.pi.on_sync::<SessionStartEvent>(move |_event, ctx| {
-            ext.on_session_start(ctx);
-            Ok(None)
-        })?;
+        self.extension_api
+            .on_sync::<SessionStartEvent>(move |_event, ctx| {
+                ext.on_session_start(ctx);
+                Ok(None)
+            })?;
         let ext = self.clone();
-        self.pi.on::<BeforeAgentStartEvent>(move |event, ctx| {
-            let ext = ext.clone();
-            let ctx = ctx.clone();
-            let options = event.prompt.options.clone();
-            Box::pin(async move {
-                ext.wait_for_direct_servers(&ctx).await;
-                let listings: Vec<McpServerListing> = ext
-                    .servers()
-                    .iter()
-                    .map(|server| McpServerListing {
-                        entry: server.entry(),
-                        instructions: server
-                            .connection()
-                            .and_then(|connection| connection.instructions()),
-                    })
-                    .collect();
-                let mut options = options.write();
-                match render_servers_section(&listings) {
-                    Some(section) => {
-                        options
-                            .sections
-                            .insert(MCP_SERVERS_SECTION.to_owned(), section);
+        self.extension_api
+            .on::<BeforeAgentStartEvent>(move |event, ctx| {
+                let ext = ext.clone();
+                let ctx = ctx.clone();
+                let options = event.prompt.options.clone();
+                Box::pin(async move {
+                    ext.wait_for_direct_servers(&ctx).await;
+                    let listings: Vec<McpServerListing> = ext
+                        .servers()
+                        .iter()
+                        .map(|server| McpServerListing {
+                            entry: server.entry(),
+                            instructions: server
+                                .connection()
+                                .and_then(|connection| connection.instructions()),
+                        })
+                        .collect();
+                    let mut options = options.write();
+                    match render_servers_section(&listings) {
+                        Some(section) => {
+                            options
+                                .sections
+                                .insert(MCP_SERVERS_SECTION.to_owned(), section);
+                        }
+                        None => {
+                            options.sections.shift_remove(MCP_SERVERS_SECTION);
+                        }
                     }
-                    None => {
-                        options.sections.shift_remove(MCP_SERVERS_SECTION);
-                    }
-                }
-                Ok(None::<BeforeAgentStartEventResult>)
-            })
-        })?;
+                    Ok(None::<BeforeAgentStartEventResult>)
+                })
+            })?;
         let ext = self.clone();
-        self.pi.on::<ToolCallEvent>(move |event, ctx| {
+        self.extension_api.on::<ToolCallEvent>(move |event, ctx| {
             let ext = ext.clone();
             let ctx = ctx.clone();
             let tool_name = event.call.tool_name.clone();
             let input = event.input.clone();
             Box::pin(async move {
-                let tools = ext.pi.get_all_tools().unwrap_or_default();
+                let tools = ext.extension_api.get_all_tools().unwrap_or_default();
                 let Some(tool) = tools
                     .iter()
                     .find(|candidate| candidate.definition.name() == tool_name)
@@ -1803,47 +1805,50 @@ impl Ext {
             })
         })?;
         let ext = self.clone();
-        self.pi.on::<TurnStartEvent>(move |_event, ctx| {
-            let ext = ext.clone();
-            let ctx = ctx.clone();
-            Box::pin(async move {
-                if !ext.state.lock().tokens_at_sign_in.is_empty() {
-                    ext.reconnect_signed_in(&ctx).await;
-                }
-                Ok(None)
-            })
-        })?;
+        self.extension_api
+            .on::<TurnStartEvent>(move |_event, ctx| {
+                let ext = ext.clone();
+                let ctx = ctx.clone();
+                Box::pin(async move {
+                    if !ext.state.lock().tokens_at_sign_in.is_empty() {
+                        ext.reconnect_signed_in(&ctx).await;
+                    }
+                    Ok(None)
+                })
+            })?;
         let ext = self.clone();
-        self.pi.on::<McpServersChangeEvent>(move |_event, ctx| {
-            let ext = ext.clone();
-            let ctx = ctx.clone();
-            Box::pin(async move {
-                ext.servers_changed(&ctx).await;
-                Ok(None)
-            })
-        })?;
+        self.extension_api
+            .on::<McpServersChangeEvent>(move |_event, ctx| {
+                let ext = ext.clone();
+                let ctx = ctx.clone();
+                Box::pin(async move {
+                    ext.servers_changed(&ctx).await;
+                    Ok(None)
+                })
+            })?;
         let ext = self.clone();
-        self.pi.on::<SessionShutdownEvent>(move |_event, _ctx| {
-            let ext = ext.clone();
-            Box::pin(async move {
-                ext.state.lock().session.abort();
-                let closing = ext.connections();
-                ext.state.lock().servers = Vec::new();
-                ext.emit_change();
-                let background: Vec<SharedUnit> = ext
-                    .background
-                    .lock()
-                    .iter()
-                    .map(|(_, work)| work.clone())
-                    .collect();
-                futures::future::join(
-                    futures::future::join_all(background),
-                    futures::future::join_all(closing.iter().map(McpServerConnection::close)),
-                )
-                .await;
-                Ok(None)
-            })
-        })?;
+        self.extension_api
+            .on::<SessionShutdownEvent>(move |_event, _ctx| {
+                let ext = ext.clone();
+                Box::pin(async move {
+                    ext.state.lock().session.abort();
+                    let closing = ext.connections();
+                    ext.state.lock().servers = Vec::new();
+                    ext.emit_change();
+                    let background: Vec<SharedUnit> = ext
+                        .background
+                        .lock()
+                        .iter()
+                        .map(|(_, work)| work.clone())
+                        .collect();
+                    futures::future::join(
+                        futures::future::join_all(background),
+                        futures::future::join_all(closing.iter().map(McpServerConnection::close)),
+                    )
+                    .await;
+                    Ok(None)
+                })
+            })?;
         let (ext, completions_ext) = (self.clone(), self.clone());
         let handler: crate::core::extensions::CommandHandler = Arc::new(move |(args, ctx)| {
             let ext = ext.clone();
@@ -1853,7 +1858,7 @@ impl Ext {
             let ext = completions_ext.clone();
             Box::pin(async move { ext.argument_completions(&prefix) })
         });
-        self.pi.register_command(
+        self.extension_api.register_command(
             "mcp",
             CommandOptions {
                 description: Some("Manage MCP servers: sign in, reconnect, enable or disable, and change exposure".to_owned()),
@@ -1942,11 +1947,11 @@ impl Ext {
 pub fn create_mcp_extension(
     options: McpExtensionOptions,
 ) -> impl Fn(ExtensionAPI) -> ExtensionResult<()> + Send + Sync {
-    move |pi: ExtensionAPI| {
+    move |extension_api: ExtensionAPI| {
         let session = AbortController::new();
         session.abort();
         let ext = Arc::new(Ext {
-            pi,
+            extension_api,
             options: options.clone(),
             state: Mutex::new(ExtState {
                 servers: Vec::new(),

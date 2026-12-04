@@ -185,7 +185,7 @@ async fn uses_project_trust_extensions_for_package_commands() {
     fs::create_dir_all(&extensions).unwrap();
     fs::write(
         extensions.join("trust.ts"),
-        "export default function(pi: any) {\n  pi.on(\"project_trust\", () => ({ trusted: \"yes\" }));\n}",
+        "export default function(pixy: any) {\n  pixy.on(\"project_trust\", () => ({ trusted: \"yes\" }));\n}",
     )
     .unwrap();
     assert!(list_shows_project_packages(&fx, &["list"]).await);

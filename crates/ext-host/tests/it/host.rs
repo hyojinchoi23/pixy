@@ -107,7 +107,7 @@ async fn loads_typescript_with_relative_imports_and_runs_handlers() {
     let entry = write(
         dir.path(),
         "ext.ts",
-        "import { shout } from './lib/util';\nimport { greet } from 'virtual:greet';\nexport default function (pi: any) {\n  const id = pi.on('ping', (event: { who: string }) => ({ text: shout(greet(event.who))}));\n}\n",
+        "import { shout } from './lib/util';\nimport { greet } from 'virtual:greet';\nexport default function (pixy: any) {\n  const id = pixy.on('ping', (event: { who: string }) => ({ text: shout(greet(event.who))}));\n}\n",
     );
     let log = Log::default();
     let host = start(log.clone(), Limits::default());
@@ -129,7 +129,7 @@ async fn awaits_asynchronous_host_calls_and_timers() {
     let entry = write(
         dir.path(),
         "ext.js",
-        "export default (pi) => { pi.on('go', async (event) => { const a = await pi.later(event); await new Promise((r) => setTimeout(r, 5)); return { a, sync: pi.echo(1) }; }); };\n",
+        "export default (pixy) => { pixy.on('go', async (event) => { const a = await pixy.later(event); await new Promise((r) => setTimeout(r, 5)); return { a, sync: pixy.echo(1) }; }); };\n",
     );
     let log = Log::default();
     let host = start(log.clone(), Limits::default());
@@ -145,7 +145,7 @@ async fn reports_handler_and_host_errors() {
     let entry = write(
         dir.path(),
         "ext.js",
-        "export default (pi) => { pi.on('boom', () => { throw new Error('handler broke'); }); pi.on('host', () => pi.fail()); };\n",
+        "export default (pixy) => { pixy.on('boom', () => { throw new Error('handler broke'); }); pixy.on('host', () => pixy.fail()); };\n",
     );
     let log = Log::default();
     let host = start(log.clone(), Limits::default());
@@ -235,7 +235,7 @@ async fn time_limit_stops_runaway_handlers() {
     let entry = write(
         dir.path(),
         "ext.js",
-        "export default (pi) => { pi.on('spin', () => { for (;;) {} }); pi.on('ok', () => 'fine'); };\n",
+        "export default (pixy) => { pixy.on('spin', () => { for (;;) {} }); pixy.on('ok', () => 'fine'); };\n",
     );
     let log = Log::default();
     let limits = Limits {
@@ -264,7 +264,7 @@ async fn memory_limit_turns_allocation_into_an_error() {
     let entry = write(
         dir.path(),
         "ext.js",
-        "export default (pi) => { pi.on('hog', () => { const keep = []; for (;;) keep.push(new Array(10000).fill(1)); }); };\n",
+        "export default (pixy) => { pixy.on('hog', () => { const keep = []; for (;;) keep.push(new Array(10000).fill(1)); }); };\n",
     );
     let log = Log::default();
     let limits = Limits {
@@ -284,7 +284,7 @@ async fn hosts_do_not_share_state() {
     let entry = write(
         dir.path(),
         "ext.js",
-        "let count = 0;\nexport default (pi) => { pi.on('inc', () => ++count); };\n",
+        "let count = 0;\nexport default (pixy) => { pixy.on('inc', () => ++count); };\n",
     );
     let first_log = Log::default();
     let second_log = Log::default();
@@ -314,7 +314,7 @@ async fn a_timeout_fails_only_the_runaway_invocation() {
     let entry = write(
         dir.path(),
         "ext.js",
-        "export default (pi) => { pi.on('wait', async () => ({ got: await pi.later('x') })); pi.on('spin', () => { for (;;) {} }); };\n",
+        "export default (pixy) => { pixy.on('wait', async () => ({ got: await pixy.later('x') })); pixy.on('spin', () => { for (;;) {} }); };\n",
     );
     let log = Log::default();
     let limits = Limits {
@@ -368,7 +368,7 @@ async fn timers_scheduled_by_a_finished_invocation_still_fire() {
     let entry = write(
         dir.path(),
         "ext.js",
-        "export default (pi) => { pi.on('go', () => { setTimeout(() => pi.echo('fired'), 20); return 'done'; }); };\n",
+        "export default (pixy) => { pixy.on('go', () => { setTimeout(() => pixy.echo('fired'), 20); return 'done'; }); };\n",
     );
     let log = Log::default();
     let host = start(log.clone(), Limits::default());
@@ -398,7 +398,7 @@ async fn a_timed_out_invocation_cancels_its_own_pending_work() {
     let entry = write(
         dir.path(),
         "ext.js",
-        "export default (pi) => { pi.on('bad', async () => { setTimeout(() => pi.echo('late'), 30); for (;;) {} }); pi.on('ok', () => 'fine'); };\n",
+        "export default (pixy) => { pixy.on('bad', async () => { setTimeout(() => pixy.echo('late'), 30); for (;;) {} }); pixy.on('ok', () => 'fine'); };\n",
     );
     let log = Log::default();
     let limits = Limits {
@@ -449,7 +449,7 @@ async fn a_timed_out_call_stops_the_host_work_it_started() {
     let entry = write(
         dir.path(),
         "ext.js",
-        "export default (pi) => { pi.on('hang', () => { pi.hang(); for (;;) {} }); pi.on('ok', () => 'fine'); };\n",
+        "export default (pixy) => { pixy.on('hang', () => { pixy.hang(); for (;;) {} }); pixy.on('ok', () => 'fine'); };\n",
     );
     let log = Log::default();
     let limits = Limits {

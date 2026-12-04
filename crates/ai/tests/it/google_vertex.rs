@@ -112,7 +112,10 @@ async fn does_not_forward_generated_vertex_base_url_placeholders() {
     let (request, _) = request_for(default_model(), adc(true)).await;
     assert!(!request.url.contains('{'));
     assert_eq!(request.url, ADC_URL);
-    assert!(request.headers["user-agent"].starts_with("pi/"));
+    assert!(
+        request.headers["user-agent"]
+            .starts_with(pixy_identity::PROVIDER_USER_AGENT_VERSION_PREFIX)
+    );
 }
 
 #[tokio::test]

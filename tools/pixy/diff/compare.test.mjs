@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { productName } from "../identity/names.mjs";
+import { originalName, productName } from "../identity/names.mjs";
 import { compareRun as compareAgent } from "./agent-loop/compare.mjs";
 import { compareRun as compareAi } from "./ai-stream/compare.mjs";
 import { compareRun as comparePrompt } from "./system-prompt/compare.mjs";
@@ -16,9 +16,10 @@ const aiRun = (originator) => ({
 });
 
 test("ai-stream reverses only the default Codex originator", () => {
-	const expected = aiRun("pi");
-	assert.deepEqual(compareAi(expected, aiRun("pixy"), codex), []);
-	assert.deepEqual(compareAi(expected, aiRun("pi"), codex), []);
+	const id = "provider.defaultOriginator";
+	const expected = aiRun(originalName(id));
+	assert.deepEqual(compareAi(expected, aiRun(productName(id)), codex), []);
+	assert.match(compareAi(expected, aiRun(originalName(id)), codex)[0], /headers\.originator/);
 	assert.match(compareAi(expected, aiRun("pixy-extra"), codex)[0], /headers\.originator/);
 	assert.match(compareAi(expected, aiRun("pixy"), { api: "openai-responses" })[0], /headers\.originator/);
 	const actual = aiRun("pixy");
@@ -41,8 +42,16 @@ test("ai-stream preserves explicit originator headers from the model and the cal
 	}
 });
 
-const pixyAttribution = { name: "pixy", url: productName("provider.attributionUrl"), categories: ["cli-agent"] };
-const piAttribution = { name: "pi", url: "https://pi.dev", categories: ["cli-agent"] };
+const pixyAttribution = {
+	name: productName("provider.attributionName"),
+	url: productName("provider.attributionUrl"),
+	categories: [productName("provider.attributionCategory")],
+};
+const piAttribution = {
+	name: originalName("provider.attributionName"),
+	url: originalName("provider.attributionUrl"),
+	categories: [originalName("provider.attributionCategory")],
+};
 const agentRun = (attribution) => ({
 	trace: [
 		{ kind: "stream", options: { identity: { attribution } }, context: { messages: ["pixy", "pi"] } },
@@ -54,8 +63,8 @@ const agentRun = (attribution) => ({
 test("agent-loop reverses default stream attribution and still compares other values and array order", () => {
 	const expected = agentRun(piAttribution);
 	assert.equal(compareAgent(expected, agentRun(pixyAttribution), {}), undefined);
-	assert.equal(compareAgent(expected, agentRun(piAttribution), {}), undefined);
-	assert.match(compareAgent(expected, agentRun({ ...pixyAttribution, url: piAttribution.url }), {}), /attribution\.name/);
+	assert.match(compareAgent(expected, agentRun(piAttribution), {}), /attribution\.name/);
+	assert.match(compareAgent(expected, agentRun({ ...pixyAttribution, url: piAttribution.url }), {}), /attribution\.url/);
 	assert.match(compareAgent(expected, agentRun({ ...pixyAttribution, categories: ["custom"] }), {}), /attribution\.categories/);
 	const actual = agentRun(pixyAttribution);
 	actual.trace[0].context.messages.reverse();

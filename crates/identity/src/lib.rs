@@ -104,6 +104,10 @@ pub const EXTENSION_PACKAGE_MANIFEST: &str = "pixy";
 pub const EXTENSION_MANIFEST_TYPE: &str = "PixyManifest";
 pub const EXTENSION_MANIFEST_READER: &str = "read_pixy_manifest";
 pub const EXTENSION_MANIFEST_MODULE: &str = "pixy_manifest";
+pub const EXTENSION_AGENT_CORE_MODULE: &str = "pixy-agent-core";
+pub const EXTENSION_AI_MODULE: &str = "pixy-ai";
+pub const EXTENSION_CODING_AGENT_MODULE: &str = "pixy-coding-agent";
+pub const EXTENSION_TUI_MODULE: &str = "pixy-tui";
 pub const EXTENSION_FACTORY_PARAMETER: &str = "pixy";
 pub const EXTENSION_NATIVE_API_FIELD: &str = "extension_api";
 pub const EXTENSION_NATIVE_COMMAND_API: &str = "command_extension_api";
@@ -175,6 +179,78 @@ pub const TELEMETRY_AI_POLL: &str = "pixy.ai.poll";
 pub const TELEMETRY_AI_REQUEST: &str = "pixy.ai.request";
 pub const TELEMETRY_AI_REQUEST_DURATION: &str = "pixy.ai.request.duration";
 pub const TELEMETRY_AI_TOKENS: &str = "pixy.ai.tokens";
+
+pub const EXTENSION_BRIDGE_TAGS: &[(&str, &str)] = &[
+    ("appendEntry", EXTENSION_BRIDGE_APPEND_ENTRY),
+    ("events.emit", EXTENSION_BRIDGE_EVENTS_EMIT),
+    ("events.on", EXTENSION_BRIDGE_EVENTS_ON),
+    ("exec", EXTENSION_BRIDGE_EXEC),
+    ("fs.exists", EXTENSION_BRIDGE_FS_EXISTS),
+    ("fs.mkdir", EXTENSION_BRIDGE_FS_MKDIR),
+    ("fs.readFile", EXTENSION_BRIDGE_FS_READ_FILE),
+    ("fs.readdir", EXTENSION_BRIDGE_FS_READDIR),
+    ("fs.rm", EXTENSION_BRIDGE_FS_RM),
+    ("fs.stat", EXTENSION_BRIDGE_FS_STAT),
+    ("fs.writeFile", EXTENSION_BRIDGE_FS_WRITE_FILE),
+    ("getActiveTools", EXTENSION_BRIDGE_GET_ACTIVE_TOOLS),
+    ("getAllTools", EXTENSION_BRIDGE_GET_ALL_TOOLS),
+    ("getCommands", EXTENSION_BRIDGE_GET_COMMANDS),
+    ("getFlag", EXTENSION_BRIDGE_GET_FLAG),
+    ("getMcpServers", EXTENSION_BRIDGE_GET_MCP_SERVERS),
+    ("getSessionName", EXTENSION_BRIDGE_GET_SESSION_NAME),
+    ("getSettings", EXTENSION_BRIDGE_GET_SETTINGS),
+    ("getThinkingLevel", EXTENSION_BRIDGE_GET_THINKING_LEVEL),
+    ("http.fetch", EXTENSION_BRIDGE_HTTP_FETCH),
+    ("off", EXTENSION_BRIDGE_OFF),
+    ("on", EXTENSION_BRIDGE_ON),
+    ("registerCommand", EXTENSION_BRIDGE_REGISTER_COMMAND),
+    (
+        "registerComponentHost",
+        EXTENSION_BRIDGE_REGISTER_COMPONENT_HOST,
+    ),
+    (
+        "registerEntryRenderer",
+        EXTENSION_BRIDGE_REGISTER_ENTRY_RENDERER,
+    ),
+    ("registerFlag", EXTENSION_BRIDGE_REGISTER_FLAG),
+    (
+        "registerMarkdownTransformer",
+        EXTENSION_BRIDGE_REGISTER_MARKDOWN_TRANSFORMER,
+    ),
+    ("registerMcpServer", EXTENSION_BRIDGE_REGISTER_MCP_SERVER),
+    (
+        "registerMessageRenderer",
+        EXTENSION_BRIDGE_REGISTER_MESSAGE_RENDERER,
+    ),
+    ("registerProvider", EXTENSION_BRIDGE_REGISTER_PROVIDER),
+    ("registerShortcut", EXTENSION_BRIDGE_REGISTER_SHORTCUT),
+    ("registerTool", EXTENSION_BRIDGE_REGISTER_TOOL),
+    (
+        "registerToolRenderer",
+        EXTENSION_BRIDGE_REGISTER_TOOL_RENDERER,
+    ),
+    (
+        "registerVirtualModel",
+        EXTENSION_BRIDGE_REGISTER_VIRTUAL_MODEL,
+    ),
+    ("reportError", EXTENSION_BRIDGE_REPORT_ERROR),
+    ("sendMessage", EXTENSION_BRIDGE_SEND_MESSAGE),
+    ("sendUserMessage", EXTENSION_BRIDGE_SEND_USER_MESSAGE),
+    ("setActiveTools", EXTENSION_BRIDGE_SET_ACTIVE_TOOLS),
+    ("setLabel", EXTENSION_BRIDGE_SET_LABEL),
+    ("setModel", EXTENSION_BRIDGE_SET_MODEL),
+    ("setSessionName", EXTENSION_BRIDGE_SET_SESSION_NAME),
+    ("setThinkingLevel", EXTENSION_BRIDGE_SET_THINKING_LEVEL),
+    (
+        "unregisterMcpServer",
+        EXTENSION_BRIDGE_UNREGISTER_MCP_SERVER,
+    ),
+    ("unregisterProvider", EXTENSION_BRIDGE_UNREGISTER_PROVIDER),
+    (
+        "unregisterVirtualModel",
+        EXTENSION_BRIDGE_UNREGISTER_VIRTUAL_MODEL,
+    ),
+];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EnvKey {

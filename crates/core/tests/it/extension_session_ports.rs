@@ -44,8 +44,8 @@ async fn stream_through_registry(method: &str) {
     let plugins = Plugins::new();
     let out = plugins.cwd().join("stream-out.json");
     let source = r#"
-export default function (pi) {
-  pi.registerCommand("stream-custom", {
+export default function (pixy) {
+  pixy.registerCommand("stream-custom", {
     description: "Stream a response from the custom provider",
     handler: async (_args, ctx) => {
       const model = ctx.modelRegistry.find(ctx.model.provider, ctx.model.id);
@@ -57,7 +57,7 @@ export default function (pi) {
         if (event.type === "text_delta") text += event.delta;
       }
       const result = await stream.result();
-      await pi.fs.writeFile(OUT, JSON.stringify({ text, stopReason: result.stopReason, content: result.content }));
+      await pixy.fs.writeFile(OUT, JSON.stringify({ text, stopReason: result.stopReason, content: result.content }));
     },
   });
 }
@@ -100,8 +100,8 @@ async fn allows_extension_commands_to_inspect_live_system_prompt_options() {
     let out = plugins.cwd().join("options-out.jsonl");
     let source = r#"
 let first;
-export default function (pi) {
-  pi.registerCommand("inspect-options", {
+export default function (pixy) {
+  pixy.registerCommand("inspect-options", {
     description: "Inspect system prompt options",
     handler: async (_args, ctx) => {
       const options = ctx.getSystemPromptOptions();
@@ -112,7 +112,7 @@ export default function (pi) {
         selected: [...options.selectedTools],
       };
       options.selectedTools.push("mutated_tool");
-      await pi.fs.writeFile(OUT, JSON.stringify(seen) + "\n", { flag: "a" });
+      await pixy.fs.writeFile(OUT, JSON.stringify(seen) + "\n", { flag: "a" });
     },
   });
 }
@@ -154,8 +154,8 @@ export default function (pi) {
 
 const COUNTING: &str = r#"
 globalThis.moduleLoads = (globalThis.moduleLoads ?? 0) + 1;
-export default function (pi) {
-  pi.registerTool({
+export default function (pixy) {
+  pixy.registerTool({
     name: "count",
     label: "count",
     description: "count",
@@ -287,8 +287,8 @@ async fn publishes_refresh_models_results_without_forcing_models_store_persisten
     let store: Arc<dyn ModelsStore> = Arc::new(InMemoryCodingAgentModelsStore::default());
     let source = format!(
         r#"{CHAT_MODELS}
-export default function (pi) {{
-  pi.registerProvider("extension-dynamic", {{
+export default function (pixy) {{
+  pixy.registerProvider("extension-dynamic", {{
     baseUrl: "http://localhost:8080/v1",
     apiKey: "local",
     api: "openai-completions",
@@ -321,8 +321,8 @@ async fn applies_legacy_oauth_modify_models_after_async_credential_initializatio
     let store: Arc<dyn ModelsStore> = Arc::new(InMemoryCodingAgentModelsStore::default());
     let source = format!(
         r#"{CHAT_MODELS}
-export default function (pi) {{
-  pi.registerProvider("extension-oauth", {{
+export default function (pixy) {{
+  pixy.registerProvider("extension-oauth", {{
     baseUrl: "https://example.test/v1",
     api: "openai-completions",
     models: [chat("base", "base")],
@@ -375,8 +375,8 @@ export default function (pi) {{
 }
 
 const PACED_STREAM: &str = r#"
-export default function (pi) {
-  pi.registerCommand("paced", {
+export default function (pixy) {
+  pixy.registerCommand("paced", {
     description: "Stream a paced response",
     handler: async (_args, ctx) => {
       const model = ctx.modelRegistry.find(ctx.model.provider, ctx.model.id);
@@ -402,7 +402,7 @@ export default function (pi) {
           result = "rejected:" + String(error.message);
         }
       }
-      await pi.fs.writeFile(OUT, JSON.stringify({ seen, result }));
+      await pixy.fs.writeFile(OUT, JSON.stringify({ seen, result }));
     },
   });
 }
@@ -473,8 +473,8 @@ async fn keeps_the_model_stream_running_when_the_plugin_stops_iterating() {
 
 const SIGNAL_STREAM: &str = r#"
 import { Type } from "typebox";
-export default function (pi) {
-  pi.registerTool({
+export default function (pixy) {
+  pixy.registerTool({
     name: "streamer",
     label: "Streamer",
     description: "Streams a model response until aborted",
@@ -597,8 +597,8 @@ async fn cancels_a_model_stream_prepared_after_its_handler_ends() {
     let path = plugins.write(
         "late-stream.ts",
         r#"
-export default function (pi) {
-  pi.registerCommand("late-stream", {
+export default function (pixy) {
+  pixy.registerCommand("late-stream", {
     handler: (_args, ctx) => {
       const registry = ctx.modelRegistry;
       registry.stream(registry.find("delayed", "chat"), { messages: [] });
@@ -656,8 +656,8 @@ export default function (pi) {
 async fn applies_in_place_system_prompt_option_edits_to_the_next_turn() {
     let plugins = Plugins::new();
     let source = r#"
-export default function (pi) {
-  pi.registerCommand("edit-options", {
+export default function (pixy) {
+  pixy.registerCommand("edit-options", {
     description: "Edit system prompt options",
     handler: async (_args, ctx) => {
       ctx.getSystemPromptOptions().appendSystemPrompt = "PLUGIN-EDITED-MARKER";
@@ -701,15 +701,15 @@ async fn stream_simple_routes_a_virtual_model_and_applies_the_target_limits() {
     let source = r#"
 let target;
 let reason;
-export default function (pi) {
-  pi.registerVirtualModel({
+export default function (pixy) {
+  pixy.registerVirtualModel({
     provider: "router", id: "auto", name: "Auto", contextWindow: 5000,
     route(request) {
       reason = request.reason;
       return { model: target, thinkingLevel: "off" };
     },
   });
-  pi.registerCommand("route-stream", {
+  pixy.registerCommand("route-stream", {
     description: "Stream through a virtual model",
     async handler(_args, ctx) {
       target = ctx.model;
@@ -718,7 +718,7 @@ export default function (pi) {
         messages: [{ role: "user", content: "Hello", timestamp: 1 }],
       }, { maxTokens: 100000, reasoning: "high", apiKey: "virtual-key" });
       const result = await stream.result();
-      await pi.fs.writeFile(OUT, JSON.stringify({ provider: result.provider, model: result.model, reason }));
+      await pixy.fs.writeFile(OUT, JSON.stringify({ provider: result.provider, model: result.model, reason }));
     },
   });
 }
@@ -764,8 +764,8 @@ async fn result_discards_unobserved_events_and_preserves_events_for_a_live_itera
     let plugins = Plugins::new();
     let out = plugins.cwd().join("result-events.json");
     let source = r#"
-export default function (pi) {
-  pi.registerCommand("result-events", {
+export default function (pixy) {
+  pixy.registerCommand("result-events", {
     description: "Check event delivery while awaiting results",
     async handler(_args, ctx) {
       const stream = () => ctx.modelRegistry.stream(ctx.model, {
@@ -783,7 +783,7 @@ export default function (pi) {
       for (let event = await iterator.next(); !event.done; event = await iterator.next()) {
         remaining.push(event.value.type);
       }
-      await pi.fs.writeFile(OUT, JSON.stringify({
+      await pixy.fs.writeFile(OUT, JSON.stringify({
         results: [firstResult.stopReason, secondResult.stopReason],
         discarded: discarded.done,
         first: first.value.type,
@@ -819,8 +819,8 @@ export default function (pi) {
 async fn applies_context_file_and_skill_removals_to_the_next_model_prompt() {
     let plugins = Plugins::new();
     let source = r#"
-export default function (pi) {
-  pi.registerCommand("seed-options", {
+export default function (pixy) {
+  pixy.registerCommand("seed-options", {
     description: "Add context files and skills",
     handler(_args, ctx) {
       const options = ctx.getSystemPromptOptions();
@@ -834,7 +834,7 @@ export default function (pi) {
       );
     },
   });
-  pi.registerCommand("remove-options", {
+  pixy.registerCommand("remove-options", {
     description: "Remove a context file and a skill",
     handler(_args, ctx) {
       const options = ctx.getSystemPromptOptions();

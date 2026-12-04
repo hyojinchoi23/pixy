@@ -463,7 +463,10 @@ async fn sends_native_tool_removals_and_redefinitions() {
     let body = &request.body;
     assert_eq!(body["tools"][0]["description"], "Tool base");
     assert_eq!(body["tools"][1]["cache_control"]["type"], "ephemeral");
-    assert_eq!(body["tools"][2]["name"], "__pi_deferred_placeholder__");
+    assert_eq!(
+        body["tools"][2]["name"],
+        pixy_identity::PROVIDER_DEFERRED_TOOL_PLACEHOLDER
+    );
     let update = &body["messages"][1]["content"];
     assert_eq!(update[0]["text"], "updated guidance");
     assert_eq!(

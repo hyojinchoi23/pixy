@@ -6,8 +6,12 @@ use std::{
 
 use pixy_ai::{
     types::{Model, SimpleStreamOptions},
-    utils::http::{Fetch, HttpRequest},
+    utils::{
+        http::{Fetch, HttpRequest},
+        identity::{UserAgentMode, UserAgentName},
+    },
 };
+use pixy_identity::{PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX};
 
 use super::{builtin, collect_simple, hello, ok_script, options, run, with};
 use crate::provider_support::{Reply, Script};
@@ -544,6 +548,46 @@ async fn preserves_ambient_aws_auth_for_custom_model_ids() {
     .await;
     assert_eq!(access_key(&request), "BEDROCKKEY");
     assert!(!request.headers["authorization"].starts_with("Bearer"));
+}
+
+#[tokio::test]
+async fn sends_a_compact_product_user_agent_and_preserves_overrides() {
+    let model = opus();
+    let default = format!("{PROVIDER_USER_AGENT_VERSION_PREFIX}1.7.0");
+    for (mode, header, expected) in [
+        (None, None, default.as_str()),
+        (
+            Some(UserAgentMode::Named(UserAgentName::Short)),
+            None,
+            PROVIDER_USER_AGENT_SHORT,
+        ),
+        (
+            Some(UserAgentMode::Custom {
+                custom: "identity-agent".into(),
+            }),
+            None,
+            "identity-agent",
+        ),
+        (None, Some("caller-agent"), "caller-agent"),
+    ] {
+        let request = request(&model, |options| {
+            options.stream.api_key = Some("test-token".into());
+            options.stream.identity.user_agent = mode;
+            if let Some(value) = header {
+                options
+                    .stream
+                    .headers
+                    .insert("User-Agent".into(), Some(value.into()));
+            }
+        })
+        .await;
+        let sent = &request.headers["user-agent"];
+        if header.is_some() {
+            assert_eq!(sent, expected);
+        } else {
+            assert_eq!(sent.split_ascii_whitespace().last(), Some(expected));
+        }
+    }
 }
 
 #[tokio::test]

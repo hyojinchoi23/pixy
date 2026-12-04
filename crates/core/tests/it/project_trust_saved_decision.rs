@@ -7,9 +7,9 @@ use tempfile::TempDir;
 use crate::entry::{none_stdin, request, run, serve, write_models};
 
 const PROBE_PLUGIN: &str = r#"
-export default function (pi) {
-  pi.on("session_start", async (_event, ctx) => {
-    await pi.fs.writeFile(PROBE_PATH, JSON.stringify({ trusted: ctx.isProjectTrusted() }));
+export default function (pixy) {
+  pixy.on("session_start", async (_event, ctx) => {
+    await pixy.fs.writeFile(PROBE_PATH, JSON.stringify({ trusted: ctx.isProjectTrusted() }));
   });
 }
 "#;

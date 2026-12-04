@@ -21,6 +21,11 @@ use pixy_ai::{
         StopReason, StreamError, StreamOptions, TranscriptContext,
     },
 };
+use pixy_identity::{
+    TELEMETRY_AI_BLOCK, TELEMETRY_AI_COST, TELEMETRY_AI_FIRST_CHUNK,
+    TELEMETRY_AI_FIRST_CHUNK_DURATION, TELEMETRY_AI_POLL, TELEMETRY_AI_REQUEST,
+    TELEMETRY_AI_REQUEST_DURATION, TELEMETRY_AI_TOKENS,
+};
 use pixy_telemetry::{
     AttributeValue, InMemoryTelemetryContext, SpanAttributes, SpanFailure, SpanHandle, SpanLink,
     SpanOptions, SpanStatus, TelemetryContext, TelemetryContextExt, TelemetryHandle,
@@ -250,19 +255,25 @@ fn dump<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).expect("json")
 }
 
-async fn observes_without_changing_events(method: &str) {
+#[derive(Clone, Copy)]
+enum StreamMethod {
+    Stream,
+    Simple,
+    Deferred,
+}
+
+async fn observes_without_changing_events(method: StreamMethod) {
     let telemetry = InMemoryTelemetryContext::new();
     let (models, shared) = setup(message("stop"));
     let expected: Vec<Value> = events(&shared)
         .iter()
         .map(|event| serde_json::to_value(event).expect("event"))
         .collect();
-    let method = method.to_owned();
     let received: Vec<Value> = caller(&telemetry, {
         let models = models.clone();
         move |span| async move {
-            let stream = match method.as_str() {
-                "stream_deferred" => models.stream_deferred(
+            let stream = match method {
+                StreamMethod::Deferred => models.stream_deferred(
                     model(),
                     handle(),
                     DeferredFetchOptions {
@@ -274,7 +285,7 @@ async fn observes_without_changing_events(method: &str) {
                     },
                     ModelsRequestTransforms::default(),
                 ),
-                "stream_simple" => models.stream_simple(
+                StreamMethod::Simple => models.stream_simple(
                     model(),
                     chat_context(),
                     SimpleStreamOptions {
@@ -287,7 +298,7 @@ async fn observes_without_changing_events(method: &str) {
                     },
                     ModelsRequestTransforms::default(),
                 ),
-                _ => {
+                StreamMethod::Stream => {
                     let mut options = ApiStreamOptions::default();
                     options.stream.telemetry = Some(span);
                     options.api.insert("reasoning".into(), json!("high"));
@@ -314,13 +325,13 @@ async fn observes_without_changing_events(method: &str) {
     settled(&telemetry).await;
     let spans = telemetry.get_spans();
     let (parent, span) = (&spans[0], &spans[1]);
-    let deferred = method_is_deferred(&span.name);
+    let deferred = matches!(method, StreamMethod::Deferred);
     assert_eq!(
         span.name,
         if deferred {
-            "pi.ai.poll"
+            TELEMETRY_AI_POLL
         } else {
-            "pi.ai.request"
+            TELEMETRY_AI_REQUEST
         }
     );
     assert_eq!(span.parent_id, Some(parent.id as f64));
@@ -353,7 +364,7 @@ async fn observes_without_changing_events(method: &str) {
         if let Some(tool) = tool {
             attributes.insert("tool".into(), text(tool));
         }
-        (("pi.ai.block").to_owned(), attributes)
+        (TELEMETRY_AI_BLOCK.to_owned(), attributes)
     };
     let recorded: Vec<(String, SpanAttributes)> = span
         .events
@@ -363,7 +374,7 @@ async fn observes_without_changing_events(method: &str) {
     assert_eq!(
         recorded,
         vec![
-            ("pi.ai.first_chunk".to_owned(), SpanAttributes::new()),
+            (TELEMETRY_AI_FIRST_CHUNK.to_owned(), SpanAttributes::new()),
             block("text", 0.0, 11.0, None),
             block("thinking", 1.0, 15.0, None),
             block("tool_call", 2.0, 27.0, Some("lookup")),
@@ -391,8 +402,8 @@ async fn observes_without_changing_events(method: &str) {
         let mut keys: Vec<&str> = measurement.attributes.keys().map(String::as_str).collect();
         keys.sort_unstable();
         let expected: Vec<&str> = match measurement.name.as_str() {
-            "pi.ai.tokens" => vec!["kind", "model", "provider"],
-            "pi.ai.request.duration" => vec!["model", "provider", "stop"],
+            TELEMETRY_AI_TOKENS => vec!["kind", "model", "provider"],
+            TELEMETRY_AI_REQUEST_DURATION => vec!["model", "provider", "stop"],
             _ => vec!["model", "provider"],
         };
         assert_eq!(keys, expected);
@@ -402,23 +413,19 @@ async fn observes_without_changing_events(method: &str) {
     }
 }
 
-fn method_is_deferred(name: &str) -> bool {
-    name == "pi.ai.poll"
-}
-
 #[tokio::test]
 async fn observes_stream_without_changing_delivered_events_or_results() {
-    observes_without_changing_events("stream").await;
+    observes_without_changing_events(StreamMethod::Stream).await;
 }
 
 #[tokio::test]
 async fn observes_stream_simple_without_changing_delivered_events_or_results() {
-    observes_without_changing_events("stream_simple").await;
+    observes_without_changing_events(StreamMethod::Simple).await;
 }
 
 #[tokio::test]
 async fn observes_stream_deferred_without_changing_delivered_events_or_results() {
-    observes_without_changing_events("stream_deferred").await;
+    observes_without_changing_events(StreamMethod::Deferred).await;
 }
 
 async fn reports_status(reason: &str) {
@@ -605,7 +612,7 @@ async fn includes_setup_failures_and_omits_non_scalar_native_reasoning() {
             .iter()
             .map(|event| (event.name.as_str(), event.attributes.len()))
             .collect::<Vec<_>>(),
-        vec![("pi.ai.first_chunk", 0)]
+        vec![(TELEMETRY_AI_FIRST_CHUNK, 0)]
     );
     assert_eq!(
         span.status,
@@ -740,7 +747,7 @@ async fn defaults_to_no_op_telemetry() {
         .expect("result");
     assert_eq!(result.read(|message| message.stop_reason), StopReason::Stop);
     let schema = ai_telemetry_schema();
-    assert!(schema.spans["pi.ai.request"].start_attributes["provider"].required);
+    assert!(schema.spans[TELEMETRY_AI_REQUEST].start_attributes["provider"].required);
 }
 
 #[tokio::test]
@@ -791,13 +798,13 @@ async fn records_low_cardinality_metrics_with_monotonic_durations() {
     };
     let mut expected = vec![
         (
-            "pi.ai.first_chunk.duration".to_owned(),
+            TELEMETRY_AI_FIRST_CHUNK_DURATION.to_owned(),
             25.0,
             attrs(&base),
             Some("ms".to_owned()),
         ),
         (
-            "pi.ai.request.duration".to_owned(),
+            TELEMETRY_AI_REQUEST_DURATION.to_owned(),
             75.0,
             with(("stop", text("stop"))),
             Some("ms".to_owned()),
@@ -810,14 +817,14 @@ async fn records_low_cardinality_metrics_with_monotonic_durations() {
         ("cache_write", 44.0),
     ] {
         expected.push((
-            "pi.ai.tokens".to_owned(),
+            TELEMETRY_AI_TOKENS.to_owned(),
             value,
             with(("kind", text(kind))),
             Some("token".to_owned()),
         ));
     }
     expected.push((
-        "pi.ai.cost".to_owned(),
+        TELEMETRY_AI_COST.to_owned(),
         1.0,
         attrs(&base),
         Some("USD".to_owned()),
@@ -1037,11 +1044,14 @@ async fn creates_instruments_once_per_metrics_object_across_root_and_child_reque
     settled(&telemetry).await;
     assert_eq!(
         *metrics.histograms.lock().expect("histograms"),
-        ["pi.ai.request.duration", "pi.ai.first_chunk.duration"]
+        [
+            TELEMETRY_AI_REQUEST_DURATION,
+            TELEMETRY_AI_FIRST_CHUNK_DURATION
+        ]
     );
     assert_eq!(
         *metrics.counters.lock().expect("counters"),
-        ["pi.ai.tokens", "pi.ai.cost"]
+        [TELEMETRY_AI_TOKENS, TELEMETRY_AI_COST]
     );
     assert_eq!(telemetry.get_metrics().len(), 21);
 }

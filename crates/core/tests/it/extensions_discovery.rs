@@ -10,6 +10,8 @@ use pixy_core::core::{
     },
     session_environment::SessionEnvironment,
 };
+use pixy_identity::{EXTENSION_CODING_AGENT_MODULE, EXTENSION_PACKAGE_MANIFEST};
+use serde_json::json;
 
 struct Fx {
     root: PathBuf,
@@ -43,8 +45,8 @@ impl Fx {
 }
 
 const COMMAND_EXTENSION: &str = r#"
-    export default function(pi) {
-        pi.registerCommand("test", { handler: async () => {} });
+    export default function(pixy) {
+        pixy.registerCommand("test", { handler: async () => {} });
     }
 "#;
 
@@ -52,8 +54,8 @@ fn tool_extension(name: &str) -> String {
     format!(
         r#"
         import {{ Type }} from "typebox";
-        export default function(pi) {{
-            pi.registerTool({{
+        export default function(pixy) {{
+            pixy.registerTool({{
                 name: "{name}",
                 label: "{name}",
                 description: "Test tool",
@@ -111,17 +113,47 @@ fn loads_the_coding_agent_entrypoint() {
     let fx = Fx::new();
     fx.write(
         &fx.extensions.join("coding-agent-import.ts"),
-        r#"
-        import { getAgentDir } from "@earendil-works/pi-coding-agent";
+        &format!(
+            r#"
+        import {{ getAgentDir }} from "{EXTENSION_CODING_AGENT_MODULE}";
         void getAgentDir;
-        export default function(pi) {
-            pi.registerCommand("test", { handler: async () => {} });
-        }
-    "#,
+        export default function(pixy) {{
+            pixy.registerCommand("test", {{ handler: async () => {{}} }});
+        }}
+    "#
+        ),
     );
     let result = fx.discover();
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert_eq!(result.paths.len(), 1);
+}
+
+#[test]
+fn does_not_resolve_legacy_pi_virtual_module_aliases() {
+    let fx = Fx::new();
+    let aliases = [
+        "@earendil-works/pi-ai",
+        "@earendil-works/pi-coding-agent",
+        "@mariozechner/pi-ai",
+        "@mariozechner/pi-coding-agent",
+    ];
+    for (index, alias) in aliases.iter().enumerate() {
+        fx.write(
+            &fx.extensions.join(format!("legacy-{index}.ts")),
+            &format!("import {alias:?};\n{COMMAND_EXTENSION}"),
+        );
+    }
+    let result = fx.discover();
+    assert!(result.paths.is_empty());
+    assert_eq!(result.errors.len(), aliases.len());
+    for alias in aliases {
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|error| error.error.contains(alias))
+        );
+    }
 }
 
 #[test]
@@ -181,7 +213,7 @@ fn discovers_subdirectory_with_package_json_pi_field() {
     fx.write(&dir.join("src/main.ts"), COMMAND_EXTENSION);
     fx.write(
         &dir.join("package.json"),
-        r#"{"name":"my-package","pi":{"extensions":["./src/main.ts"]}}"#,
+        &json!({"name": "my-package", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["./src/main.ts"]}}).to_string(),
     );
     let result = fx.discover();
     assert!(result.errors.is_empty());
@@ -198,7 +230,7 @@ fn keeps_package_json_pi_extension_entries_with_leading_tilde_package_relative()
     fx.write(&slash, COMMAND_EXTENSION);
     fx.write(
         &dir.join("package.json"),
-        r#"{"name":"tilde-package","pi":{"extensions":["~entry.ts","~/entry.ts"]}}"#,
+        &json!({"name": "tilde-package", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["~entry.ts", "~/entry.ts"]}}).to_string(),
     );
     let result = fx.discover();
     assert!(result.errors.is_empty(), "{:?}", result.errors);
@@ -217,7 +249,7 @@ fn package_json_can_declare_multiple_extensions() {
     fx.write(&dir.join("ext2.ts"), &tool_extension("second"));
     fx.write(
         &dir.join("package.json"),
-        r#"{"name":"my-package","pi":{"extensions":["./ext1.ts","./ext2.ts"]}}"#,
+        &json!({"name": "my-package", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["./ext1.ts", "./ext2.ts"]}}).to_string(),
     );
     let result = fx.discover();
     assert!(result.errors.is_empty());
@@ -232,7 +264,7 @@ fn package_json_with_pi_field_takes_precedence_over_index_ts() {
     fx.write(&dir.join("custom.ts"), &tool_extension("from-custom"));
     fx.write(
         &dir.join("package.json"),
-        r#"{"name":"my-package","pi":{"extensions":["./custom.ts"]}}"#,
+        &json!({"name": "my-package", (EXTENSION_PACKAGE_MANIFEST): {"extensions": ["./custom.ts"]}}).to_string(),
     );
     let result = fx.discover();
     assert!(result.errors.is_empty());
@@ -291,7 +323,7 @@ fn handles_mixed_direct_files_and_subdirectories() {
     );
     fx.write(
         &fx.extensions.join("with-manifest/package.json"),
-        r#"{"pi":{"extensions":["./entry.ts"]}}"#,
+        &json!({(EXTENSION_PACKAGE_MANIFEST): {"extensions": ["./entry.ts"]}}).to_string(),
     );
     let result = fx.discover();
     assert!(result.errors.is_empty());
@@ -305,7 +337,8 @@ fn skips_non_existent_paths_declared_in_package_json() {
     fx.write(&dir.join("exists.ts"), COMMAND_EXTENSION);
     fx.write(
         &dir.join("package.json"),
-        r#"{"pi":{"extensions":["./exists.ts","./missing.ts"]}}"#,
+        &json!({(EXTENSION_PACKAGE_MANIFEST): {"extensions": ["./exists.ts", "./missing.ts"]}})
+            .to_string(),
     );
     let result = fx.discover();
     assert!(result.errors.is_empty());
@@ -366,7 +399,7 @@ fn reports_error_when_extension_throws_during_initialization() {
     let fx = Fx::new();
     fx.write(
         &fx.extensions.join("throws.ts"),
-        r#"export default function(pi) { throw new Error("Initialization failed!"); }"#,
+        r#"export default function(pixy) { throw new Error("Initialization failed!"); }"#,
     );
     let result = fx.discover();
     assert_eq!(result.errors.len(), 1);
@@ -379,7 +412,7 @@ fn reports_error_when_extension_has_no_default_export() {
     let fx = Fx::new();
     fx.write(
         &fx.extensions.join("no-default.ts"),
-        r#"export function notDefault(pi) { pi.registerCommand("test", { handler: async () => {} }); }"#,
+        r#"export function notDefault(pixy) { pixy.registerCommand("test", { handler: async () => {} }); }"#,
     );
     let result = fx.discover();
     assert_eq!(result.errors.len(), 1);
@@ -407,10 +440,10 @@ async fn loads_extension_with_event_handlers() {
     let fx = Fx::new();
     fx.write(
         &fx.extensions.join("with-handlers.ts"),
-        r#"export default function(pi) {
-            pi.on("agent_start", async () => {});
-            pi.on("tool_call", async (event) => undefined);
-            pi.on("agent_end", async () => {});
+        r#"export default function(pixy) {
+            pixy.on("agent_start", async () => {});
+            pixy.on("tool_call", async (event) => undefined);
+            pixy.on("agent_end", async () => {});
         }"#,
     );
     let result = fx.discover();
@@ -426,8 +459,8 @@ fn loads_extension_with_shortcuts() {
     let fx = Fx::new();
     fx.write(
         &fx.extensions.join("with-shortcut.ts"),
-        r#"export default function(pi) {
-            pi.registerShortcut("ctrl+t", { description: "Test shortcut", handler: async (ctx) => {} });
+        r#"export default function(pixy) {
+            pixy.registerShortcut("ctrl+t", { description: "Test shortcut", handler: async (ctx) => {} });
         }"#,
     );
     let result = fx.discover();
@@ -446,10 +479,10 @@ fn registers_message_and_entry_renderers() {
     let fx = Fx::new();
     fx.write(
         &fx.extensions.join("with-renderer.ts"),
-        r#"export default function(pi) {
-            pi.registerMarkdownTransformer((markdown) => markdown);
-            pi.registerMessageRenderer("my-custom-type", (message, options, theme) => null);
-            pi.registerEntryRenderer("my-entry-type", (entry, options, theme) => null);
+        r#"export default function(pixy) {
+            pixy.registerMarkdownTransformer((markdown) => markdown);
+            pixy.registerMessageRenderer("my-custom-type", (message, options, theme) => null);
+            pixy.registerEntryRenderer("my-entry-type", (entry, options, theme) => null);
         }"#,
     );
     let result = fx.discover();
@@ -464,8 +497,8 @@ fn loads_extension_with_flags() {
     let fx = Fx::new();
     fx.write(
         &fx.extensions.join("with-flag.ts"),
-        r#"export default function(pi) {
-            pi.registerFlag("my-flag", { description: "My custom flag", type: "boolean" });
+        r#"export default function(pixy) {
+            pixy.registerFlag("my-flag", { description: "My custom flag", type: "boolean" });
         }"#,
     );
     let result = fx.discover();
@@ -502,15 +535,15 @@ fn reports_unsupported_node_modules_and_packages_as_load_errors() {
     let fx = Fx::new();
     fx.write(
         &fx.extensions.join("uses-fs.ts"),
-        r#"import * as fs from "node:fs"; void fs; export default function(pi) {}"#,
+        r#"import * as fs from "node:fs"; void fs; export default function(pixy) {}"#,
     );
     fx.write(
         &fx.extensions.join("uses-package.ts"),
-        r#"import ms from "ms"; void ms; export default function(pi) {}"#,
+        r#"import ms from "ms"; void ms; export default function(pixy) {}"#,
     );
     fx.write(
         &fx.extensions.join("uses-web-ui.ts"),
-        r#"import { Text } from "@earendil-works/pi-web-ui"; void Text; export default function(pi) {}"#,
+        r#"import { Text } from "@earendil-works/pi-web-ui"; void Text; export default function(pixy) {}"#,
     );
     let result = fx.discover();
     assert!(result.paths.is_empty());
@@ -541,8 +574,8 @@ fn resolves_relative_imports_between_extension_files() {
         &dir.join("index.ts"),
         r#"import { toolName } from "./helpers/names";
         import { Type } from "typebox";
-        export default function(pi: any) {
-            pi.registerTool({ name: toolName, label: toolName, description: "d", parameters: Type.Object({}), execute: async () => ({ content: [] }) });
+        export default function(pixy: any) {
+            pixy.registerTool({ name: toolName, label: toolName, description: "d", parameters: Type.Object({}), execute: async () => ({ content: [] }) });
         }"#,
     );
     let result = fx.discover();

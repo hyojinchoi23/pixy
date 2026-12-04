@@ -5,6 +5,7 @@ use std::ptr;
 use attributes::attrs;
 use callback::okay;
 use futures::executor::block_on;
+use pixy_identity::SESSION_MEMORY_SPAN;
 use pixy_telemetry::{
     HistogramOptions, InMemoryTelemetryContext, InstrumentOptions, MetricKind,
     NOOP_TELEMETRY_CONTEXT, NOOP_TELEMETRY_METRICS, SpanOptions, TelemetryContextExt,
@@ -129,7 +130,7 @@ fn detaches_measurement_snapshots() {
         .context
         .as_mut()
         .unwrap()
-        .insert("pi-memory-span".into(), "999".into());
+        .insert(SESSION_MEMORY_SPAN.into(), "999".into());
     let fresh = recorder.get_metrics().remove(0);
     assert_eq!(fresh.boundaries, Some(vec![1.0, 2.0]));
     assert_eq!(fresh.attributes, attrs(json!({"tags": ["original"]})));

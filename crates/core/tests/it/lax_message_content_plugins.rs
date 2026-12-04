@@ -34,8 +34,8 @@ async fn harness_with_plugin(source: &str) -> (tempfile::TempDir, Harness) {
 #[tokio::test]
 async fn normalizes_tool_results_from_untyped_tools_that_omit_content() {
     let (_dir, harness) = harness_with_plugin(
-        r#"export default pi => {
-  pi.registerTool({
+        r#"export default pixy => {
+  pixy.registerTool({
     name: "web_search",
     label: "Web Search",
     description: "Custom tool that returns a result without content",
@@ -80,8 +80,8 @@ async fn normalizes_tool_results_from_untyped_tools_that_omit_content() {
 #[tokio::test]
 async fn normalizes_null_content_in_message_end_extension_replacements() {
     let (_dir, harness) = harness_with_plugin(
-        r#"export default pi => {
-  pi.on("message_end", async (event) => {
+        r#"export default pixy => {
+  pixy.on("message_end", async (event) => {
     if (event.message.role !== "assistant") return undefined;
     return { message: { ...event.message, content: null } };
   });

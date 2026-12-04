@@ -186,7 +186,10 @@ async fn respects_default_identity_and_explicit_header_replacement_or_suppressio
         if let Some(agent) = agent {
             assert_eq!(request.headers["user-agent"], agent);
         } else {
-            assert!(request.headers["user-agent"].starts_with("pi/"));
+            assert!(
+                request.headers["user-agent"]
+                    .starts_with(pixy_identity::PROVIDER_USER_AGENT_VERSION_PREFIX)
+            );
         }
     }
 }

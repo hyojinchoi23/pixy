@@ -8,7 +8,7 @@ use globset::GlobBuilder;
 
 use crate::{
     core::{
-        pi_manifest::{PiManifest, read_pi_manifest},
+        pixy_manifest::{PixyManifest, read_pixy_manifest},
         resource_support::{IgnoreSet, read_dir_entries, relative_path, to_posix},
     },
     utils::paths::{canonicalize_path, normalize_components},
@@ -48,7 +48,10 @@ impl ResourceType {
     }
 }
 
-pub(super) fn manifest_entries(manifest: &PiManifest, kind: ResourceType) -> Option<&Vec<String>> {
+pub(super) fn manifest_entries(
+    manifest: &PixyManifest,
+    kind: ResourceType,
+) -> Option<&Vec<String>> {
     match kind {
         ResourceType::Extensions => manifest.extensions.as_ref(),
         ResourceType::Skills => manifest.skills.as_ref(),
@@ -239,7 +242,7 @@ pub(super) fn collect_auto_theme_entries(dir: &Path) -> Vec<PathBuf> {
 fn resolve_extension_entries(dir: &Path) -> Option<Vec<PathBuf>> {
     let package_json = dir.join("package.json");
     if package_json.exists()
-        && let Some(manifest) = read_pi_manifest(&package_json)
+        && let Some(manifest) = read_pixy_manifest(&package_json)
         && let Some(extensions) = manifest.extensions.as_ref().filter(|list| !list.is_empty())
     {
         let entries: Vec<_> = extensions
@@ -304,7 +307,7 @@ pub(super) fn collect_resource_files(dir: &Path, kind: ResourceType) -> Vec<Path
     }
 }
 
-pub(super) fn has_manifest_resource_fields(manifest: &PiManifest) -> bool {
+pub(super) fn has_manifest_resource_fields(manifest: &PixyManifest) -> bool {
     RESOURCE_TYPES
         .iter()
         .any(|kind| manifest_entries(manifest, *kind).is_some())
@@ -320,7 +323,7 @@ fn is_path_inside(parent: &Path, child: &Path) -> bool {
 
 pub(super) fn resolve_package_changelog_path(
     package_root: &Path,
-    manifest: Option<&PiManifest>,
+    manifest: Option<&PixyManifest>,
 ) -> Option<PathBuf> {
     let changelog = manifest
         .and_then(|manifest| manifest.changelog_path.as_deref())

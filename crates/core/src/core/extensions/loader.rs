@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     core::{
-        pi_manifest::read_pi_manifest,
+        pixy_manifest::read_pixy_manifest,
         resource_loader::ExtensionLoadError,
         resource_support::{read_dir_entries, resolve_path},
         session_environment::SessionEnvironment,
@@ -30,7 +30,7 @@ fn is_extension_file(name: &str) -> bool {
 pub fn resolve_extension_entries(dir: &Path) -> Option<Vec<PathBuf>> {
     let package_json = dir.join("package.json");
     if package_json.exists()
-        && let Some(extensions) = read_pi_manifest(&package_json).and_then(|m| m.extensions)
+        && let Some(extensions) = read_pixy_manifest(&package_json).and_then(|m| m.extensions)
         && !extensions.is_empty()
     {
         let entries: Vec<PathBuf> = extensions

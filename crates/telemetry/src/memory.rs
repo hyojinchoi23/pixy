@@ -4,6 +4,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use indexmap::IndexMap;
 use parking_lot::Mutex;
+use pixy_identity::{SESSION_MEMORY_SCOPE, SESSION_MEMORY_SPAN, SESSION_MEMORY_TRACE};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -16,9 +17,6 @@ use crate::{
     TelemetrySpan, TelemetryStore, TelemetryUpDownCounter, TracePage, TraceQuery,
 };
 
-const SCOPE_KEY: &str = "pi-memory-scope";
-const SPAN_KEY: &str = "pi-memory-span";
-const TRACE_KEY: &str = "pi-memory-trace";
 const TOLERANCE_MS: f64 = 10.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -140,9 +138,9 @@ struct Carrier {
 impl Carrier {
     fn from_wire(wire: &TelemetryCarrier) -> Option<Self> {
         Some(Self {
-            scope: wire.get(SCOPE_KEY)?.clone(),
-            span: wire.get(SPAN_KEY)?.clone(),
-            trace_id: wire.get(TRACE_KEY)?.clone(),
+            scope: wire.get(SESSION_MEMORY_SCOPE)?.clone(),
+            span: wire.get(SESSION_MEMORY_SPAN)?.clone(),
+            trace_id: wire.get(SESSION_MEMORY_TRACE)?.clone(),
         })
     }
 
@@ -152,9 +150,9 @@ impl Carrier {
 
     fn to_wire(&self) -> TelemetryCarrier {
         IndexMap::from([
-            (SCOPE_KEY.to_owned(), self.scope.clone()),
-            (SPAN_KEY.to_owned(), self.span.clone()),
-            (TRACE_KEY.to_owned(), self.trace_id.clone()),
+            (SESSION_MEMORY_SCOPE.to_owned(), self.scope.clone()),
+            (SESSION_MEMORY_SPAN.to_owned(), self.span.clone()),
+            (SESSION_MEMORY_TRACE.to_owned(), self.trace_id.clone()),
         ])
     }
 }

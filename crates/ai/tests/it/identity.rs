@@ -1,29 +1,89 @@
+use pixy_ai::utils::identity::product_attribution;
+use pixy_identity::{
+    PROVIDER_ATTRIBUTION_CATEGORY, PROVIDER_ATTRIBUTION_NAME, PROVIDER_ATTRIBUTION_URL,
+    PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX,
+};
 use serde_json::json;
 
 use crate::completions_support::{completions_model, hello, ok_script, run_stream};
 
 #[tokio::test]
+async fn sends_the_product_user_agent_and_preserves_override_priority() {
+    let default_model = completions_model(json!({}));
+    let model_override = completions_model(json!({"headers": {"User-Agent": "model-agent"}}));
+    let default = format!(
+        "{PROVIDER_USER_AGENT_VERSION_PREFIX}1.7.0 ({}; rust; {})",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let custom = json!({"userAgent": {"custom": "identity-agent"}});
+    for (model, options, expected) in [
+        (&default_model, json!({}), default.as_str()),
+        (
+            &default_model,
+            json!({"identity": {"userAgent": "short"}}),
+            PROVIDER_USER_AGENT_SHORT,
+        ),
+        (
+            &default_model,
+            json!({"identity": custom}),
+            "identity-agent",
+        ),
+        (&model_override, json!({"identity": custom}), "model-agent"),
+        (
+            &model_override,
+            json!({"identity": custom, "headers": {"User-Agent": "caller-agent"}}),
+            "caller-agent",
+        ),
+    ] {
+        let outcome = run_stream(model, hello(), options, ok_script()).await;
+        assert_eq!(outcome.header("user-agent"), Some(expected));
+    }
+}
+
+#[tokio::test]
 async fn applies_the_identity_below_model_and_request_headers() {
-    let model = completions_model(json!({
+    let mut model = completions_model(json!({
         "provider": "openrouter",
         "baseUrl": "https://openrouter.ai/api/v1",
-        "headers": {"X-OpenRouter-Title": "model-title"},
     }));
+    let attribution = product_attribution();
+    let identity = json!({
+        "attribution": {"name": attribution.name, "url": attribution.url, "categories": attribution.categories},
+        "userAgent": "short",
+    });
+    let default = run_stream(&model, hello(), json!({"identity": identity}), ok_script()).await;
+    assert_eq!(
+        default.header("x-openrouter-title"),
+        Some(PROVIDER_ATTRIBUTION_NAME)
+    );
+    assert_eq!(
+        default.header("http-referer"),
+        Some(PROVIDER_ATTRIBUTION_URL)
+    );
+    assert_eq!(
+        default.header("x-openrouter-categories"),
+        Some(PROVIDER_ATTRIBUTION_CATEGORY)
+    );
+
+    model
+        .headers
+        .insert("X-OpenRouter-Title".into(), Some("model-title".into()));
     let outcome = run_stream(
         &model,
         hello(),
         json!({
-            "identity": {
-                "attribution": {"name": "pi", "url": "https://pi.dev", "categories": ["cli-agent"]},
-                "userAgent": "short",
-            },
+            "identity": identity,
             "headers": {"HTTP-Referer": null},
         }),
         ok_script(),
     )
     .await;
 
-    assert_eq!(outcome.header("user-agent"), Some("pi"));
+    assert_eq!(
+        outcome.header("user-agent"),
+        Some(PROVIDER_USER_AGENT_SHORT)
+    );
     assert_eq!(outcome.header("x-openrouter-title"), Some("model-title"));
     assert_eq!(outcome.header("http-referer"), None);
 }
@@ -161,7 +221,7 @@ mod models_wrapper {
         .await;
         assert_eq!(
             direct.headers.get("user-agent").map(String::as_str),
-            Some("pi")
+            Some(pixy_identity::PROVIDER_USER_AGENT_SHORT)
         );
         assert_eq!(
             direct.headers.get("x-openrouter-title").map(String::as_str),
@@ -189,7 +249,7 @@ mod models_wrapper {
                 .headers
                 .get("user-agent")
                 .map(String::as_str),
-            Some("pi")
+            Some(pixy_identity::PROVIDER_USER_AGENT_SHORT)
         );
         assert_eq!(
             through_wrapper
@@ -236,7 +296,7 @@ mod models_wrapper {
         assert!(!from_request.headers.contains_key("x-openrouter-title"));
         assert_eq!(
             from_request.headers.get("user-agent").map(String::as_str),
-            Some("pi")
+            Some(pixy_identity::PROVIDER_USER_AGENT_SHORT)
         );
     }
 }

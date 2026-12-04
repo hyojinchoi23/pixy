@@ -6,6 +6,7 @@ use base64::{
 };
 use bytes::Bytes;
 use futures::StreamExt;
+use pixy_identity::OAUTH_CODEX_ORIGINATOR;
 use reqwest::{StatusCode, Url};
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -126,7 +127,10 @@ impl OpenAICodexOAuth {
             ("state", &state),
             ("id_token_add_organizations", "true"),
             ("codex_cli_simplified_flow", "true"),
-            ("originator", options.agent_name.unwrap_or("pi")),
+            (
+                "originator",
+                options.agent_name.unwrap_or(OAUTH_CODEX_ORIGINATOR),
+            ),
         ]);
 
         let host = super::callback_host(&*self.context);

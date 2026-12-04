@@ -25,6 +25,9 @@ use pixy_core::{
         },
     },
 };
+use pixy_identity::{
+    EXTENSION_AI_MODULE, EXTENSION_CODING_AGENT_MODULE, EXTENSION_PACKAGE_MANIFEST,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -193,12 +196,62 @@ fn should_initialize_with_empty_results_before_reload() {
 }
 
 #[tokio::test]
+async fn discovers_a_project_pixy_manifest_and_loads_its_virtual_imports() {
+    let fx = Fx::new();
+    let project_extensions = fx.cwd.join(CONFIG_DIR_NAME).join("extensions");
+    let dir = project_extensions.join("package");
+    let entry = dir.join("src/main.ts");
+    fx.write(
+        &dir.join("package.json"),
+        &json!({(EXTENSION_PACKAGE_MANIFEST): {"extensions": ["src/main.ts"]}}).to_string(),
+    );
+    fx.write(
+        &entry,
+        &format!(
+            r#"
+        import {{ Type }} from "{EXTENSION_AI_MODULE}";
+        import {{ defineTool }} from "{EXTENSION_CODING_AGENT_MODULE}";
+        export default function(api) {{
+            api.registerTool(defineTool({{
+                name: "manifest-tool",
+                label: "Manifest tool",
+                description: "Tool from a manifest entry",
+                parameters: Type.Object({{}}),
+                execute: async () => ({{ content: [] }}),
+            }}));
+        }}
+    "#
+        ),
+    );
+    let legacy_package = project_extensions.join("legacy");
+    fx.write(
+        &legacy_package.join("package.json"),
+        r#"{"pi":{"extensions":["legacy.ts"]}}"#,
+    );
+    let legacy_extension = "export default function() {}";
+    fx.write(&legacy_package.join("legacy.ts"), legacy_extension);
+    fx.write(&fx.cwd.join(".pi/extensions/legacy.ts"), legacy_extension);
+
+    let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
+    reload(&mut loader).await;
+    let result = loader.get_extensions();
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert_eq!(
+        extension_paths(result),
+        [entry.to_string_lossy().into_owned()]
+    );
+    let tools = result.runner.get_all_registered_tools();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0].definition.name(), "manifest-tool");
+}
+
+#[tokio::test]
 async fn should_not_treat_a_project_manifest_as_the_owner_of_a_project_extension() {
     let fx = Fx::new();
     let dir = fx.cwd.join(CONFIG_DIR_NAME).join("extensions");
     fx.write(
         &fx.cwd.join("package.json"),
-        &json!({"dependencies": {"@earendil-works/pi-coding-agent": "1.0.0"}}).to_string(),
+        &json!({"dependencies": {(EXTENSION_CODING_AGENT_MODULE): "1.0.0"}}).to_string(),
     );
     fx.write(
         &dir.join("project-extension.ts"),
@@ -223,7 +276,7 @@ async fn should_warn_about_host_dependencies_in_an_extension_package_manifest() 
     let root = fx.temp.join("extension-package");
     fx.write(
         &root.join("package.json"),
-        &json!({"dependencies": {"@earendil-works/pi-coding-agent": "1.0.0"}}).to_string(),
+        &json!({"dependencies": {(EXTENSION_CODING_AGENT_MODULE): "1.0.0"}}).to_string(),
     );
     fx.write(
         &root.join("extensions").join("package-extension.ts"),
@@ -238,7 +291,9 @@ async fn should_warn_about_host_dependencies_in_an_extension_package_manifest() 
     assert_eq!(result.warnings[0].path, root.join("package.json"));
     assert_eq!(
         result.warnings[0].warning,
-        "Host-provided extension packages must be declared in peerDependencies with a \"*\" range, not dependencies: @earendil-works/pi-coding-agent. Installed copies can bypass the extension loader and create duplicate runtime modules."
+        format!(
+            "Host-provided extension packages must be declared in peerDependencies with a \"*\" range, not dependencies: {EXTENSION_CODING_AGENT_MODULE}. Installed copies can bypass the extension loader and create duplicate runtime modules."
+        )
     );
 }
 
@@ -454,7 +509,10 @@ async fn should_load_symlinked_user_and_project_extensions_once() {
     use std::os::unix::fs::symlink;
     let fx = Fx::new();
     let shared = fx.temp.join("shared-extensions");
-    fx.write(&shared.join("shared.ts"), "export default function(pi) {}");
+    fx.write(
+        &shared.join("shared.ts"),
+        "export default function(pixy) {}",
+    );
     fs::create_dir_all(fx.cwd.join(CONFIG_DIR_NAME)).unwrap();
     symlink(&shared, fx.agent.join("extensions")).unwrap();
     symlink(&shared, fx.cwd.join(CONFIG_DIR_NAME).join("extensions")).unwrap();
@@ -1466,18 +1524,18 @@ fn command_extension(commands: &[(&str, &str)]) -> String {
     let body: String = commands
         .iter()
         .map(|(name, description)| {
-            format!("pi.registerCommand(\"{name}\", {{ description: \"{description}\", handler: async () => {{}} }});\n")
+            format!("pixy.registerCommand(\"{name}\", {{ description: \"{description}\", handler: async () => {{}} }});\n")
         })
         .collect();
-    format!("export default function(pi) {{\n{body}}}")
+    format!("export default function(pixy) {{\n{body}}}")
 }
 
 fn tool_extension(tool: &str, description: &str, command: Option<&str>) -> String {
     let command = command.map_or(String::new(), |description| {
-        format!("pi.registerCommand(\"deploy\", {{ description: \"{description}\", handler: async () => {{}} }});")
+        format!("pixy.registerCommand(\"deploy\", {{ description: \"{description}\", handler: async () => {{}} }});")
     });
     format!(
-        "import type {{ ExtensionAPI }} from \"@earendil-works/pi-coding-agent\";\nimport {{ Type }} from \"typebox\";\nexport default function(pi: ExtensionAPI) {{\n  pi.registerTool({{ name: \"{tool}\", description: \"{description}\", parameters: Type.Object({{}}), execute: async () => ({{ result: \"1\" }}) }});\n  {command}\n}}"
+        "import type {{ ExtensionAPI }} from \"{EXTENSION_CODING_AGENT_MODULE}\";\nimport {{ Type }} from \"typebox\";\nexport default function(pixy: ExtensionAPI) {{\n  pixy.registerTool({{ name: \"{tool}\", description: \"{description}\", parameters: Type.Object({{}}), execute: async () => ({{ result: \"1\" }}) }});\n  {command}\n}}"
     )
 }
 
@@ -1601,7 +1659,7 @@ async fn should_evaluate_an_extension_module_once_when_names_are_probed_and_regi
     let fx = Fx::new();
     fx.write(
         &fx.agent.join("extensions/once.ts"),
-        "let evaluations = 0;\nevaluations++;\nexport default function(pi) {\n  pi.registerCommand(\"once\", { description: `evaluated ${evaluations}`, handler: async () => {} });\n  pi.on(\"agent_start\", async () => {});\n}",
+        "let evaluations = 0;\nevaluations++;\nexport default function(pixy) {\n  pixy.registerCommand(\"once\", { description: `evaluated ${evaluations}`, handler: async () => {} });\n  pixy.on(\"agent_start\", async () => {});\n}",
     );
     let mut loader = fx.loader(DefaultResourceLoaderOptions::default());
     reload(&mut loader).await;
@@ -1629,7 +1687,7 @@ async fn should_load_user_extensions_before_trust_and_reuse_them_after_trust_res
         .join("project.ts");
     fx.write(
         &user,
-        "let loads = 0;\nloads++;\nexport default function(pi) {\n  pi.on(\"project_trust\", () => ({ trusted: \"yes\" }));\n  pi.registerCommand(\"user-trust\", { description: `user trust ${loads}`, handler: async () => {} });\n}",
+        "let loads = 0;\nloads++;\nexport default function(pixy) {\n  pixy.on(\"project_trust\", () => ({ trusted: \"yes\" }));\n  pixy.registerCommand(\"user-trust\", { description: `user trust ${loads}`, handler: async () => {} });\n}",
     );
     fx.write(
         &project,
@@ -1663,7 +1721,7 @@ async fn should_reuse_the_pre_trust_extension_instance_after_trust_resolves() {
     let user = fx.agent.join("extensions/user.ts");
     fx.write(
         &user,
-        "let trustCalls = 0;\nexport default function(pi) {\n  pi.on(\"project_trust\", () => { trustCalls++; return { trusted: \"yes\" }; });\n  pi.registerCommand(\"count\", { handler: async (_args, ctx) => { ctx.ui.notify(String(trustCalls)); } });\n}",
+        "let trustCalls = 0;\nexport default function(pixy) {\n  pixy.on(\"project_trust\", () => { trustCalls++; return { trusted: \"yes\" }; });\n  pixy.registerCommand(\"count\", { handler: async (_args, ctx) => { ctx.ui.notify(String(trustCalls)); } });\n}",
     );
     let mut loader = fx.loader_with(fx.files(false), DefaultResourceLoaderOptions::default());
     let cwd = fx.cwd.clone();

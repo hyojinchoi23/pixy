@@ -1,4 +1,5 @@
 use pixy_ai::types::Model;
+use pixy_identity::PROVIDER_TOOL_LOAD_CALL_ID_PREFIX;
 use serde_json::{Value, json};
 
 use crate::{
@@ -186,15 +187,21 @@ async fn maps_system_message_additions_into_synthetic_tool_search() {
     }));
     let payload = capture_payload(&model, addition_context()).await;
     assert_eq!(tool_names(&payload["tools"]), ["base_tool"]);
+    let call = input(&payload)
+        .iter()
+        .find(|item| item["type"] == "tool_search_call")
+        .expect("tool search call");
+    let call_id = call["call_id"].as_str().expect("call ID");
     assert!(
-        input(&payload)
-            .iter()
-            .any(|item| item["type"] == "tool_search_call")
+        call_id
+            .strip_prefix(PROVIDER_TOOL_LOAD_CALL_ID_PREFIX)
+            .is_some_and(|suffix| !suffix.is_empty())
     );
     let output = input(&payload)
         .iter()
         .find(|item| item["type"] == "tool_search_output")
         .expect("tool search output");
+    assert_eq!(output["call_id"], call_id);
     assert_eq!(tool_names(&output["tools"]), ["late_tool"]);
 }
 

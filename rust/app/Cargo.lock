@@ -2019,6 +2019,7 @@ dependencies = [
  "futures",
  "indexmap",
  "parking_lot",
+ "pixy-identity",
  "serde",
  "serde_json",
  "uuid",

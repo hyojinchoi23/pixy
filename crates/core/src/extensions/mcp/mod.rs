@@ -187,7 +187,7 @@ pub(crate) struct ExtState {
 pub(crate) type Listener = Arc<dyn Fn() + Send + Sync>;
 
 pub(crate) struct Ext {
-    pub pi: ExtensionAPI,
+    pub extension_api: ExtensionAPI,
     pub options: McpExtensionOptions,
     pub state: Mutex<ExtState>,
     pub listeners: Mutex<Vec<(u64, Listener)>>,
@@ -285,7 +285,7 @@ impl Ext {
         let configured = self.state.lock().configured_entries.clone();
         let mut registered = Vec::new();
         let mut overridden = Vec::new();
-        for server in self.pi.get_mcp_servers().unwrap_or_default() {
+        for server in self.extension_api.get_mcp_servers().unwrap_or_default() {
             let namespace = mcp_namespace(&server.name);
             if let Some(configured) = configured
                 .iter()
@@ -482,7 +482,7 @@ impl Ext {
                 .lock()
                 .definitions
                 .insert(shared.name().to_owned(), shared.clone());
-            let _ = self.pi.register_tool((*shared).clone());
+            let _ = self.extension_api.register_tool((*shared).clone());
         }
         self.state
             .lock()
@@ -493,7 +493,7 @@ impl Ext {
             if !current.contains(&name)
                 && let Some(definition) = definition
             {
-                let _ = self.pi.register_tool(hidden(&definition));
+                let _ = self.extension_api.register_tool(hidden(&definition));
             }
         }
         self.sync_resource_tools();
@@ -510,7 +510,7 @@ impl Ext {
         for name in names {
             let definition = self.state.lock().definitions.get(&name).cloned();
             if let Some(definition) = definition {
-                let _ = self.pi.register_tool(hidden(&definition));
+                let _ = self.extension_api.register_tool(hidden(&definition));
             }
         }
         self.state
@@ -575,10 +575,10 @@ impl Ext {
             .map(|definition| definition.name().to_owned())
             .collect();
         for definition in definitions {
-            let _ = self.pi.register_tool(definition);
+            let _ = self.extension_api.register_tool(definition);
         }
-        if was_direct && let Ok(active) = self.pi.get_active_tools() {
-            let _ = self.pi.set_active_tools(
+        if was_direct && let Ok(active) = self.extension_api.get_active_tools() {
+            let _ = self.extension_api.set_active_tools(
                 active
                     .into_iter()
                     .filter(|name| !names.contains(name))
