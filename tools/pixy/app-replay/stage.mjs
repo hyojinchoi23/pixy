@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { deriveApprovedDifference, localHtmlFile } from './approved-differences.mjs';
@@ -7,6 +8,31 @@ import { applySelfUpdateRemoval } from './self-update-removal.mjs';
 
 const appCases = join('rust', 'app-cases');
 const reports = new Set(['drift-report.md', 'replay-report.md']);
+const digestExtensions = ['toml', 'stdin', 'stdout', 'stderr', 'removed', 'effects', 'body', 'in', 'out'];
+
+function caseDigest(cases, id) {
+  const hash = createHash('sha256');
+  const length = Buffer.alloc(8);
+  function hashField(value) {
+    length.writeBigUInt64LE(BigInt(value.length));
+    hash.update(length).update(value);
+  }
+  function hashPath(path, label) {
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (stat?.isDirectory()) {
+      const entries = readdirSync(path, { encoding: 'buffer' }).sort(Buffer.compare);
+      for (const entry of entries) {
+        const name = entry.toString('utf8');
+        hashPath(join(path, name), `${label}/${name}`);
+      }
+    } else if (stat?.isFile()) {
+      hashField(Buffer.from(label));
+      hashField(readFileSync(path));
+    }
+  }
+  for (const ext of digestExtensions) hashPath(join(cases, `${id}.${ext}`), ext);
+  return hash.digest('hex');
+}
 
 export function stageCases(root, stagedRoot, { pixy = false, active = activeNames } = {}) {
   const source = join(root, appCases);
@@ -51,7 +77,7 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
     }
     if (!caseChanged) continue;
     if (!Object.hasOwn(ledger.cases, id)) throw new Error(`missing original recording digest: ${id}`);
-    delete ledger.cases[id];
+    ledger.cases[id].digest = caseDigest(destination, id);
     ledgerChanged = true;
   }
   if (ledgerChanged) writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2) + '\n');
@@ -65,6 +91,8 @@ export function stageOriginal(root, stagedRoot) {
   }
   const docs = execFileSync('git', [
     'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md', '*.markdown', '*.sh',
+    ':(glob)**/docs/**', ':(glob,exclude)**/node_modules/**', ':(glob,exclude)**/target/**',
+    ':(glob,exclude)**/build/**', ':(glob,exclude)**/dist/**',
   ], { cwd: root, encoding: 'utf8' });
   for (const file of new Set(docs.split('\0').filter(Boolean))) {
     const source = join(root, file);

@@ -1,4 +1,5 @@
 use indexmap::IndexMap;
+use pixy_mcp::config::{McpServerConfigOptions, validate_oauth};
 use serde_json::{Map, Value};
 use url::Url;
 
@@ -74,8 +75,9 @@ fn validate_fields(config: &mut Map<String, Value>) -> Result<(), String> {
             .filter(|url| matches!(url.scheme(), "http" | "https"))
             .ok_or("url must be an http or https URL")?;
         string_map(config, "headers")?;
-        if let Some(oauth) = config.get("oauth") {
-            validate_oauth(oauth)?;
+        if let Some(error) = validate_oauth(config.get("oauth"), &McpServerConfigOptions::default())
+        {
+            return Err(error);
         }
         Some(url)
     } else if config.get("command").is_some_and(Value::is_string)
@@ -176,75 +178,4 @@ fn is_loopback(url: &Url) -> bool {
 
 fn is_secure_or_loopback(url: &Url) -> bool {
     url.scheme() == "https" || is_loopback(url)
-}
-
-fn validate_oauth(raw: &Value) -> Result<(), String> {
-    let oauth = raw.as_object().ok_or("oauth must be an object")?;
-    for name in ["clientId", "clientSecret"] {
-        field(oauth, name, Value::is_string, "a string")
-            .map_err(|error| format!("oauth.{error}"))?;
-    }
-    let port = oauth
-        .get("callbackPort")
-        .map(|port| {
-            port.as_f64()
-                .filter(|port| port.fract() == 0.0 && (1.0..=65535.0).contains(port))
-                .ok_or("oauth.callbackPort must be a port number")
-        })
-        .transpose()?;
-    let callback = oauth.get("callbackUrl").map(|value| {
-        value.as_str().and_then(|value| Url::parse(value).ok())
-            .filter(|url| is_loopback(url) && url.query().is_none_or(str::is_empty) && url.fragment().is_none_or(str::is_empty))
-            .ok_or("oauth.callbackUrl must be an http URI on localhost, 127.0.0.1, or [::1] without query or fragment")
-    }).transpose()?;
-    if let (Some(url_port), Some(port)) = (callback.as_ref().and_then(Url::port), port)
-        && f64::from(url_port) != port
-    {
-        return Err("oauth.callbackUrl and oauth.callbackPort name different ports".into());
-    }
-    field(oauth, "scope", Value::is_string, "a string")
-        .map_err(|error| format!("oauth.{error}"))?;
-    field(
-        oauth,
-        "clientName",
-        |value| {
-            value
-                .as_str()
-                .is_some_and(|name| !crate::utils::text::trim_js(name).is_empty())
-        },
-        "a non-empty string",
-    )
-    .map_err(|error| format!("oauth.{error}"))?;
-    if let Some(registration) = oauth.get("clientRegistration") {
-        match registration.as_str() {
-            Some("auto" | "dcr") => {}
-            Some("cimd") => {
-                if oauth.contains_key("clientId") || oauth.contains_key("clientName") {
-                    return Err("oauth.clientRegistration \"cimd\" cannot be combined with oauth.clientId or oauth.clientName".into());
-                }
-                if callback
-                    .is_some_and(|url| url.host_str() == Some("[::1]") || url.path() != "/callback")
-                {
-                    return Err("oauth.clientRegistration \"cimd\" requires oauth.callbackUrl on localhost or 127.0.0.1 with path /callback".into());
-                }
-            }
-            _ => {
-                return Err(
-                    "oauth.clientRegistration must be \"auto\", \"dcr\", or \"cimd\"".into(),
-                );
-            }
-        }
-    }
-    field(
-        oauth,
-        "authServerMetadataUrl",
-        |value| {
-            value
-                .as_str()
-                .and_then(|value| Url::parse(value).ok())
-                .is_some_and(|url| is_secure_or_loopback(&url))
-        },
-        "an https URL, or http on localhost, 127.0.0.1, or [::1]",
-    )
-    .map_err(|error| format!("oauth.{error}"))
 }

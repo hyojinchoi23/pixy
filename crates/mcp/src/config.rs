@@ -174,7 +174,10 @@ fn is_string_record(value: &Value) -> bool {
 
 const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
-fn validate_oauth(value: Option<&Value>, options: &McpServerConfigOptions<'_>) -> Option<String> {
+pub fn validate_oauth(
+    value: Option<&Value>,
+    options: &McpServerConfigOptions<'_>,
+) -> Option<String> {
     let value = value?;
     let Value::Object(value) = value else {
         return Some("oauth must be an object".into());

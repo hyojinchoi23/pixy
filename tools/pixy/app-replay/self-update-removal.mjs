@@ -13,9 +13,10 @@ export function applySelfUpdateRemoval(file, source, active) {
   const oldUsage = `${app} update ${targets} [--self|--extensions|--models|--all] [--extension <source>] [--approve|--no-approve] [--force]`;
   const newUsage = `${app} update [source] [--extensions|--models] [--extension <source>] [--approve|--no-approve]`;
   const replacements = updateConflict ? [
-    [`Usage: ${oldUsage}`, `Usage: ${newUsage}`],
+    ['--all cannot be combined with --self, --extensions, --models, or --extension', 'Unknown option --all for "update".'],
+    [`Usage: ${oldUsage}`, `Use "${app} --help" or "${newUsage}".`],
   ] : mainHelp ? [
-    [`  ${app} update ${targets}   ${update}, extensions, or model catalogs`, `  ${app} update [source]   Update extensions or refresh model catalogs`],
+    [`  ${app} update ${targets}   ${update}, extensions, or model catalogs`, `  ${`${app} update [source]`.padEnd(30)} Update extensions or refresh model catalogs`],
     [`  ${name('env.selfUpdateCommand')}           - Command ${name('cli.updateCommand')} runs to ${name('cli.updateSelfDescriptionLowercase')} ({packageName}, {version}, {installSpec})`],
   ] : [
     [`  ${oldUsage}`, `  ${newUsage}`],

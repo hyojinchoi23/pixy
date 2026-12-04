@@ -7,7 +7,7 @@ use std::{
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
 use pixy_ai::{auth::types::AuthOperationOptions, types::ImageContent};
-use pixy_identity::{ENV_OFFLINE, ENV_STARTUP_BENCHMARK};
+use pixy_identity::{ENV_OFFLINE, ENV_STARTUP_BENCHMARK, EnvKey};
 use tokio::io::AsyncRead;
 use tokio_util::sync::CancellationToken;
 
@@ -20,7 +20,7 @@ use crate::{
         file_processor::process_file_arguments,
         initial_message::{InitialMessageInput, build_initial_message},
     },
-    config::{ENV_SESSION_DIR, PackageAssets, PackageLayout, expand_tilde_path},
+    config::{PackageAssets, PackageLayout, expand_tilde_path},
     core::timings::{TimingLabel, Timings},
     core::{
         agent_session_runtime::{
@@ -121,7 +121,8 @@ fn resolve_session_dir(
     Some(match non_empty(argument) {
         Some(dir) => Some(expand_tilde_path(Path::new(dir), environment).ok()?),
         None => match environment
-            .env(ENV_SESSION_DIR)
+            .product_env()
+            .get(EnvKey::CodingAgentSessionDir)
             .filter(|dir| !dir.is_empty())
         {
             Some(dir) => Some(expand_tilde_path(Path::new(&dir), environment).ok()?),
@@ -138,8 +139,9 @@ fn resolve_session_dir(
     })
 }
 
-/// The session directory a `pixy serve` session stores into when no `--session-dir` is given:
-/// `PIXY_CODING_AGENT_SESSION_DIR`, else the `sessionDir` setting, else `None` for the default.
+/// The default session directory for `pixy serve` when no `--session-dir` is given.
+/// Reads the app's session directory environment variable, then the `sessionDir` setting.
+/// Returns `None` when neither is set.
 pub fn serve_session_dir(environment: &SessionEnvironment) -> Result<Option<PathBuf>, String> {
     let agent_dir = crate::config::get_agent_dir(environment).map_err(|e| e.to_string())?;
     resolve_session_dir(None, environment, &agent_dir)
@@ -1038,7 +1040,8 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
     let session_dir = match (
         parsed.session_dir.as_deref().filter(|dir| !dir.is_empty()),
         environment
-            .env(ENV_SESSION_DIR)
+            .product_env()
+            .get(EnvKey::CodingAgentSessionDir)
             .filter(|dir| !dir.is_empty()),
     ) {
         (Some(dir), _) => expand_tilde_path(Path::new(dir), &environment).ok(),

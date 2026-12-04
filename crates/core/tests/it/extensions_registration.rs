@@ -359,6 +359,33 @@ async fn invalid_mcp_config_is_a_load_error() {
     );
 }
 
+#[test]
+fn unsupported_mcp_client_registration_is_a_load_error() {
+    let (_dir, path) = write_temp(
+        "mcp.ts",
+        r#"export default function (pixy) {
+  pixy.registerMcpServer("docs", {
+    url: "https://mcp.example.test/docs",
+    oauth: { clientRegistration: "cimd", callbackUrl: "http://localhost/callback" },
+  });
+}"#,
+    );
+    let result = load_extensions(
+        std::slice::from_ref(&path),
+        Path::new("/work"),
+        &environment(),
+    );
+    let [error] = result.errors.as_slice() else {
+        panic!("{:?}", result.errors);
+    };
+    assert!(
+        error.error.lines().any(|line| line.ends_with(
+            "oauth.clientRegistration \"cimd\" is not supported: there are no Client ID Metadata Documents"
+        )),
+        "{error:?}"
+    );
+}
+
 #[tokio::test]
 async fn virtual_models_route_through_the_extension() {
     let (_dir, path) = write_temp(

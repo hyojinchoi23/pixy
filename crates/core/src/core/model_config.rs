@@ -219,6 +219,19 @@ impl ModelConfig {
     }
 
     fn from_value(data: serde_json::Value) -> Result<Self, Box<dyn std::error::Error>> {
+        if let Some((id, _)) =
+            data.get("providers")
+                .and_then(Value::as_object)
+                .and_then(|providers| {
+                    providers
+                        .iter()
+                        .find(|(_, provider)| provider.get("oauth").is_some())
+                })
+        {
+            return Err(
+                format!("providers.{id}.oauth: OAuth configuration is not supported").into(),
+            );
+        }
         let config: Self = serde_json::from_value(data)?;
         for (id, provider) in &config.providers {
             validate_strings([

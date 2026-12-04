@@ -367,6 +367,7 @@ pub fn print_help(
     use std::fmt::Write as _;
 
     let app_name = config.app_name();
+    let update_label = format!("{app_name} update [source]");
     let config_dir = config.config_dir_name();
     let env_agent_dir = config.env_agent_dir();
     let env_session_dir = config.env_session_dir();
@@ -399,7 +400,7 @@ pub fn print_help(
             "  {app_name} install <source> [-l]     Install extension source and add to settings\n",
             "  {app_name} remove <source> [-l]      Remove extension source from settings\n",
             "  {app_name} uninstall <source> [-l]   Alias for remove\n",
-            "  {app_name} update [source]   Update extensions or refresh model catalogs\n",
+            "  {update_label:<30} Update extensions or refresh model catalogs\n",
             "  {app_name} list                      List installed extensions from settings\n",
             "  {app_name} config [-l]               Open TUI to enable/disable package resources (Tab switches scope)\n",
             "  {app_name} auth <command>            Log in or out, print credentials, or check provider readiness\n",
@@ -570,8 +571,8 @@ pub fn print_help(
             "  AWS_REGION                       - AWS region for Amazon Bedrock (e.g., us-east-1)\n",
             "  {env_agent_dir:<32} - Config directory (default: ~/{config_dir}/agent, overridden by --agent-dir)\n",
             "  {env_session_dir:<32} - Session storage directory (overridden by --session-dir)\n",
-            "  {env_package_dir}                   - Override package directory (for Nix/Guix store paths)\n",
-            "  {env_offline}                       - Disable startup network operations when set to 1/true/yes\n",
+            "  {env_package_dir:<32} - Override package directory (for Nix/Guix store paths)\n",
+            "  {env_offline:<32} - Disable startup network operations when set to 1/true/yes\n",
             "\n",
             "Built-in Tool Names:\n",
             "  read       - Read file contents\n",
@@ -584,6 +585,7 @@ pub fn print_help(
             "  ls         - List directory contents (read-only, off by default)\n",
         ),
         app_name = app_name,
+        update_label = update_label,
         config_dir = config_dir,
         env_agent_dir = env_agent_dir,
         env_session_dir = env_session_dir,

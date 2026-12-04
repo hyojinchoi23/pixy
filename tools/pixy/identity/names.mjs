@@ -11,3 +11,5 @@ function lookup(id) {
 export const productName = (id) => lookup(id).product;
 export const originalName = (id) => lookup(id).original;
 export const nameKind = (id) => lookup(id).kind;
+export const namePairs = (kind) => table.filter((entry) => entry.kind === kind)
+  .map(({ original, product }) => [original, product]);

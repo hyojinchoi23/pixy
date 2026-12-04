@@ -11,14 +11,16 @@ for (const id of ['edge-help', 'edge-update-help', 'edge-update-conflict']) {
     const recorded = readFileSync(new URL(`../../../rust/app-cases/${file}`, import.meta.url), 'utf8');
     const renamed = convertCaseFile(id, file, recorded);
     const result = applySelfUpdateRemoval(file, renamed, activeNames);
-    assert.match(result, /^(?:  |Usage: )pixy update \[source\]/m);
-    const usage = conflict ? result.split('\n')[1] : result;
-    assert.doesNotMatch(usage, /--self|--force|SELF_UPDATE_COMMAND|Update pixy/);
+    assert.doesNotMatch(result, /--self|--force|SELF_UPDATE_COMMAND|Update pixy/);
     if (id === 'edge-help') {
       assert.match(result, /^  --offline\s+Disable startup network operations/m);
+      assert.match(result, /^  pixy update \[source\] {11}Update extensions/m);
+      assert.match(result, /^  PIXY_PACKAGE_DIR {17}- Override package directory/m);
+      assert.match(result, /^  PIXY_OFFLINE {21}- Disable startup network operations/m);
     } else if (conflict) {
-      assert.equal(result.split('\n')[0], recorded.split('\n')[0]);
+      assert.match(result, /^Unknown option --all for "update"\.\nUse "pixy --help" or "pixy update \[source\]/);
     } else {
+      assert.match(result, /^  pixy update \[source\]/m);
       assert.match(result, /^  --models\s+Refresh model catalogs only$/m);
       assert.match(result, /^  -a, --approve\s+Trust project-local files for this command$/m);
     }

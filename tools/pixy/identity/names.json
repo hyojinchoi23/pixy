@@ -104,6 +104,8 @@
   { "id": "extension.aiModule", "kind": "packageName", "product": "pixy-ai", "original": "@earendil-works/pi-ai" },
   { "id": "extension.codingAgentModule", "kind": "packageName", "product": "pixy-coding-agent", "original": "@earendil-works/pi-coding-agent" },
   { "id": "extension.tuiModule", "kind": "packageName", "product": "pixy-tui", "original": "@earendil-works/pi-tui" },
+  { "id": "distribution.modulePrefix", "kind": "packageName", "product": "pixy-", "original": "@earendil-works/pi-" },
+  { "id": "distribution.legacyModulePrefix", "kind": "packageName", "product": "pixy-", "original": "@mariozechner/pi-" },
   { "id": "extension.factoryParameter", "kind": "identifier", "product": "pixy", "original": "pi" },
   { "id": "extension.nativeApiField", "kind": "identifier", "product": "extension_api", "original": "pi" },
   { "id": "extension.nativeCommandApi", "kind": "identifier", "product": "command_extension_api", "original": "command_pi" },

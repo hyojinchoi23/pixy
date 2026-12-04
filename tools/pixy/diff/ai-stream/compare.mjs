@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { originalName, productName } from "../../identity/names.mjs";
 import { normalizeRun } from "./normalize.mjs";
+import { isMain } from "../../is-main.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..", "..", "..");
@@ -84,4 +85,6 @@ function main(filter) {
 	process.exitCode = passed === total ? 0 : 1;
 }
 
-if (import.meta.main) main(process.argv[2]);
+if (isMain(import.meta.url)) {
+	main(process.argv[2]);
+}

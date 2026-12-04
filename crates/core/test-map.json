@@ -1608,8 +1608,8 @@
       "excluded": "QuickJS wasm 적재(loadQuickJSWasm)가 늦게 끝나는 경로를 모의로 막는 시험이다. Rust는 wasm 대신 rquickjs를 직접 쓰므로(ADR-016) 해당 경로가 없다."
     },
     "codemode worker admission > queues a concurrent burst behind two workers": "tests/it/codemode_worker_admission.rs::queues_a_concurrent_burst_behind_two_workers",
-    "codemode worker admission > reads the limit from PI_CODEMODE_MAX_WORKERS": "tests/it/codemode_worker_admission.rs::reads_the_limit_from_pi_codemode_max_workers",
-    "codemode worker admission > ignores an invalid PI_CODEMODE_MAX_WORKERS": "tests/it/codemode_worker_admission.rs::ignores_an_invalid_pi_codemode_max_workers"
+    "codemode worker admission > reads the limit from PI_CODEMODE_MAX_WORKERS": "tests/it/codemode_worker_admission.rs::reads_the_limit_from_pixy_codemode_max_workers",
+    "codemode worker admission > ignores an invalid PI_CODEMODE_MAX_WORKERS": "tests/it/codemode_worker_admission.rs::ignores_an_invalid_pixy_codemode_max_workers"
   },
   "test/codemode-worker-config.test.ts": {
     "resolveCodemodeWorkerSpecifier > uses a relative source entrypoint in Bun binaries": {
@@ -3965,7 +3965,9 @@
     "package commands > refreshes only model catalogs with update --models": "tests/it/management_commands.rs::refreshes_model_catalogs",
     "package commands > warns about a stale provider login during update --models and keeps the refresh successful": "tests/it/package_command_paths.rs::warns_about_a_stale_provider_login_during_update_models_and_keeps_the_refresh_successful",
     "package commands > fails update --models when a catalog refresh fails for a reason other than a stale login": "tests/it/package_command_paths.rs::fails_update_models_when_a_catalog_refresh_fails_for_a_reason_other_than_a_stale_login",
-    "package commands > rejects update --models combined with another update target": "tests/it/package_command_paths.rs::rejects_update_models_combined_with_another_update_target",
+    "package commands > rejects update --models combined with another update target": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
     "package commands > cycles project package overrides in config local mode": {
       "excluded": "대화형 모드, ADR-051·053: `pi config`의 자원 선택기 화면(ConfigSelectorComponent) 입력을 시험한다."
     },
@@ -5641,28 +5643,66 @@
   },
   "test/config.test.ts": {
     "findNodePackageDir > skips binary metadata copied into dist": "tests/it/config.rs::skips_binary_metadata_copied_into_dist",
-    "detectInstallMethod > detects pnpm from Windows .pnpm install paths": "tests/it/config.rs::detects_pnpm_from_windows_pnpm_install_paths",
-    "detectInstallMethod > does not self-update unknown wrapper installs": "tests/it/config.rs::does_not_self_update_unknown_wrapper_installs",
-    "detectInstallMethod > does not name pnpm for unmanaged installs under PNPM_HOME": "tests/it/config.rs::does_not_name_pnpm_for_unmanaged_installs_under_pnpm_home",
-    "detectInstallMethod > self-updates npm installs from custom prefixes": "tests/it/config.rs::self_updates_npm_installs_from_custom_prefixes",
-    "detectInstallMethod > self-updates exact npm versions without uninstalling the current package": "tests/it/config.rs::self_updates_exact_npm_versions_without_uninstalling_the_current_package",
-    "detectInstallMethod > self-updates renamed packages from the current install prefix": "tests/it/config.rs::self_updates_renamed_packages_from_the_current_install_prefix",
-    "detectInstallMethod > self-update respects configured npmCommand": "tests/it/config.rs::self_update_respects_configured_npm_command",
-    "detectInstallMethod > self-update treats empty npmCommand as unset": "tests/it/config.rs::self_update_treats_empty_npm_command_as_unset",
-    "detectInstallMethod > quotes npm self-update display paths": "tests/it/config.rs::quotes_npm_self_update_display_paths",
+    "detectInstallMethod > detects pnpm from Windows .pnpm install paths": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > does not self-update unknown wrapper installs": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > does not name pnpm for unmanaged installs under PNPM_HOME": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > self-updates npm installs from custom prefixes": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > self-updates exact npm versions without uninstalling the current package": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > self-updates renamed packages from the current install prefix": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > self-update respects configured npmCommand": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > self-update treats empty npmCommand as unset": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > quotes npm self-update display paths": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
     "detectInstallMethod > does not infer Windows npm custom prefixes from package paths": {
       "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
     },
-    "detectInstallMethod > self-updates bun global installs from bun pm bin": "tests/it/config.rs::self_updates_bun_global_installs_from_bun_pm_bin",
-    "detectInstallMethod > self-updates renamed pnpm global installs by removing the old package first": "tests/it/config.rs::self_updates_renamed_pnpm_global_installs_by_removing_the_old_package_first",
-    "detectInstallMethod > self-updates pnpm v11 global installs resolved through the store": "tests/it/config.rs::self_updates_pnpm_v11_global_installs_resolved_through_the_store",
-    "detectInstallMethod > self-updates renamed yarn global installs by removing the old package first": "tests/it/config.rs::self_updates_renamed_yarn_global_installs_by_removing_the_old_package_first",
-    "detectInstallMethod > self-updates renamed bun global installs by removing the old package first": "tests/it/config.rs::self_updates_renamed_bun_global_installs_by_removing_the_old_package_first",
-    "detectInstallMethod > does not self-update when npm install path is not writable": "tests/it/config.rs::does_not_self_update_when_the_npm_install_path_is_not_writable",
-    "detectInstallChange > reports a removed install instead of reading a package.json further up": "tests/it/config.rs::reports_a_removed_install_instead_of_reading_a_package_json_further_up",
-    "configured self-update command > prefers PI_SELF_UPDATE_COMMAND over the setting and splits it on whitespace": "tests/it/config.rs::prefers_pi_self_update_command_over_the_setting_and_splits_it_on_whitespace",
-    "configured self-update command > uses the setting when PI_SELF_UPDATE_COMMAND is unset or blank": "tests/it/config.rs::uses_the_setting_when_pi_self_update_command_is_unset_or_blank",
-    "configured self-update command > fills placeholders in every argument": "tests/it/config.rs::fills_placeholders_in_every_argument"
+    "detectInstallMethod > self-updates bun global installs from bun pm bin": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > self-updates renamed pnpm global installs by removing the old package first": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > self-updates pnpm v11 global installs resolved through the store": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > self-updates renamed yarn global installs by removing the old package first": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > self-updates renamed bun global installs by removing the old package first": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallMethod > does not self-update when npm install path is not writable": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "detectInstallChange > reports a removed install instead of reading a package.json further up": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "configured self-update command > prefers PI_SELF_UPDATE_COMMAND over the setting and splits it on whitespace": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "configured self-update command > uses the setting when PI_SELF_UPDATE_COMMAND is unset or blank": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    },
+    "configured self-update command > fills placeholders in every argument": {
+      "excluded": "Pi 운영사 서비스, ADR-073: self-update instructions are removed."
+    }
   },
   "test/block-images.test.ts": {
     "blockImages setting > SettingsManager > should default blockImages to false": "tests/it/settings_manager.rs::defaults_block_images_to_false",

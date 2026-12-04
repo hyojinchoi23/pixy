@@ -1398,7 +1398,7 @@ impl DefaultPackageManager {
                 ResourceType::Skills,
                 collect_auto_skill_entries(
                     &project_base_dir.join("skills"),
-                    SkillDiscoveryMode::Pi,
+                    SkillDiscoveryMode::Pixy,
                 ),
                 &project_metadata,
                 &overrides(project_settings, ResourceType::Skills),
@@ -1453,7 +1453,7 @@ impl DefaultPackageManager {
         add(
             accumulator,
             ResourceType::Skills,
-            collect_auto_skill_entries(&global_base_dir.join("skills"), SkillDiscoveryMode::Pi),
+            collect_auto_skill_entries(&global_base_dir.join("skills"), SkillDiscoveryMode::Pixy),
             &user_metadata,
             &overrides(global_settings, ResourceType::Skills),
             global_base_dir,

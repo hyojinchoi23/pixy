@@ -68,10 +68,6 @@ where
             .is_some_and(|value| truthy_flag(value.as_ref()))
     }
 
-    pub fn self_update_command(&self) -> Option<V> {
-        self.get(EnvKey::SelfUpdateCommand)
-    }
-
     pub fn codemode_max_workers(&self) -> Option<V> {
         self.get(EnvKey::CodemodeMaxWorkers)
     }

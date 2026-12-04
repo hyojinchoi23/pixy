@@ -85,14 +85,6 @@ impl McpExposure {
 
 const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
 
-pub fn is_client_metadata_document_callback(callback_url: Option<&str>) -> bool {
-    let Some(callback_url) = callback_url else {
-        return true;
-    };
-    Url::parse(callback_url)
-        .is_ok_and(|url| url.host_str() != Some("[::1]") && url.path() == "/callback")
-}
-
 fn resolve_exposure_alias(value: &Value) -> Value {
     if value == "codemode-deferred" {
         Value::String("codemode".into())
@@ -176,15 +168,7 @@ pub fn validate_mcp_server_config(name: &str, raw: &Value) -> Result<McpServerCo
         Value::Object(entry) => Value::Object(resolve_exposure_aliases(entry)),
         other => other.clone(),
     };
-    let check_callback = |callback_url: Option<&str>| {
-        (!is_client_metadata_document_callback(callback_url)).then(|| {
-            "oauth.clientRegistration \"cimd\" requires oauth.callbackUrl on localhost or 127.0.0.1 with path /callback".to_owned()
-        })
-    };
-    let options = McpServerConfigOptions {
-        check_metadata_document_callback: Some(&check_callback),
-    };
-    let result = validate_shared_fields(name, &resolved, &options);
+    let result = validate_shared_fields(name, &resolved, &McpServerConfigOptions::default());
     let entry = resolved.as_object().cloned().unwrap_or_default();
     let (config, url) = match result {
         McpServerConfigResult::Invalid { error } => return Err(error),

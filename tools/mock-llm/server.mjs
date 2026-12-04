@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { requestFingerprint } from "./request.mjs";
+import { isMain } from "../pixy/is-main.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.MOCK_LLM_PORT ?? 47431);
@@ -328,4 +329,4 @@ export function startMockServer(mode) {
 	});
 }
 
-if (import.meta.main) startMockServer("original");
+if (isMain(import.meta.url)) startMockServer("original");

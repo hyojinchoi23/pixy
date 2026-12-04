@@ -6,8 +6,7 @@ use pixy_core::{
     utils::shell::DetachedChildTracker,
 };
 use pixy_identity::{
-    APP_EXECUTABLE, CLI_AUTH_COMMAND, CLI_AUTH_CREDENTIALS_PATH, CLI_UPDATE_SELF_TARGET,
-    ENV_OFFLINE,
+    APP_EXECUTABLE, CLI_AUTH_COMMAND, CLI_AUTH_CREDENTIALS_PATH, ENV_OFFLINE, ENV_PACKAGE_DIR,
 };
 use tempfile::TempDir;
 
@@ -107,10 +106,16 @@ async fn lists_installs_and_removes_local_packages() {
 #[tokio::test]
 async fn reports_remote_package_sources_as_unsupported() {
     let dir = TempDir::new().unwrap();
+    write_models(dir.path());
+    fs::write(
+        dir.path().join("agent/settings.json"),
+        r#"{"packages":["npm:@foo/bar"]}"#,
+    )
+    .unwrap();
     for argv in [
         &["install", "npm:@foo/bar"][..],
         &["remove", "npm:@foo/bar"][..],
-        &["update"][..],
+        &["update", "--extensions"][..],
     ] {
         let result = run(dir.path(), argv).await;
         assert_eq!(result.code, 1, "{argv:?}");
@@ -120,6 +125,9 @@ async fn reports_remote_package_sources_as_unsupported() {
             result.stderr
         );
     }
+    let combined = run(dir.path(), &["update"]).await;
+    assert_eq!(combined.code, 1);
+    assert_eq!(combined.stdout, "Model catalogs refreshed\n");
 }
 
 #[tokio::test]
@@ -134,11 +142,13 @@ async fn validates_package_command_arguments() {
     );
     let missing = run(dir.path(), &["install"]).await;
     assert!(missing.stderr.contains("Missing install source."));
-    let conflict = run(dir.path(), &["update", "--models", "--all"]).await;
-    assert!(conflict.stderr.contains("--all cannot be combined"));
-    assert!(conflict.stderr.contains(&format!(
-        "Usage: {APP_EXECUTABLE} update [source] [--extensions|--models] [--extension <source>] [--approve|--no-approve]"
-    )));
+    let unknown = run(dir.path(), &["update", "--models", "--bogus"]).await;
+    assert_eq!(unknown.code, 1);
+    for removed in ["--self", "--all", "--force"] {
+        let result = run(dir.path(), &["update", "--models", removed]).await;
+        assert_eq!(result.code, unknown.code);
+        assert_eq!(result.stderr, unknown.stderr.replace("--bogus", removed));
+    }
     let help = run(dir.path(), &["update", "--help"]).await;
     assert_eq!(help.code, 0);
     assert!(
@@ -154,20 +164,23 @@ async fn uses_product_update_targets_and_environment_keys_in_the_cli() {
     let dir = TempDir::new().unwrap();
     let help = run(dir.path(), &["--help"]).await;
     assert_eq!(help.code, 0);
-    assert!(
-        help.stdout
-            .contains(&format!("{APP_EXECUTABLE} update [source]"))
-    );
+    let update = format!("{APP_EXECUTABLE} update [source]");
+    for line in [
+        format!("  {update:<30} Update extensions or refresh model catalogs"),
+        format!("  {ENV_PACKAGE_DIR:<32} - Override package directory (for Nix/Guix store paths)"),
+        format!("  {ENV_OFFLINE:<32} - Disable startup network operations when set to 1/true/yes"),
+    ] {
+        assert!(help.stdout.lines().any(|actual| actual == line), "{line}");
+    }
     assert!(!help.stdout.contains(pixy_identity::ENV_SELF_UPDATE_COMMAND));
     assert!(help.stdout.contains(&format!("same as {ENV_OFFLINE}=1")));
 
-    for target in [CLI_UPDATE_SELF_TARGET, "self"] {
+    for target in [APP_EXECUTABLE, "self"] {
         let result = run(dir.path(), &["update", target]).await;
         assert_eq!(result.code, 1);
-        assert!(
-            result
-                .stderr
-                .contains(&format!("Updating {APP_EXECUTABLE} itself"))
+        assert_eq!(
+            result.stderr,
+            format!("Error: No matching package found for {target}\n")
         );
     }
     let old_target = run(dir.path(), &["update", "pi"]).await;
@@ -186,6 +199,21 @@ async fn refreshes_model_catalogs() {
     let result = run(dir.path(), &["update", "--models"]).await;
     assert_eq!(result.code, 0, "{}", result.stderr);
     assert_eq!(result.stdout, "Model catalogs refreshed\n");
+}
+
+#[tokio::test]
+async fn updates_extensions_and_model_catalogs_by_default_or_with_both_flags() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path());
+
+    for argv in [&["update"][..], &["update", "--extensions", "--models"]] {
+        let result = run(dir.path(), argv).await;
+        assert_eq!(result.code, 0, "{argv:?}: {}", result.stderr);
+        assert_eq!(
+            result.stdout,
+            "Packages are already up to date\nModel catalogs refreshed\n"
+        );
+    }
 }
 
 #[tokio::test]

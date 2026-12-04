@@ -95,7 +95,10 @@ test("system-prompt reverses only the generated preamble, docs, and environment 
 	const expected = { systemPrompt: piPrompt + addendum, tools: [{ name: "pixy", label: "Pixy" }] };
 	const actual = { ...expected, systemPrompt: pixyPrompt + addendum };
 	assert.deepEqual(comparePrompt(expected, actual, { sandbox }), []);
-	assert.deepEqual(comparePrompt(expected, expected, { sandbox }), []);
+	for (const id of ["prompt.harness", "prompt.sessionEnvironment", "prompt.documentationTitle", "prompt.documentationReading"]) {
+		const stale = { ...actual, systemPrompt: pixyPrompt.replace(productName(id), originalName(id)) + addendum };
+		assert.throws(() => comparePrompt(expected, stale, { sandbox }), { message: `expected Pixy default line for ${id}` });
+	}
 	assert.match(comparePrompt(expected, { ...actual, systemPrompt: pixyPrompt + addendum + "!" }, { sandbox })[0], /systemPrompt/);
 	assert.match(comparePrompt(expected, { ...actual, systemPrompt: prompt("inside Pixy", "PIXY_*", "Bundled upstream documentation", "reading the project docs") + addendum }, { sandbox })[0], /systemPrompt/);
 	assert.match(comparePrompt(expected, { ...actual, tools: [{ label: "Pixy", name: "pixy" }] }, { sandbox })[0], /key order/);

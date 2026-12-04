@@ -22,6 +22,8 @@ fn product_options_follow_lookup_only_overrides_removals_and_app_config() {
         ENV_PACKAGE_DIR => Some("/package".into()),
         pixy_identity::ENV_CACHE_RETENTION => Some("long".into()),
         "CUSTOM_CODING_AGENT_DIR" => Some("/configured".into()),
+        "CUSTOM_CODING_AGENT_SESSION_DIR" => Some("/configured-sessions".into()),
+        ENV_SESSION_DIR => Some("/default-sessions".into()),
         _ => None,
     });
     let product = environment.product_env();
@@ -30,6 +32,10 @@ fn product_options_follow_lookup_only_overrides_removals_and_app_config() {
     assert_eq!(product.package_dir().as_deref(), Some("/package"));
     assert_eq!(product.cache_retention(), Some(CacheRetention::Long));
     assert_eq!(product.get(EnvKey::CodingAgentDir), None);
+    assert_eq!(
+        product.get(EnvKey::CodingAgentSessionDir).as_deref(),
+        Some("/default-sessions")
+    );
 
     let manifest = serde_json::json!({ APP_PACKAGE_CONFIG: { "name": "custom" } });
     let environment = environment
@@ -41,6 +47,13 @@ fn product_options_follow_lookup_only_overrides_removals_and_app_config() {
             .get(EnvKey::CodingAgentDir)
             .as_deref(),
         Some("/configured")
+    );
+    assert_eq!(
+        environment
+            .product_env()
+            .get(EnvKey::CodingAgentSessionDir)
+            .as_deref(),
+        Some("/configured-sessions")
     );
     let environment = environment
         .with_agent_dir("/agent")
@@ -207,12 +220,19 @@ fn pixy_uses_product_defaults_with_or_without_a_manifest() {
     )
     .unwrap();
     assert_eq!(manifest.version(), "1.2.3");
-    for config in [
-        built_in,
-        manifest,
-        AppConfig::from_package_json("{}").unwrap(),
+    for (config, package) in [
+        (built_in, APP_PACKAGE_NAME),
+        (manifest, "upstream"),
+        (
+            AppConfig::from_package_json("{}").unwrap(),
+            APP_PACKAGE_NAME,
+        ),
+        (
+            AppConfig::from_package_json(r#"{"name":"acme-agent","version":"1.2.3"}"#).unwrap(),
+            "acme-agent",
+        ),
     ] {
-        assert_eq!(config.package_name(), APP_PACKAGE_NAME);
+        assert_eq!(config.package_name(), package);
         assert_eq!(config.app_name(), APP_NAME);
         assert_eq!(config.app_title(), APP_DISPLAY_NAME);
         assert_eq!(config.config_dir_name(), CONFIG_DIR_NAME);

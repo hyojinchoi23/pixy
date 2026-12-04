@@ -121,6 +121,14 @@ for (const file of scanRoots.flatMap((base) => walk(base)).filter((f) => f.endsW
 	}
 }
 
+for (const file of walk(join(root, "tools")).filter((f) => /\.[cm]?js$/.test(f))) {
+	readFileSync(file, "utf8").split(/\r?\n/).forEach((text, index) => {
+		if (/\bimport\.meta\.main\b/.test(text)) {
+			report(file, index + 1, "Node 버전 의존", "Node 24.2 미만에서 undefined인 진입점 판정이다. tools/pixy/is-main.mjs의 isMain(import.meta.url)을 쓴다");
+		}
+	});
+}
+
 const rootClippy = join(root, "clippy.toml");
 const appClippy = join(root, "rust", "clippy.toml");
 if (!existsSync(rootClippy) || !existsSync(appClippy) || readFileSync(rootClippy, "utf8") !== readFileSync(appClippy, "utf8")) {

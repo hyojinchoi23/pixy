@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { productName } from "../../identity/names.mjs";
 import { normalizeRun } from "./normalize.mjs";
 import { reverseDefaultPrompt, usesDefaultPreamble } from "./product-prompt.mjs";
+import { isMain } from "../../is-main.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..", "..", "..");
@@ -85,4 +86,6 @@ function main(filter) {
 	process.exitCode = total > 0 && passed === total ? 0 : 1;
 }
 
-if (import.meta.main) main(process.argv[2]);
+if (isMain(import.meta.url)) {
+	main(process.argv[2]);
+}

@@ -16,11 +16,9 @@ activeNames.add('env.packageDir');
 [
   'env.offline',
   'env.selfUpdateCommand',
-  'env.skipVersionCheck',
   'env.startupBenchmark',
   'env.timing',
   'env.experimental',
-  'env.radiusGateway',
   'env.codemodeMaxWorkers',
   'env.clearOnShrink',
   'env.hardwareCursor',
@@ -162,17 +160,16 @@ activeNames.add('telemetry.aiRequestDuration');
 activeNames.add('telemetry.aiTokens');
 activeNames.add('export.sidebarWidthStorageKey');
 const envInputs = table.filter(({ envRoles }) => envRoles?.includes('input')).map(({ id }) => id);
-const nameSlot = /\{(\w+\.\w+)\}/g;
+const nameSlot = /\{(\w+\.\w+)(?::(\d+))?\}/g;
 
 const updateUsage = '{app.executable} update {cli.updateTargetsUsage} [--self|--extensions|--models|--all] [--extension <source>] [--approve|--no-approve] [--force]';
 const outputLines = {
   'edge-help.stdout': [
     '  {app.executable} update {cli.updateTargetsUsage}   {cli.updateSelfDescription}, extensions, or model catalogs',
     '  --offline                      Disable startup network operations (same as {env.offline}=1)',
-    '  {env.packageDir}                   - Override package directory (for Nix/Guix store paths)',
-    '  {env.offline}                       - Disable startup network operations when set to 1/true/yes',
+    '  {env.packageDir:32} - Override package directory (for Nix/Guix store paths)',
+    '  {env.offline:32} - Disable startup network operations when set to 1/true/yes',
     '  {env.selfUpdateCommand}           - Command {cli.updateCommand} runs to {cli.updateSelfDescriptionLowercase} ({packageName}, {version}, {installSpec})',
-    '  {env.shareViewerUrl}              - Base URL for /share command (default: https://pi.dev/session/)',
   ],
   'edge-update-help.stdout': [
     `  ${updateUsage}`,
@@ -214,8 +211,9 @@ const systemMessage = /^\{"role":"system","content":"","sections":(\{(?:[^"{}]|"
 function convertLines(source, templates, active, file) {
   for (const template of templates) {
     if (![...template.matchAll(nameSlot)].some(([, id]) => active.has(id))) continue;
-    const before = template.replace(nameSlot, (_, id) => originalName(id));
-    const after = template.replace(nameSlot, (_, id) => active.has(id) ? productName(id) : originalName(id));
+    const before = template.replace(nameSlot, (_, id, width = 0) => originalName(id).padEnd(Number(width)));
+    const after = template.replace(nameSlot, (_, id, width = 0) =>
+      (active.has(id) ? productName(id) : originalName(id)).padEnd(Number(width)));
     if (before === after) continue;
     const lines = source.split(/(\r?\n)/);
     const matches = lines.flatMap((line, index) => line === before ? [index] : []);
@@ -370,14 +368,12 @@ export function convertCaseFile(caseId, file, source, active = activeNames) {
   return source;
 }
 
-activeNames.delete('env.skipVersionCheck');
 activeNames.add('mcp.clientName');
 activeNames.add('mcp.oauthSettingsFunction');
 activeNames.add('mcp.oauthProviderFunction');
 activeNames.add('mcp.configPath');
 activeNames.add('temp.mcpPrefix');
 activeNames.add('external.xaiOAuthReferrer');
-activeNames.delete('env.radiusGateway');
 activeNames.add('app.repositoryUrl');
 activeNames.add('oauth.chatGptAgentNameHint');
 activeNames.add('provider.userAgentModule');

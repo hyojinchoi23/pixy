@@ -8,9 +8,11 @@ use std::{
 };
 
 use pixy_core::{
+    config::AppConfig,
     core::{output_guard::OutputGuard, session_environment::SessionEnvironment},
     main::entry::{
         EntryIo, EntryOutcome, EntryRequest, StdinReader, restore_session_file, run_entry,
+        serve_session_dir,
     },
     utils::shell::DetachedChildTracker,
 };
@@ -556,6 +558,45 @@ async fn stores_sessions_in_the_session_dir_flag() {
 
     assert!(session_files(dir.path()).is_empty());
     assert_eq!(fs::read_dir(&custom).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn stores_sessions_in_the_app_specific_environment_directory() {
+    let dir = TempDir::new().unwrap();
+    write_models(dir.path(), Some(1));
+    let custom = dir.path().join("custom");
+    let source = dir.path().join("source.jsonl");
+    let mut request = request_with_env(
+        dir.path(),
+        &[
+            "--offline",
+            "--mode",
+            "rpc",
+            "--model",
+            "mock/mock-1",
+            "--fork",
+            source.to_str().unwrap(),
+        ],
+        false,
+        &[
+            ("ACME_CODING_AGENT_SESSION_DIR", "~/custom"),
+            ("PIXY_CODING_AGENT_SESSION_DIR", "~/default"),
+        ],
+    );
+    request.environment = request
+        .environment
+        .with_app_config(AppConfig::from_package_json(r#"{"pixyConfig":{"name":"acme"}}"#).unwrap())
+        .with_agent_dir(dir.path().join("agent"));
+    fs::write(&source, session_header(request.environment.cwd())).unwrap();
+
+    assert_eq!(
+        serve_session_dir(&request.environment).unwrap().as_deref(),
+        Some(custom.as_path())
+    );
+    let run = run(request, never_read()).await;
+    assert_eq!(run.outcome, EntryOutcome::Exit(0), "{}", run.stderr);
+    assert_eq!(fs::read_dir(&custom).unwrap().count(), 1);
+    assert!(!dir.path().join("default").exists());
 }
 
 #[tokio::test]

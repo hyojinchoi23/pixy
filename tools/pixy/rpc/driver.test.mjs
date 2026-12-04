@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -49,9 +49,10 @@ function fakeDriver(t) {
 			`process.exitCode = ${exitCode};`,
 		].join("\n"));
 		const args = [driver, ...(pixy ? ["--pixy"] : []), "--scenario", scenarioPath, "--out", output, "--", process.execPath, fake];
+		rmSync(output, { force: true });
 		const result = spawnSync(process.execPath, args, { encoding: "utf8", env: { ...process.env, TMPDIR: sandbox }, timeout: 10000 });
 		assert.ifError(result.error);
-		return { ...result, jsonl: readFileSync(output, "utf8") };
+		return { ...result, jsonl: existsSync(output) ? readFileSync(output, "utf8") : undefined };
 	};
 }
 
@@ -78,6 +79,16 @@ test("RPC driver preserves caller system prompts and cases without a conversion 
 	}
 });
 
+test("RPC driver fails when a generated event or session contains the original preamble", (t) => {
+	const run = fakeDriver(t);
+	for (const input of [{ stdout: events("pi") }, { sessions: lines("pi") }]) {
+		const actual = run(input);
+		assert.equal(actual.status, 1, actual.stderr);
+		assert.match(actual.stderr, /expected Pixy default line for prompt\.harness/);
+		assert.equal(actual.jsonl, undefined);
+	}
+});
+
 test("RPC JSONL retains event order, section key order, tool text, and exit errors", (t) => {
 	const run = fakeDriver(t);
 	const stdout = events("Pixy");
@@ -95,12 +106,12 @@ test("RPC JSONL retains event order, section key order, tool text, and exit erro
 	assert.match(failed.jsonl, /"k":"exit","code":7,"signal":null,"error":"shutdown: RPC process exited with 7"/);
 });
 
-test("RPC product conversion leaves all current baseline JSONL bytes intact", () => {
+test("RPC product conversion rejects generated original prompts in baseline JSONL", () => {
 	const cases = new URL("../../../rust/rpc-cases/", import.meta.url);
 	for (const file of readdirSync(cases)) {
 		if (!file.endsWith(".jsonl")) continue;
 		const jsonl = readFileSync(new URL(file, cases), "utf8");
 		const records = jsonl.trimEnd().split("\n").map(JSON.parse);
-		assert.equal(serialize(records.map(reverseRpcRecord)), jsonl, file);
+		assert.throws(() => records.map(reverseRpcRecord), /expected Pixy default line for prompt\.harness/, file);
 	}
 });

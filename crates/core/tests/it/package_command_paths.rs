@@ -318,13 +318,12 @@ fn fails_update_models_when_a_catalog_refresh_fails_for_a_reason_other_than_a_st
 #[tokio::test]
 async fn rejects_update_models_combined_with_another_update_target() {
     let fx = Fixture::new();
-    let result = fx.run(&["update", "--models", "--self"]).await;
-    assert!(
-        result
-            .stderr
-            .contains("--models cannot be combined with --self"),
-        "{}",
-        result.stderr
+    let result = fx
+        .run(&["update", "--models", "--extension", "./pkg"])
+        .await;
+    assert_eq!(
+        result.stderr.lines().next(),
+        Some("--models cannot be combined with --extension")
     );
     assert_eq!(result.code, 1);
 }

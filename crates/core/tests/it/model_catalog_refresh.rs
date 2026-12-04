@@ -197,19 +197,18 @@ async fn skips_providers_without_configured_auth() {
     assert!(server.seen().is_empty(), "{:?}", server.seen());
 }
 
-struct CannedFetch(serde_json::Value);
+struct CannedFetch {
+    expected_url: &'static str,
+    body: serde_json::Value,
+}
 
 impl Fetch for CannedFetch {
     fn fetch<'a>(
         &'a self,
         request: &'a HttpRequest,
     ) -> BoxFuture<'a, Result<HttpResponse, StreamError>> {
-        assert_eq!(
-            request.url, "https://openrouter.example/api/v1/models/user",
-            "{}",
-            request.url
-        );
-        let body = Bytes::from(self.0.to_string());
+        assert_eq!(request.url, self.expected_url);
+        let body = Bytes::from(self.body.to_string());
         Box::pin(async move {
             Ok(HttpResponse {
                 info: HttpResponseInfo {
@@ -239,7 +238,10 @@ async fn personalizes_the_openrouter_catalog_to_the_account() {
     .await;
     let kept = runtime.get_models(Some("openrouter"))[0].id.clone();
     let server = Server::start(|_| Response::json(404, serde_json::json!({})));
-    let fetch = CannedFetch(serde_json::json!({"data": [{"id": kept, "context_length": 777}]}));
+    let fetch = CannedFetch {
+        expected_url: "https://openrouter.example/api/v1/models/user",
+        body: serde_json::json!({"data": [{"id": kept, "context_length": 777}]}),
+    };
     let result = runtime
         .refresh_catalogs(CatalogRefreshOptions {
             catalog_base_url: Some(server.url()),
@@ -306,7 +308,7 @@ async fn gives_openai_copilot_and_openrouter_a_subscription_login() {
 }
 
 #[tokio::test]
-async fn ignores_radius_credentials_and_does_not_refresh_an_old_gateway_config() {
+async fn rejects_an_old_gateway_config_and_ignores_radius_credentials() {
     let dir = TempDir::new().unwrap();
     let agent = dir.path().join("agent");
     fs::create_dir_all(&agent).unwrap();
@@ -326,14 +328,27 @@ async fn ignores_radius_credentials_and_does_not_refresh_an_old_gateway_config()
     let mut runtime = runtime(dir.path(), credentials).await;
     assert!(runtime.get_provider("radius").is_none());
     assert!(!runtime.is_using_oauth("radius"));
-    assert!(runtime.get_provider("acme").unwrap().auth.oauth.is_none());
+    assert!(runtime.get_provider("acme").is_none());
+    assert_eq!(
+        runtime.get_error().as_deref(),
+        Some(
+            format!(
+                "Invalid models.json schema: providers.acme.oauth: OAuth configuration is not supported\n\nFile: {}",
+                agent.join("models.json").display()
+            )
+            .as_str()
+        )
+    );
 
     let fetcher = Arc::new(ScriptedFetcher::new(vec![]));
     let result = runtime
         .refresh_catalogs(CatalogRefreshOptions {
             providers: Some(vec!["radius".into(), "acme".into()]),
             fetcher: Some(fetcher.clone()),
-            provider_fetch: Some(Arc::new(CannedFetch(serde_json::json!({})))),
+            provider_fetch: Some(Arc::new(CannedFetch {
+                expected_url: "https://openrouter.ai/api/v1/models/user",
+                body: serde_json::json!({}),
+            })),
             ..Default::default()
         })
         .await;
@@ -341,4 +356,53 @@ async fn ignores_radius_credentials_and_does_not_refresh_an_old_gateway_config()
     assert_eq!(fetcher.calls(), 0);
     assert!(runtime.get_models(Some("radius")).is_empty());
     assert!(runtime.get_models(Some("acme")).is_empty());
+}
+
+#[tokio::test]
+async fn rejects_a_gateway_config_for_the_builtin_openrouter_provider() {
+    for oauth in [serde_json::json!("radius"), serde_json::Value::Null] {
+        let dir = TempDir::new().unwrap();
+        let agent = dir.path().join("agent");
+        fs::create_dir_all(&agent).unwrap();
+        let models_path = agent.join("models.json");
+        fs::write(
+            &models_path,
+            serde_json::json!({"providers": {"openrouter": {
+                "baseUrl": "https://gateway.invalid/v1",
+                "oauth": oauth,
+            }}})
+            .to_string(),
+        )
+        .unwrap();
+        let mut runtime = runtime(
+            dir.path(),
+            serde_json::json!({"openrouter": {"type": "api_key", "key": "test-key"}}),
+        )
+        .await;
+        assert_eq!(
+            runtime.get_error().as_deref(),
+            Some(
+                format!(
+                    "Invalid models.json schema: providers.openrouter.oauth: OAuth configuration is not supported\n\nFile: {}",
+                    models_path.display()
+                )
+                .as_str()
+            )
+        );
+
+        let result = runtime
+            .refresh_catalogs(CatalogRefreshOptions {
+                providers: Some(vec!["openrouter".into()]),
+                fetcher: Some(Arc::new(ScriptedFetcher::new(vec![Step::status(
+                    404, "{}",
+                )]))),
+                provider_fetch: Some(Arc::new(CannedFetch {
+                    expected_url: "https://openrouter.ai/api/v1/models/user",
+                    body: serde_json::json!({"data": []}),
+                })),
+                ..Default::default()
+            })
+            .await;
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+    }
 }

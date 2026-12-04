@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use pixy_ai::auth::types::AuthErrorKind;
-use pixy_identity::CLI_UPDATE_SELF_TARGET;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -68,7 +67,6 @@ impl PackageCommand {
 pub enum UpdateTarget {
     Models,
     All,
-    SelfOnly,
     Extensions(Option<String>),
 }
 
@@ -77,7 +75,6 @@ pub struct PackageCommandOptions {
     pub command: PackageCommand,
     pub source: Option<String>,
     pub update_target: Option<UpdateTarget>,
-    pub show_extensions_skipped_note: bool,
     pub local: bool,
     pub project_trust_override: Option<bool>,
     pub help: bool,
@@ -192,8 +189,8 @@ pub fn parse_package_command(args: &[String]) -> Option<PackageCommandOptions> {
     let mut missing_option_value: Option<String> = None;
     let mut conflicting_options: Option<String> = None;
     let mut source: Option<String> = None;
-    let (mut self_flag, mut extensions_flag, mut models_flag, mut all_flag) =
-        (false, false, false, false);
+    let mut extensions_flag = false;
+    let mut models_flag = false;
     let mut extension_source: Option<String> = None;
     let mut index = 0;
     while index < rest.len() {
@@ -211,19 +208,8 @@ pub fn parse_package_command(args: &[String]) -> Option<PackageCommandOptions> {
                     reject(&mut invalid_option);
                 }
             }
-            "--self" | "--extensions" | "--models" | "--all" | "--force" => {
-                if !is_update {
-                    reject(&mut invalid_option);
-                } else {
-                    match arg {
-                        "--self" => self_flag = true,
-                        "--extensions" => extensions_flag = true,
-                        "--models" => models_flag = true,
-                        "--all" => all_flag = true,
-                        _ => {}
-                    }
-                }
-            }
+            "--extensions" if is_update => extensions_flag = true,
+            "--models" if is_update => models_flag = true,
             "--approve" | "-a" => trust_override = Some(true),
             "--no-approve" | "-na" => trust_override = Some(false),
             "--extension" => {
@@ -258,68 +244,45 @@ pub fn parse_package_command(args: &[String]) -> Option<PackageCommandOptions> {
         }
     }
     let mut update_target = None;
-    let mut show_extensions_skipped_note = false;
     if is_update {
         let mut conflict = |message: &str| {
             conflicting_options.get_or_insert_with(|| message.to_owned());
         };
-        if all_flag && (self_flag || extensions_flag || models_flag || extension_source.is_some()) {
-            conflict(
-                "--all cannot be combined with --self, --extensions, --models, or --extension",
-            );
-        }
-        if all_flag && source.is_some() {
-            conflict("--all cannot be combined with a positional source");
-        }
-        if models_flag {
-            if self_flag || extensions_flag || all_flag || extension_source.is_some() {
-                conflict(
-                    "--models cannot be combined with --self, --extensions, --all, or --extension",
-                );
+        update_target = Some(if models_flag {
+            if extension_source.is_some() {
+                conflict("--models cannot be combined with --extension");
             }
             if source.is_some() {
                 conflict("--models cannot be combined with a positional source");
             }
-            update_target = Some(UpdateTarget::Models);
-        } else if let Some(extension) = &extension_source {
-            if self_flag || extensions_flag || all_flag {
-                conflict("--extension cannot be combined with --self, --extensions, or --all");
+            if extensions_flag {
+                UpdateTarget::All
+            } else {
+                UpdateTarget::Models
+            }
+        } else if let Some(extension) = extension_source {
+            if extensions_flag {
+                conflict("--extension cannot be combined with --extensions");
             }
             if source.is_some() {
                 conflict("--extension cannot be combined with a positional source");
             }
-            update_target = Some(UpdateTarget::Extensions(Some(extension.clone())));
+            UpdateTarget::Extensions(Some(extension))
         } else if let Some(positional) = &source {
-            if matches!(positional.as_str(), "self" | CLI_UPDATE_SELF_TARGET) {
-                update_target = Some(if extensions_flag {
-                    UpdateTarget::All
-                } else {
-                    UpdateTarget::SelfOnly
-                });
-            } else {
-                if extensions_flag || self_flag || all_flag {
-                    conflict(
-                        "positional update targets cannot be combined with --self, --extensions, or --all",
-                    );
-                }
-                update_target = Some(UpdateTarget::Extensions(Some(positional.clone())));
+            if extensions_flag {
+                conflict("positional update targets cannot be combined with --extensions");
             }
-        } else if all_flag || (self_flag && extensions_flag) {
-            update_target = Some(UpdateTarget::All);
-        } else if self_flag {
-            update_target = Some(UpdateTarget::SelfOnly);
+            UpdateTarget::Extensions(Some(positional.clone()))
         } else if extensions_flag {
-            update_target = Some(UpdateTarget::Extensions(None));
+            UpdateTarget::Extensions(None)
         } else {
-            update_target = Some(UpdateTarget::SelfOnly);
-            show_extensions_skipped_note = true;
-        }
+            UpdateTarget::All
+        });
     }
     Some(PackageCommandOptions {
         command,
         source,
         update_target,
-        show_extensions_skipped_note,
         local,
         project_trust_override: trust_override,
         help,
@@ -491,15 +454,21 @@ pub async fn handle_package_command(
             &usage_hint,
         ));
     }
-    if options.update_target == Some(UpdateTarget::Models) {
-        return Some(
-            match refresh_model_catalogs(console, environment, agent_dir).await {
-                Ok(()) => 0,
-                Err(message) => fail(console, &format!("Error: {message}")),
-            },
-        );
+    let refresh_models = matches!(
+        options.update_target,
+        Some(UpdateTarget::Models | UpdateTarget::All)
+    );
+    let code = if options.update_target == Some(UpdateTarget::Models) {
+        0
+    } else {
+        run_with_settings(console, environment, agent_dir, options).await
+    };
+    if refresh_models
+        && let Err(message) = refresh_model_catalogs(console, environment, agent_dir).await
+    {
+        return Some(fail(console, &format!("Error: {message}")));
     }
-    Some(run_with_settings(console, environment, agent_dir, options, &app).await)
+    Some(code)
 }
 
 async fn run_with_settings(
@@ -507,7 +476,6 @@ async fn run_with_settings(
     environment: &SessionEnvironment,
     agent_dir: &Path,
     options: PackageCommandOptions,
-    app: &str,
 ) -> i32 {
     let command = options.command;
     let writes_project =
@@ -547,7 +515,7 @@ async fn run_with_settings(
         }
         PackageCommand::Remove => remove(console, &manager, &settings.settings, &options),
         PackageCommand::List => list(console, &manager),
-        PackageCommand::Update => update(console, environment, &manager, &options, app),
+        PackageCommand::Update => update(console, environment, &manager, &options),
     };
     match result {
         Ok(code) => code,
@@ -662,77 +630,58 @@ fn update(
     environment: &SessionEnvironment,
     manager: &DefaultPackageManager,
     options: &PackageCommandOptions,
-    app: &str,
 ) -> Result<i32, String> {
-    let target = options
-        .update_target
-        .clone()
-        .unwrap_or(UpdateTarget::SelfOnly);
-    if options.show_extensions_skipped_note {
-        console.log(&console.out(
-            Style::Dim,
-            &format!("Extensions are skipped. Run {app} update --extensions to update extensions."),
-        ));
-    }
-    if matches!(target, UpdateTarget::All | UpdateTarget::Extensions(_)) {
-        let selected = match &target {
-            UpdateTarget::Extensions(source) => source.clone(),
-            _ => None,
-        };
-        if let Some(source) = &selected {
-            let wanted = manager
-                .get_package_identity(source, None)
+    let selected = match &options.update_target {
+        Some(UpdateTarget::Extensions(source)) => source.as_deref(),
+        _ => None,
+    };
+    if let Some(source) = selected {
+        let wanted = manager
+            .get_package_identity(source, None)
+            .map_err(|error| error.to_string())?;
+        let mut matched = false;
+        let configured = manager
+            .list_configured_packages()
+            .map_err(|error| error.to_string())?;
+        for package in &configured {
+            let identity = manager
+                .get_package_identity(&package.source, Some(package.scope))
                 .map_err(|error| error.to_string())?;
-            let mut matched = false;
-            let configured = manager
-                .list_configured_packages()
-                .map_err(|error| error.to_string())?;
-            for package in &configured {
-                let identity = manager
-                    .get_package_identity(&package.source, Some(package.scope))
-                    .map_err(|error| error.to_string())?;
-                matched |= identity == wanted;
-            }
-            if !matched {
-                let sources: Vec<String> = configured
-                    .into_iter()
-                    .map(|package| package.source)
-                    .collect();
-                return Err(manager.build_no_matching_package_message(source, &sources));
-            }
+            matched |= identity == wanted;
         }
-        let remote = match &selected {
-            Some(source) => !matches!(manager.parse_source(source), ParsedSource::Local(_)),
-            None => manager
-                .list_configured_packages()
-                .map_err(|error| error.to_string())?
-                .iter()
-                .any(|package| {
-                    !matches!(
-                        manager.parse_source(&package.source),
-                        ParsedSource::Local(_)
-                    )
-                }),
-        };
-        let offline = environment.product_env().offline().is_enabled();
-        if remote && !offline {
-            return Ok(not_supported(console, "Updating npm and git packages"));
-        }
-        if offline {
-            console.log(&console.out(Style::Yellow, "Skipped package updates (offline mode)"));
-        } else {
-            let message = match &selected {
-                Some(source) => format!("{source} is already up to date"),
-                None => "Packages are already up to date".to_owned(),
-            };
-            console.log(&console.out(Style::Green, &message));
+        if !matched {
+            let sources: Vec<String> = configured
+                .into_iter()
+                .map(|package| package.source)
+                .collect();
+            return Err(manager.build_no_matching_package_message(source, &sources));
         }
     }
-    if matches!(target, UpdateTarget::All | UpdateTarget::SelfOnly) {
-        return Ok(fail(
-            console,
-            &format!("Error: Updating {app} itself is not supported yet."),
-        ));
+    let remote = match selected {
+        Some(source) => !matches!(manager.parse_source(source), ParsedSource::Local(_)),
+        None => manager
+            .list_configured_packages()
+            .map_err(|error| error.to_string())?
+            .iter()
+            .any(|package| {
+                !matches!(
+                    manager.parse_source(&package.source),
+                    ParsedSource::Local(_)
+                )
+            }),
+    };
+    let offline = environment.product_env().offline().is_enabled();
+    if remote && !offline {
+        return Ok(not_supported(console, "Updating npm and git packages"));
+    }
+    if offline {
+        console.log(&console.out(Style::Yellow, "Skipped package updates (offline mode)"));
+    } else {
+        let message = match selected {
+            Some(source) => format!("{source} is already up to date"),
+            None => "Packages are already up to date".to_owned(),
+        };
+        console.log(&console.out(Style::Green, &message));
     }
     Ok(0)
 }

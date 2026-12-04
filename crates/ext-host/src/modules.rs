@@ -88,7 +88,7 @@ impl ModuleTable {
         }
         if !is_path_specifier(specifier) {
             return Err(format!(
-                "Cannot resolve \"{specifier}\": npm packages and Pi packages other than the Pixy extension API are not available to Pixy extensions yet"
+                "Cannot resolve \"{specifier}\": npm packages and Pixy packages other than the extension API are not available to Pixy extensions yet"
             ));
         }
         let target = if Path::new(specifier).is_absolute() {

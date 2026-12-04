@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import table from './names.json' with { type: 'json' };
+import { isMain } from '../is-main.mjs';
 
 const outputPath = new URL('../../../crates/identity/src/lib.rs', import.meta.url);
 const keyScopes = new Map([
@@ -133,7 +134,7 @@ ${keyNames}
 `;
 }
 
-if (import.meta.main) {
+if (isMain(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
     if (args.length > 1 || (args.length === 1 && args[0] !== '--check')) {

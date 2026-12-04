@@ -97,6 +97,31 @@ fn render() {
 		]);
 	});
 
+	test("detects prose and identifier word fragments within product source", () => {
+		assert.deepEqual(findings("crates/ext-host/src/modules.rs", String.raw`
+fn resolve() {
+    let message = r#"npm packages and Pi packages (Pi-based)"#;
+    let message = "Error:\nPi packages";
+    let modes = (SkillDiscoveryMode::Pi, PiConfig, pi_dir, readPiConfig, HTTPPiConfig);
+    let unrelated = (Pixy, pixy, api, pipe, Pipeline, PI, snipIt);
+    let words = "Pixy, Pipeline, api, πPi, Piβ, Pi_2, éPi";
+}
+`), [
+			["name", "resolve", "Pi"],
+			["name", "resolve", "Pi"],
+			["name", "resolve", "Pi"],
+			["identifier", "resolve", "Pi"],
+			["identifier", "resolve", "PiConfig"],
+			["identifier", "resolve", "pi_dir"],
+			["identifier", "resolve", "readPiConfig"],
+			["identifier", "resolve", "HTTPPiConfig"],
+		]);
+		assert.deepEqual(findings("rust/app/src/assets.rs", 'const HELP: &str = "Pi packages";'), [
+			["name", "HELP", "Pi"],
+		]);
+		assert.deepEqual(findings("package/examples/example.js", 'const pi_dir = "Pi packages";'), []);
+	});
+
 	test("counts repeated legacy spellings within one string", () => {
 		assert.deepEqual(findings("crates/tui/src/terminal.rs", String.raw`
 const MARKERS: &str = "\x1b_pi:c\x07\x1b_pi:c\x07";
@@ -117,13 +142,15 @@ const HELP: &str = "Options:\nPI_OFFLINE\nPI_OFFLINE";
 			mkdirSync(dirname(file), { recursive: true });
 			writeFileSync(file, source);
 		}
-		write("tools/pixy/package.sh", `mkdir -p "$2/export-html" "$2/examples"
+		write("tools/pixy/package.sh", `mkdir -p "$2/export-html" "$2/examples" "$2/docs"
 cp packages/coding-agent/examples/original.js "$2/examples/"
+cp packages/coding-agent/docs/original.md "$2/docs/"
 cp pixy-assets/example.js "$2/examples/"
 cp pixy-assets/template.html "$2/export-html/"
 cp pixy-assets/package.json "$2/"
 `);
 		write("packages/coding-agent/examples/original.js", "call('pi.exec');\n");
+		write("packages/coding-agent/docs/original.md", "Start Pi in your project.\n\n\`pi --help\`\n");
 		write("packages/coding-agent/unshipped.js", "call('pi.exec');\n");
 		write("packages/coding-agent/embedded.js", "call('pi.http.fetch');\n");
 		write("rust/app/src/assets.rs", 'const ASSET: &str = include_str!("../../../packages/coding-agent/embedded.js");');
@@ -140,7 +167,10 @@ cp pixy-assets/package.json "$2/"
 		assert.deepEqual(result.map(({ path, token }) => [path, token]).sort(), [
 			["crates/core/src/core/extensions/js/api.js", "pi.on"],
 			["embedded/packages/coding-agent/embedded.js", "pi.http.fetch"],
+			["package/docs/original.md", "Pi"],
+			["package/docs/original.md", "pi"],
 			["package/examples/example.js", "pi.exec"],
+			["package/examples/original.js", "pi.exec"],
 			["package/export-html/template.html", "pi-share-base-url"],
 			["package/export-html/template.html", "https://pi.dev/session/"],
 			["package/export-html/template.html", "pi"],

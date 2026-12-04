@@ -347,10 +347,7 @@ fn validates_the_oauth_callback_url_scope_and_client_name() {
         .iter()
         .map(|server| server.name.as_str())
         .collect();
-    assert_eq!(
-        names,
-        ["ok", "ipv6", "same", "named", "metadata", "cimd", "auto"]
-    );
+    assert_eq!(names, ["ok", "ipv6", "same", "named", "metadata", "auto"]);
     error_matches(
         &loaded.errors,
         &[
@@ -359,9 +356,10 @@ fn validates_the_oauth_callback_url_scope_and_client_name() {
             "server \"scope\": oauth.scope must be a string",
             "server \"unnamed\": oauth.clientName must be a non-empty string",
             "server \"plainMetadata\": oauth.authServerMetadataUrl must be an https URL",
+            "server \"cimd\": oauth.clientRegistration \"cimd\" is not supported: there are no Client ID Metadata Documents",
             "server \"badRegistration\": oauth.clientRegistration must be \"auto\", \"dcr\", or \"cimd\"",
             "server \"cimdClient\": oauth.clientRegistration \"cimd\" cannot be combined",
-            "server \"cimdPath\": oauth.clientRegistration \"cimd\" requires oauth.callbackUrl",
+            "server \"cimdPath\": oauth.clientRegistration \"cimd\" is not supported: there are no Client ID Metadata Documents",
         ],
     );
 }

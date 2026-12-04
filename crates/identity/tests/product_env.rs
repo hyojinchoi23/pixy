@@ -186,7 +186,6 @@ fn selects_only_the_configured_spelling() {
 fn core_options_request_only_product_keys() {
     for key in [
         EnvKey::Offline,
-        EnvKey::SelfUpdateCommand,
         EnvKey::StartupBenchmark,
         EnvKey::Timing,
         EnvKey::Experimental,

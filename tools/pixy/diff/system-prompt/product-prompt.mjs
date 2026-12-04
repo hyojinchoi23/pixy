@@ -10,15 +10,20 @@ const readingLine = (name) => `- When ${name} or examples, resolve docs/... unde
 const preambleId = "prompt.harness";
 
 function reverseLine(line, id, render) {
-	return line === render(productName(id)) ? render(originalName(id)) : line;
+	const original = render(originalName(id));
+	if (line === original) throw new Error(`expected Pixy default line for ${id}`);
+	return line === render(productName(id)) ? original : line;
 }
 
 function reverseRules(rules) {
 	const lines = rules.split("\n");
-	const productRule = ruleLine(productName("prompt.sessionEnvironment"));
+	const id = "prompt.sessionEnvironment";
+	const productRule = ruleLine(productName(id));
+	const originalRule = ruleLine(originalName(id));
+	if (lines.includes(originalRule)) throw new Error(`expected Pixy default line for ${id}`);
 	const index = lines.indexOf(productRule);
 	if (index > 0 && index < lines.length - 1 && index === lines.lastIndexOf(productRule)) {
-		lines[index] = ruleLine(originalName("prompt.sessionEnvironment"));
+		lines[index] = originalRule;
 	}
 	return lines.join("\n");
 }

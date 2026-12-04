@@ -1,11 +1,47 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { deriveApprovedDifference, localHtmlFile } from './approved-differences.mjs';
-import { stageCases } from './stage.mjs';
+import { stageCases, stageOriginal } from './stage.mjs';
+
+test('stages tracked and new documentation inputs and excludes build output', (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
+  t.after(() => rmSync(work, { recursive: true }));
+  const root = join(work, 'source');
+  const staged = join(work, 'staged');
+  const bundle = 'packages/coding-agent/dist';
+  for (const [name, value] of Object.entries({
+    '.gitignore': 'ignored.json\n',
+    'README.md': 'Example commands\n',
+    'docs/example.json': '{"type":"get_state"}\n',
+    'docs/ignored.json': '{}\n',
+    'docs/node_modules/generated.md': '',
+    'docs/target/generated.md': '',
+    'docs/build/generated.md': '',
+    'docs/dist/generated.md': '',
+    'packages/coding-agent/docs/rpc.md': 'pixy --mode rpc < example.json\n',
+    'packages/coding-agent/docs/example.json': '{"type":"get_messages"}\n',
+    [`${bundle}/bundle/cli.js`]: '',
+  })) {
+    const file = join(root, name);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, value);
+  }
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  execFileSync('git', ['add', '--', 'docs/example.json', 'docs/target/generated.md'], { cwd: root });
+  stageOriginal(root, staged);
+  for (const file of ['README.md', 'docs/example.json', 'packages/coding-agent/docs/rpc.md', 'packages/coding-agent/docs/example.json']) {
+    assert.deepEqual(readFileSync(join(staged, file)), readFileSync(join(root, file)), file);
+  }
+  for (const file of ['docs/ignored.json', 'docs/node_modules', 'docs/target', 'docs/build', 'docs/dist']) {
+    assert.equal(existsSync(join(staged, file)), false, file);
+  }
+  assert.equal(lstatSync(join(staged, bundle)).isSymbolicLink(), true);
+});
 
 test('stages the same case IDs and derives only the changed copy', (t) => {
   const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
@@ -16,7 +52,7 @@ test('stages the same case IDs and derives only the changed copy', (t) => {
   const cases = [benchmark, 'untouched'];
   const ledger = {
     cases: {
-      [benchmark]: { digest: 'benchmark-digest', wild: [] },
+      [benchmark]: { digest: 'benchmark-digest', wild: ['file output'] },
       untouched: { digest: 'untouched-digest', wild: ['file output'] },
     },
   };
@@ -29,6 +65,7 @@ test('stages the same case IDs and derives only the changed copy', (t) => {
     [`${benchmark}.stderr`]: 'Error: PI_STARTUP_BENCHMARK only supports interactive mode\n',
     [`${benchmark}.in/assets/package.json`]: packageJson,
     [`${benchmark}.in/package.json`]: packageJson,
+    [`${benchmark}.out/output`]: 'a [..] b\n',
     'untouched.toml': 'status.code = 0\n',
     'untouched.out/output': 'a [..] b\n',
     'replay-report.md': 'previous report',
@@ -57,7 +94,10 @@ test('stages the same case IDs and derives only the changed copy', (t) => {
   assert.equal(readFileSync(join(derived, `${benchmark}.in/assets/package.json`), 'utf8'), packageJson.replace('"piConfig":{', '"pixyConfig":{'));
   assert.equal(readFileSync(join(derived, `${benchmark}.in/package.json`), 'utf8'), packageJson);
   assert.equal(readFileSync(join(derived, 'untouched.out/output'), 'utf8'), 'a [..] b\n');
-  assert.deepEqual(JSON.parse(readFileSync(join(derived, 'rust-anything.cases.json'), 'utf8')).cases, { untouched: ledger.cases.untouched });
+  assert.deepEqual(JSON.parse(readFileSync(join(derived, 'rust-anything.cases.json'), 'utf8')).cases, {
+    [benchmark]: { digest: 'd0857f4bc3761c5d18b1902165c4e6d10548c55b8cf9669e70d4101057cc8c56', wild: ['file output'] },
+    untouched: ledger.cases.untouched,
+  });
   assert.equal(readFileSync(join(source, `${benchmark}.toml`), 'utf8'), input);
 });
 

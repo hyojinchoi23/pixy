@@ -19,7 +19,7 @@ esac
 mkdir -p -- "$output/theme" "$output/assets" "$output/export-html/vendor"
 name="$(node "$script_dir/package-manifest.mjs" "$source_dir/package.json" "$output/package.json" "$suffix")"
 cp -p -- "$binary" "$output/$name"
-cp -R -- "$source_dir/README.md" "$source_dir/CHANGELOG.md" "$source_dir/docs" "$source_dir/examples" "$output/"
+node "$script_dir/package-docs.mjs" "$source_dir" "$output"
 cp -- "$theme_dir"/*.json "$output/theme/"
 cp -- "$source_dir"/src/modes/interactive/assets/*.png "$output/assets/"
 cp -- "$source_dir/src/core/export-html/template.html" "$output/export-html/"

@@ -6,6 +6,14 @@ set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 cd "$root"
 export PATH="$HOME/.nvm/versions/node/v24.22.0/bin:$PATH"
+required_node="$(<.nvmrc)"
+required_node="${required_node#v}"
+required_node="${required_node%%.*}"
+if ! node_major="$(node -p 'process.versions.node.split(".")[0]')" || [[ ! "$node_major" =~ ^[0-9]+$ ]] || [ "$node_major" -lt "$required_node" ]; then
+	echo "Node.js $required_node 이상이 필요함 (현재 ${node_major:-없음})"
+	echo "check=1"
+	exit 1
+fi
 export CARGO_NET_OFFLINE=true
 command -v sccache >/dev/null && export RUSTC_WRAPPER="${RUSTC_WRAPPER:-sccache}"
 base="${1:-HEAD}"

@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import table from "../identity/names.json" with { type: "json" };
 import { nameKind, originalName, productName } from "../identity/names.mjs";
+import { isPackageDoc, mapPackageDoc, packageDocNameMatches } from "../package-docs.mjs";
+import { isMain } from "../is-main.mjs";
 
 const quote = RegExp.escape;
 const repoPath = (root, file) => relative(root, file).split(sep).join("/");
@@ -55,6 +57,9 @@ const lex = {
 	script: new RegExp(String.raw`(?<comment>${comment.source})|(?<string>${quoted.source})|(?<id>[$\p{L}_][$\p{L}\p{N}_]*)|[^\s]`, "gu"),
 	json: new RegExp(String.raw`(?<string>${quoted.source})|(?<id>[a-z]+)|[^\s]`, "g"),
 };
+const productSourcePath = /^(?:crates\/[^/]+|rust\/app)\/src\//;
+const prosePi = /(?<![\p{L}\p{M}\p{N}_])Pi(?![\p{L}\p{M}\p{N}_])/gu;
+const identifierBoundary = /[_$]+|(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/u;
 
 function bodyOf(raw) {
 	const rustRaw = /^(?:br|cr|r)(#*)"/.exec(raw);
@@ -157,6 +162,7 @@ function readSource(path, source, emit, include) {
 	}
 
 	const tokens = [...source.matchAll(lex[language])];
+	const productSource = productSourcePath.test(path);
 	const scopes = [{ names: [], pending: undefined }];
 	for (let i = 0; i < tokens.length; i++) {
 		const { 0: value, groups, index } = tokens[i];
@@ -175,6 +181,10 @@ function readSource(path, source, emit, include) {
 				report("name", body);
 			} else {
 				scanLiteral(body, report);
+				if (productSource && !math) {
+					const prose = /^(?:br|cr|r)#*"/.test(value) ? body : body.replace(/(\\\\)|\\[nrt]/g, (_, backslash) => backslash ?? "  ");
+					for (const match of prose.matchAll(prosePi)) report("name", match[0], match.index);
+				}
 			}
 			if (newEnvKey.test(body) &&
 				(/^(?:env|env_value|var|var_os|lookup)$/.test(at(-2)) ||
@@ -187,8 +197,11 @@ function readSource(path, source, emit, include) {
 				include(body);
 			}
 		} else if (groups.id) {
-			if (language !== "json" && identifiers.has(value) && (!shortNames.has(value) ||
-				(value === oldExecutable && isExtensionBinding(path, language, at)))) {
+			const knownIdentifier = identifiers.has(value) && (!shortNames.has(value) ||
+				(value === oldExecutable && isExtensionBinding(path, language, at)));
+			const legacyFragment = productSource && value !== oldExecutable &&
+				value.split(identifierBoundary).some((part) => /^(?:Pi|pi)$/.test(part));
+			if (language !== "json" && (knownIdentifier || legacyFragment)) {
 				emit("identifier", symbol, value, index);
 			} else if (oldEnvKey.test(value)) {
 				emit("env-key", symbol, value, index);
@@ -250,6 +263,27 @@ function filesUnder(dir) {
 	});
 }
 
+function scanPackageOutput(output) {
+	return filesUnder(output).flatMap((file) => {
+		const path = repoPath(output, file);
+		const packagedPath = `package/${path}`;
+		const data = readFileSync(file);
+		const source = data.includes(0) ? "" : data.toString("utf8");
+		if (!isPackageDoc(path)) return scanPiNames(packagedPath, source);
+
+		const text = mapPackageDoc(path, source, (chunk) => chunk, (chunk) => chunk.replace(/[^\r\n]/g, " "));
+		const findings = scanPiNames(packagedPath, text).filter(({ rule }) => rule !== "env-access");
+		const reported = new Set(findings.map(({ line, token }) => JSON.stringify([line, token])));
+		for (const { 0: token, index } of packageDocNameMatches(text)) {
+			const line = text.slice(0, index).split("\n").length;
+			if (!reported.has(JSON.stringify([line, token]))) {
+				findings.push({ rule: "name", path: packagedPath, symbol: "<text>", token, line });
+			}
+		}
+		return findings;
+	});
+}
+
 export function scanPackage(root) {
 	const staging = mkdtempSync(join(root, ".pi-name-package-"));
 	try {
@@ -259,17 +293,22 @@ export function scanPackage(root) {
 		execFileSync("bash", [
 			"tools/pixy/package.sh", repoPath(root, input), repoPath(root, output),
 		], { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
-		return filesUnder(output).flatMap((file) => {
-			const path = repoPath(output, file);
-			const data = readFileSync(file);
-			const original = join(root, "packages", "coding-agent", path);
-			const upstreamReference = /^(?:docs\/|examples\/|README\.md$|CHANGELOG\.md$)/.test(path);
-			if (upstreamReference && existsSync(original) && data.equals(readFileSync(original))) return [];
-			return scanPiNames(`package/${path}`, data.includes(0) ? "" : data.toString("utf8"));
-		});
+		return scanPackageOutput(output);
 	} finally {
 		rmSync(staging, { recursive: true, force: true });
 	}
+}
+
+if (isMain(import.meta.url)) {
+	const [output] = process.argv.slice(2);
+	const root = resolve(import.meta.dirname, "../../..");
+	if (output) readFileSync(join(output, "package.json"));
+	const findings = output ? scanPackageOutput(output) : scanPackage(root);
+	for (const { path, line, rule, token } of findings) {
+		console.error(`${path}:${line}: [${rule}] ${JSON.stringify(token)}`);
+	}
+	if (findings.length) process.exitCode = 1;
+	else console.log("Package name check passed");
 }
 
 export function scanSources(root) {

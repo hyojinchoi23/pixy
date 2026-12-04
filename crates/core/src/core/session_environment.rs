@@ -4,10 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use pixy_identity::{
-    ENV_AI_AGENT, ENV_CODING_AGENT, EnvKey,
-    product_env::{ProductEnv, current_env_name},
-};
+use pixy_identity::{ENV_AI_AGENT, ENV_CODING_AGENT, EnvKey, product_env::ProductEnv};
 
 use crate::{config::AppConfig, utils::paths::strip_verbatim_prefix};
 
@@ -267,10 +264,7 @@ impl SessionEnvironment {
     ) -> ProductEnv<impl Fn(&str) -> Option<String> + 'a, impl Fn(EnvKey) -> Cow<'a, str>> {
         ProductEnv::with_key_names(
             |name: &str| self.env(name),
-            |key| match key {
-                EnvKey::CodingAgentDir => Cow::Borrowed(self.app_config.env_agent_dir()),
-                _ => current_env_name(key),
-            },
+            |key| Cow::Borrowed(self.app_config.env_key_name(key)),
         )
     }
 

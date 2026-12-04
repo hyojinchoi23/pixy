@@ -117,7 +117,7 @@ fn collect_files(
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SkillDiscoveryMode {
-    Pi,
+    Pixy,
     Agents,
 }
 
@@ -160,7 +160,7 @@ fn collect_skill_entries(
         let include_markdown = entry.is_file
             && entry.name.ends_with(".md")
             && !ignore.ignores(&relative)
-            && ((mode == SkillDiscoveryMode::Pi && at_root)
+            && ((mode == SkillDiscoveryMode::Pixy && at_root)
                 || (mode == SkillDiscoveryMode::Agents && !at_root));
         if include_markdown {
             entries.push(entry.path.clone());
@@ -301,7 +301,7 @@ pub(super) fn collect_auto_extension_entries(dir: &Path) -> Vec<PathBuf> {
 
 pub(super) fn collect_resource_files(dir: &Path, kind: ResourceType) -> Vec<PathBuf> {
     match kind {
-        ResourceType::Skills => collect_skill_entries(dir, SkillDiscoveryMode::Pi, None, dir),
+        ResourceType::Skills => collect_skill_entries(dir, SkillDiscoveryMode::Pixy, None, dir),
         ResourceType::Extensions => collect_auto_extension_entries(dir),
         _ => collect_files(dir, kind, true, None, dir),
     }

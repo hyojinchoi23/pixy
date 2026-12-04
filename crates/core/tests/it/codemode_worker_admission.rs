@@ -195,7 +195,7 @@ async fn queues_a_concurrent_burst_behind_two_workers() {
 }
 
 #[tokio::test]
-async fn reads_the_limit_from_pi_codemode_max_workers() {
+async fn reads_the_limit_from_pixy_codemode_max_workers() {
     let limiter = Arc::new(CodemodeWorkerLimiter::new());
     hold(&limiter, 2, 3).await;
     let admitted = run("return 1", None, options(&limiter, Some("3"))).await;
@@ -217,7 +217,7 @@ async fn reads_the_limit_from_pi_codemode_max_workers() {
 }
 
 #[tokio::test]
-async fn ignores_an_invalid_pi_codemode_max_workers() {
+async fn ignores_an_invalid_pixy_codemode_max_workers() {
     let limiter = Arc::new(CodemodeWorkerLimiter::new());
     hold(&limiter, 2, 2).await;
     let blocked = run(
