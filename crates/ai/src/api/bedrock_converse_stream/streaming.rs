@@ -71,8 +71,8 @@ impl<'a> Reader<'a> {
                 self.output.update(|output| {
                     output.raw_stop_reason = raw.map(str::to_owned);
                     output.stop_reason = stop_reason;
-                    if error.is_some() {
-                        output.error_message = error;
+                    if let Some(error) = error {
+                        output.set_error(error);
                     }
                 });
             }

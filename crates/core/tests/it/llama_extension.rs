@@ -1,4 +1,8 @@
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::Arc,
+    time::Duration,
+};
 
 use bytes::Bytes;
 use futures::{FutureExt, StreamExt, channel::mpsc, future::BoxFuture};
@@ -20,11 +24,15 @@ use pixy_ai::{
 use pixy_core::{
     core::{
         auth_storage::{AuthStorage, AuthStorageContext},
-        extensions::{CoreBindings, ExtensionRunner},
+        extensions::{
+            CoreBindings, ExtensionFuture, ExtensionMode, ExtensionRunner, ExtensionUIContext,
+            UiRequest, UiResponse,
+        },
         model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath},
         session_environment::SessionEnvironment,
     },
     extensions::llama::{
+        LlamaExtensionOptions,
         client::{
             FetchSource, LlamaClient, LlamaModelInfo, LlamaProgress, normalize_llama_server_url,
         },
@@ -287,6 +295,7 @@ fn normalizes_management_and_inference_urls() {
     assert!(
         normalize_llama_server_url("file:///tmp/llama")
             .unwrap_err()
+            .to_string()
             .contains("http or https")
     );
 }
@@ -294,9 +303,19 @@ fn normalizes_management_and_inference_urls() {
 #[tokio::test]
 async fn names_the_server_and_the_cause_when_it_cannot_be_reached() {
     let (fetch, _) = fake(|_| {
-        Err(StreamError::new(
-            "Connection error.: connect ECONNREFUSED 127.0.0.1:9",
-        ))
+        #[derive(Debug, thiserror::Error)]
+        #[error("transport failed")]
+        struct TransportFailure(#[source] std::io::Error);
+
+        let error = StreamError::from_connection_cause(
+            TransportFailure(std::io::Error::other("connect ECONNREFUSED 127.0.0.1:9")),
+            1,
+        );
+        assert_eq!(
+            serde_json::to_string(&error).unwrap(),
+            r#"{"name":"APIConnectionError","message":"Connection error.: connect ECONNREFUSED 127.0.0.1:9"}"#
+        );
+        Err(error)
     });
     let error = LlamaClient::new("http://127.0.0.1:9", None, fetch)
         .unwrap()
@@ -304,9 +323,18 @@ async fn names_the_server_and_the_cause_when_it_cannot_be_reached() {
         .await
         .unwrap_err();
     assert_eq!(
-        error,
+        error.to_string(),
         "Could not reach llama.cpp server at http://127.0.0.1:9: connect ECONNREFUSED 127.0.0.1:9"
     );
+    let source = std::error::Error::source(&error)
+        .unwrap()
+        .downcast_ref::<StreamError>()
+        .unwrap();
+    assert_eq!(
+        source.connection_detail(),
+        "connect ECONNREFUSED 127.0.0.1:9"
+    );
+    assert!(std::error::Error::source(source).is_none());
 }
 
 #[test]
@@ -1291,4 +1319,120 @@ async fn updates_the_catalog_with_router_autoload_and_loaded_model_props() {
     let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
     assert_eq!(ids, ["loaded", "sleepy"]);
     assert!(models[0].reasoning);
+}
+
+type ManagerReply = (&'static str, &'static [&'static str], Option<&'static str>);
+
+struct ManagerPrompts(Mutex<VecDeque<ManagerReply>>);
+
+impl ExtensionUIContext for ManagerPrompts {
+    fn prompt(&self, request: UiRequest) -> ExtensionFuture<'_, UiResponse> {
+        Box::pin(async move {
+            let (expected_title, expected_options, reply) = self.0.lock().pop_front().unwrap();
+            let (title, options) = match request {
+                UiRequest::Select { title, options, .. } => (title, options),
+                UiRequest::Input { title, .. } => (title, Vec::new()),
+                _ => panic!("unexpected prompt"),
+            };
+            assert_eq!(title, expected_title);
+            assert_eq!(options, expected_options);
+            Ok(reply.map_or(UiResponse::None, |label| UiResponse::Text(label.to_owned())))
+        })
+    }
+}
+
+#[tokio::test]
+async fn retries_llama_catalog_and_honors_cancel_and_back_without_changing_models() {
+    let (fetch, requests) = fake({
+        let failed = std::sync::atomic::AtomicBool::new(false);
+        move |seen| match seen.raw.as_str() {
+            "/models" if !failed.swap(true, std::sync::atomic::Ordering::SeqCst) => {
+                Err(StreamError::new("fetch failed"))
+            }
+            "/models" => json_ok(json!({"data": [
+                {"id":"old", "status":{"value":"loaded"}},
+                {"id":"new", "status":{"value":"unloaded"}}
+            ]})),
+            "/props" | "/props?model=old&autoload=false" => json_ok(json!({})),
+            "/api/models/owner/model?blobs=true" => {
+                json_ok(json!({"id": "owner/model", "gated": "manual"}))
+            }
+            _ => panic!("unexpected request {}", seen.raw),
+        }
+    });
+    let environment = SessionEnvironment::new("/work", "/home", |_| None);
+    let runner = ExtensionRunner::new(environment.clone());
+    runner
+        .register_extension(
+            "builtin:llama.cpp",
+            create_llama_extension(LlamaExtensionOptions {
+                fetch: Some(fetch.get().unwrap()),
+                hugging_face_url: Some(URL.to_owned()),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    let runtime = ModelRuntime::create(
+        &environment,
+        CreateModelRuntimeOptions {
+            credentials: Some(Arc::new(
+                AuthStorage::in_memory(
+                    [(LLAMA_PROVIDER_ID.to_owned(), credential(URL))],
+                    AuthStorageContext::empty(),
+                )
+                .unwrap(),
+            )),
+            models_path: ModelsPath::Disabled,
+            builtin_models: Some(Vec::new()),
+            allow_model_network: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    runner
+        .bind_core(CoreBindings {
+            model_runtime: Some(Arc::new(Mutex::new(runtime))),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let menu = "llama.cpp models\nhttp://127.0.0.1:9931";
+    let models: &[&str] = &["old · loaded", "new", "Download model…"];
+    let ui = Arc::new(ManagerPrompts(Mutex::new(VecDeque::from([
+        (
+            "llama.cpp unavailable\nhttp://127.0.0.1:9931\n\nCould not connect to the server.",
+            &["Retry", "Close"][..],
+            Some("Retry"),
+        ),
+        (menu, models, Some("new")),
+        (
+            "1 model is loaded",
+            &["Unload all and load", "Keep loaded and load", "Cancel"],
+            Some("Cancel"),
+        ),
+        (menu, models, Some("Download model…")),
+        ("Download model", &[], Some("owner/model")),
+        (
+            "Hugging Face access required\nowner/model\n\nManual approval is required at:\nhttps://huggingface.co/owner/model\n\nThe llama.cpp server needs HF_TOKEN with access.",
+            &["Continue", "Back"],
+            Some("Back"),
+        ),
+        (menu, models, None),
+    ]))));
+    runner.set_ui_context(Some(ui.clone()), ExtensionMode::Tui);
+    let command = runner.get_command("llama").unwrap();
+    (command.command.options.handler)((String::new(), runner.create_command_context()))
+        .await
+        .unwrap();
+    assert!(ui.0.lock().is_empty());
+    let requests = requests.lock();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|(_, path, _)| path == "/models")
+            .count(),
+        4
+    );
+    assert!(requests.iter().all(|(method, _, _)| method == "GET"));
 }

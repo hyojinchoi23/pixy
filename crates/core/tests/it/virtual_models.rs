@@ -271,6 +271,28 @@ async fn uses_the_last_model_change_without_responses_after_it() {
 }
 
 #[tokio::test]
+async fn keeps_an_unknown_recorded_model_when_the_api_is_also_unknown() {
+    let fixture = fixture().await;
+    for api in ["unknown", "openai-completions"] {
+        let expected = Some(("unknown".into(), "unknown".into()));
+        let (selection, _) = select(&fixture, |manager| {
+            manager
+                .append_message(with_fields(
+                    assistant_from(&fixture.small, ""),
+                    json!({"provider": "unknown", "model": "unknown", "api": api}),
+                ))
+                .unwrap();
+            let projected = manager.build_session_context().model;
+            assert_eq!(
+                projected.map(|model| (model.provider, model.model_id)),
+                expected
+            );
+        });
+        assert_eq!(selection, expected);
+    }
+}
+
+#[tokio::test]
 async fn uses_the_latest_physical_response_without_a_model_change() {
     let fixture = fixture().await;
     let virtual_model = fixture.runtime.get_model("router", "auto").unwrap();

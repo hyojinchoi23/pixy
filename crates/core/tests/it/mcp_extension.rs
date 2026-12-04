@@ -759,12 +759,15 @@ fn lists_servers_with_how_their_tools_are_reached_and_the_first_line_of_their_de
     ])
     .unwrap();
     assert_eq!(
-        section.split('\n').skip(1).collect::<Vec<_>>(),
-        [
-            "- mcp__docs (codemode): Docs search.",
-            "- mcp__later (tool_search)",
+        section,
+        concat!(
+            "MCP servers whose tools are not declared to you.",
+            " Call the tools of `codemode` servers from codemode scripts.",
+            " Load the tools of `tool_search` servers with `tool_search`.\n",
+            "- mcp__docs (codemode): Docs search.\n",
+            "- mcp__later (tool_search)\n",
             "- mcp__plain (codemode): From instructions.",
-        ]
+        )
     );
     assert_eq!(
         render_servers_section(&[server_listing("direct", Some("Declared."), Some("direct"))]),

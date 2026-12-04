@@ -7,6 +7,8 @@ use crate::{
     providers::{api_streams::anthropic_messages_api, builtin},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["MINIMAX_API_KEY"];
+
 pub fn minimax_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("minimax");
     let mut options = CreateProviderOptions::new(
@@ -14,7 +16,7 @@ pub fn minimax_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "MiniMax API key",
-                &["MINIMAX_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

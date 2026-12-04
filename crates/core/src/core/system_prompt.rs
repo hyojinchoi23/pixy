@@ -6,9 +6,12 @@ use pixy_ai::{
 use pixy_identity::{PROMPT_DOCUMENTATION_READING, PROMPT_DOCUMENTATION_TITLE, PROMPT_HARNESS};
 use thiserror::Error;
 
-use super::skills::{FileReadTool, Skill, format_skills_for_prompt};
+use super::{
+    skills::{FileReadTool, Skill, format_skills_for_prompt},
+    tools::DEFAULT_PROMPT_TOOL_NAMES,
+};
 
-pub const DEFAULT_SELECTED_TOOLS: [&str; 4] = ["read", "bash", "edit", "write"];
+pub const DEFAULT_SELECTED_TOOLS: [&str; 4] = DEFAULT_PROMPT_TOOL_NAMES;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ContextFile {

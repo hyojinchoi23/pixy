@@ -671,20 +671,13 @@ async fn rejects_the_second_prompt_without_a_streaming_behavior_and_keeps_the_fi
     assert_eq!(harness.pending_responses(), 0);
 }
 
-fn unknown_model() -> pixy_ai::types::Model {
-    serde_json::from_value(json!({
-        "id": "unknown", "name": "unknown", "api": "unknown", "provider": "unknown",
-        "baseUrl": "", "input": [], "reasoning": false,
-        "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-        "contextWindow": 0, "maxTokens": 0
-    }))
-    .unwrap()
-}
-
 #[tokio::test]
 async fn throws_when_prompting_without_a_model() {
-    let harness = create_harness(HarnessOptions::default()).await;
-    harness.session.agent().set_model(Arc::new(unknown_model()));
+    let harness = create_harness(HarnessOptions {
+        without_initial_model: true,
+        ..Default::default()
+    })
+    .await;
 
     let error = harness
         .session
@@ -693,6 +686,26 @@ async fn throws_when_prompting_without_a_model() {
         .unwrap_err();
 
     assert!(error.starts_with("No model selected."), "{error}");
+}
+
+#[tokio::test]
+async fn names_the_selected_model_when_the_unknown_provider_has_no_api_key() {
+    let harness = create_harness(HarnessOptions {
+        provider: Some("unknown".into()),
+        without_configured_auth: true,
+        ..Default::default()
+    })
+    .await;
+
+    let error = harness
+        .session
+        .prompt("hi", PromptOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.lines().next(),
+        Some("No API key found for the selected model.")
+    );
 }
 
 #[tokio::test]

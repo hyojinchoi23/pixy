@@ -515,11 +515,10 @@ pub async fn refresh_shared(
                 let remote = if network {
                     let refresher = runtime.lock().catalog_refresher();
                     let outcome = refresher.run(catalog_options(options, &id)).await;
-                    if let Some((_, error)) = outcome
-                        .errors
-                        .iter()
-                        .find(|(failed, _)| failed == &id || failed == "models")
-                    {
+                    if let Some((_, error)) = outcome.errors.iter().find(|(scope, _)| match scope {
+                        super::CatalogErrorScope::Global => true,
+                        super::CatalogErrorScope::Provider(provider) => provider == &id,
+                    }) {
                         return Err(error.clone());
                     }
                     if outcome.aborted {

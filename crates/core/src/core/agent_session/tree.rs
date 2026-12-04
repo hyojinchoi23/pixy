@@ -255,7 +255,11 @@ impl AgentSession {
             let result = generate_branch_summary(&entries_to_summarize, &summary_options)
                 .await
                 .map_err(|error| {
-                    inner.summarization_failure_message(&model.provider, error.message)
+                    inner.summarization_failure_message(
+                        &model.provider,
+                        error.error_info.as_deref(),
+                        error.message,
+                    )
                 })?;
             if result.aborted {
                 return Ok(NavigateTreeResult {
@@ -265,7 +269,7 @@ impl AgentSession {
                 });
             }
             if let Some(error) = result.error {
-                return Err(error);
+                return Err(error.message);
             }
             summary_text = result.summary;
             summary_usage = result.usage;

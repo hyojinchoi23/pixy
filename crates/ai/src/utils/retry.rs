@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 use regress::Regex;
 use tokio_util::sync::CancellationToken;
 
-use crate::types::{AssistantMessage, StopReason, StreamError};
+use crate::types::{AssistantMessage, HttpErrorDisplay, StopReason, StreamError, StreamErrorKind};
 
 const NON_RETRYABLE_PROVIDER_LIMIT_ERROR_PATTERNS: &[&str] = &[
     r"GoUsageLimitError",
@@ -32,7 +32,6 @@ const RETRYABLE_PROVIDER_ERROR_PATTERNS: &[&str] = &[
     r"admission ceiling",
     r"rate.?limit",
     r"too many requests",
-    r"^throttling error:",
     r"rate increased too quickly",
     r"(?<![a-z0-9])(?:429|500|502|503|504|520|524|525)(?![a-z0-9])",
     r"service.?(?:is.?)?(?:temporarily.?)?unavailable",
@@ -106,6 +105,10 @@ static NON_RETRYABLE_PROVIDER_LIMIT_ERROR: LazyLock<Regex> =
 
 static RETRYABLE_PROVIDER_ERROR: LazyLock<Regex> =
     LazyLock::new(|| combined(RETRYABLE_PROVIDER_ERROR_PATTERNS));
+
+static THROTTLING_PREFIX: LazyLock<Regex> = LazyLock::new(|| combined(&[r"^throttling error:"]));
+
+const RETRYABLE_PROVIDER_STATUSES: [u16; 8] = [429, 500, 502, 503, 504, 520, 524, 525];
 
 pub const DEFAULT_MAX_AGENT_RETRY_DELAY_MS: f64 = 60_000.0;
 
@@ -234,6 +237,7 @@ pub async fn retry_assistant_call<'a>(
             finished(false, attempt, Some(&error_message));
             let mut aborted = response;
             aborted.error_message = None;
+            aborted.error_info = None;
             aborted.stop_reason = StopReason::Aborted;
             return Ok(aborted);
         }
@@ -255,11 +259,47 @@ pub fn is_retryable_assistant_error(message: &AssistantMessage) -> bool {
     else {
         return false;
     };
-    if NON_RETRYABLE_PROVIDER_LIMIT_ERROR
-        .find(error_message)
-        .is_some()
-    {
+    let info = message.error_info.as_deref();
+    let detail = info.map_or(
+        error_message,
+        crate::types::StreamErrorInfo::external_detail,
+    );
+    let http_detail = info
+        .and_then(|info| info.http_prefix.as_deref())
+        .map(|prefix| format!("{prefix}{detail}"));
+    let detail = http_detail.as_deref().unwrap_or(detail);
+    if NON_RETRYABLE_PROVIDER_LIMIT_ERROR.find(detail).is_some() {
         return false;
     }
-    RETRYABLE_PROVIDER_ERROR.find(error_message).is_some()
+    if let Some(info) = info {
+        match info.kind {
+            StreamErrorKind::Aborted => return false,
+            StreamErrorKind::Connection
+            | StreamErrorKind::Timeout
+            | StreamErrorKind::Interrupted
+            | StreamErrorKind::Retryable
+            | StreamErrorKind::Throttled
+            | StreamErrorKind::Unavailable => return true,
+            StreamErrorKind::Quota
+                if info.quota_reset_minutes.is_some_and(|minutes| {
+                    RETRYABLE_PROVIDER_STATUSES
+                        .iter()
+                        .any(|&status| minutes == f64::from(status))
+                }) =>
+            {
+                return true;
+            }
+            StreamErrorKind::Other | StreamErrorKind::Quota => {}
+        }
+        if info.status_display != HttpErrorDisplay::Hidden
+            && info
+                .status
+                .is_some_and(|status| RETRYABLE_PROVIDER_STATUSES.contains(&status))
+        {
+            return true;
+        }
+    }
+    RETRYABLE_PROVIDER_ERROR.find(detail).is_some()
+        || (!info.is_some_and(|info| info.prefixed && info.http_prefix.is_none())
+            && THROTTLING_PREFIX.find(detail).is_some())
 }

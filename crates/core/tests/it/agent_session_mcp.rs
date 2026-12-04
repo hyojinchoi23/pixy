@@ -1,6 +1,6 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::VecDeque, fs, path::PathBuf, sync::Arc, time::Duration};
 
-use futures::FutureExt;
+use futures::{FutureExt, future::BoxFuture};
 use parking_lot::Mutex;
 use pixy_agent::types::AgentMessage;
 use pixy_ai::{
@@ -12,21 +12,25 @@ use pixy_ai::{
 use pixy_core::{
     core::{
         agent_session::{ExtensionBindings, PromptOptions},
-        extensions::{ExtensionUIContext, NotificationLevel},
-        mcp_servers::validate_mcp_server_config,
+        extensions::{ExtensionMode, ExtensionUIContext, NotificationLevel},
+        mcp_servers::{is_mcp_tool_name, validate_mcp_server_config},
     },
     extensions::{
         codemode::create_codemode_extension,
         mcp::{
             MCP_SERVERS_SECTION, McpExtensionOptions,
-            config::{LoadedMcpConfig, McpServerEntry},
+            config::{LoadMcpConfigOptions, LoadedMcpConfig, McpServerEntry, load_mcp_config},
             create_mcp_extension,
+            oauth::McpOAuthCredentialStore,
             runtime::CreatedTransport,
+            ui::{ManageFn, McpManagerHost, McpMenu, McpUi, MenuBuilder, Subscribe},
         },
         tool_search::create_tool_search_extension,
     },
 };
 use pixy_mcp::{
+    abort::AbortSignal,
+    auth_provider::FailingMcpFetch,
     naming::create_mcp_tool_name,
     protocol::{
         jsonrpc::{JsonRpcMessage, JsonRpcRequest},
@@ -40,6 +44,7 @@ use serde_json::{Value, json};
 use crate::session_support::{Harness, HarnessOptions, create_harness, factory};
 
 const TINY_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+const SLOW_RESOURCE_SERVER: &str = "slow";
 
 fn server_tools() -> Vec<Value> {
     vec![
@@ -198,6 +203,314 @@ impl ExtensionUIContext for TestUi {
 }
 
 #[derive(Default)]
+struct ManagerUi {
+    choices: Mutex<VecDeque<Option<&'static str>>>,
+    menus: Mutex<Vec<McpMenu>>,
+    statuses: Mutex<Vec<(String, String)>>,
+}
+
+impl McpUi for ManagerUi {
+    fn menu(
+        &self,
+        build: MenuBuilder,
+        _subscribe: Option<Subscribe>,
+    ) -> BoxFuture<'static, Option<String>> {
+        let menu = build();
+        let choice = self.choices.lock().pop_front().expect("unexpected menu");
+        if let Some(choice) = choice {
+            assert!(
+                menu.items.iter().any(|item| item.value == choice),
+                "{menu:#?}"
+            );
+        }
+        self.menus.lock().push(menu);
+        std::future::ready(choice.map(str::to_owned)).boxed()
+    }
+
+    fn status(&self, title: &str, message: &str, _on_cancel: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.statuses
+            .lock()
+            .push((title.to_owned(), message.to_owned()));
+    }
+
+    fn redirect_url(
+        &self,
+        _title: &str,
+        _authorization_url: &str,
+        _signal: AbortSignal,
+    ) -> BoxFuture<'static, Option<String>> {
+        panic!("unexpected redirect prompt");
+    }
+}
+
+struct ManagerHost(Arc<ManagerUi>);
+
+impl McpManagerHost for ManagerHost {
+    fn show(&self, manage: ManageFn) -> BoxFuture<'static, Result<(), String>> {
+        let manage = manage(self.0.clone());
+        async move {
+            manage.await;
+            Ok(())
+        }
+        .boxed()
+    }
+}
+
+const MANAGER_SERVER_URL: &str = "https://mcp.example.com/mcp";
+
+struct ManagerHarness {
+    harness: Harness,
+    ui: Arc<ManagerUi>,
+    credentials: Arc<McpOAuthCredentialStore>,
+    transports: Arc<Mutex<Vec<InMemoryTransport>>>,
+    global_config: PathBuf,
+    project_config: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+impl ManagerHarness {
+    async fn new(enabled: bool, oauth: Option<Value>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let agent_dir = dir.path().join("agent");
+        let cwd = dir.path().join("project");
+        let global_config = agent_dir.join("mcp.json");
+        let project_config = cwd.join(".pixy/mcp.json");
+        fs::create_dir_all(&agent_dir).unwrap();
+        fs::create_dir_all(project_config.parent().unwrap()).unwrap();
+        let mut config = json!({ "url": MANAGER_SERVER_URL, "enabled": enabled });
+        if let Some(oauth) = oauth {
+            config["oauth"] = oauth;
+        }
+        fs::write(
+            &global_config,
+            json!({ "mcpServers": { "docs": config } }).to_string(),
+        )
+        .unwrap();
+        fs::write(&project_config, "{}").unwrap();
+        let ui = Arc::new(ManagerUi::default());
+        let credentials = Arc::new(McpOAuthCredentialStore::in_memory());
+        let transports = Arc::new(Mutex::new(Vec::new()));
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mcp = create_mcp_extension(McpExtensionOptions {
+            load_config: Some(Arc::new(move |_| {
+                load_mcp_config(&LoadMcpConfigOptions {
+                    agent_dir: agent_dir.clone(),
+                    cwd: cwd.clone(),
+                    project_trusted: true,
+                    config_dir_name: ".pixy".to_owned(),
+                })
+            })),
+            create_transport: Some({
+                let transports = transports.clone();
+                Arc::new(move |_, _, _| {
+                    let transport =
+                        create_fake_server(&calls, &FakeOptions::default(), &transports);
+                    std::future::ready(Ok(CreatedTransport::new(transport))).boxed()
+                })
+            }),
+            credentials: Some(credentials.clone()),
+            manager: Some(Arc::new(ManagerHost(ui.clone()))),
+            fetch: Some(Arc::new(FailingMcpFetch("test fetch".to_owned()))),
+            ..Default::default()
+        });
+        let harness = create_harness(HarnessOptions {
+            extension_factories: vec![factory(mcp)],
+            ..Default::default()
+        })
+        .await;
+        harness
+            .session
+            .bind_extensions(ExtensionBindings {
+                mode: Some(ExtensionMode::Tui),
+                ..Default::default()
+            })
+            .await;
+        if enabled {
+            wait_for(|| {
+                tool_names(&harness)
+                    .iter()
+                    .any(|name| name == "mcp__docs__search")
+            })
+            .await;
+        }
+        Self {
+            harness,
+            ui,
+            credentials,
+            transports,
+            global_config,
+            project_config,
+            _dir: dir,
+        }
+    }
+
+    async fn select(&self, choices: &[Option<&'static str>]) -> Vec<McpMenu> {
+        self.ui.choices.lock().extend(choices.iter().copied());
+        let runner = self.harness.session.extension_runner();
+        let command = runner.get_command("mcp").unwrap();
+        (command.command.options.handler)((String::new(), runner.create_command_context()))
+            .await
+            .unwrap();
+        assert!(self.ui.choices.lock().is_empty());
+        std::mem::take(&mut *self.ui.menus.lock())
+    }
+}
+
+fn menu_items(menu: &McpMenu) -> Vec<(&str, &str)> {
+    menu.items
+        .iter()
+        .map(|item| (item.value.as_str(), item.label.as_str()))
+        .collect()
+}
+
+const CONNECTED_SERVER_MENU: [(&str, &str); 6] = [
+    ("tools", "Tools"),
+    ("reconnect", "Reconnect"),
+    ("signout", "Sign out"),
+    ("exposure", "Exposure"),
+    ("disable", "Disable"),
+    ("disable-project", "Disable in this project"),
+];
+
+#[tokio::test]
+async fn manager_menu_saves_enable_and_disable_to_the_selected_scope() {
+    for (action, initially_enabled, project) in [
+        ("enable", false, false),
+        ("enable-project", false, true),
+        ("disable", true, false),
+        ("disable-project", true, true),
+    ] {
+        let manager = ManagerHarness::new(initially_enabled, None).await;
+        let menus = manager
+            .select(&[Some("docs"), Some(action), None, None])
+            .await;
+        let expected_items = if initially_enabled {
+            CONNECTED_SERVER_MENU.as_slice()
+        } else {
+            &[
+                ("enable", "Enable"),
+                ("enable-project", "Enable in this project"),
+            ]
+        };
+        assert_eq!(menu_items(&menus[1]), expected_items);
+        assert_eq!(menus[1].selected.as_deref(), Some(expected_items[0].0));
+        let expected_global = if project {
+            json!({ "url": MANAGER_SERVER_URL, "enabled": initially_enabled })
+        } else if initially_enabled {
+            json!({ "url": MANAGER_SERVER_URL, "enabled": false })
+        } else {
+            json!({ "url": MANAGER_SERVER_URL })
+        };
+        let expected_project = if project {
+            json!({ "mcpServers": { "docs": { "enabled": !initially_enabled } } })
+        } else {
+            json!({})
+        };
+        for (path, expected) in [
+            (
+                &manager.global_config,
+                json!({ "mcpServers": { "docs": expected_global } }),
+            ),
+            (&manager.project_config, expected_project),
+        ] {
+            let saved: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+            assert_eq!(saved, expected, "{action}: {}", path.display());
+        }
+    }
+}
+
+#[tokio::test]
+async fn manager_menu_shows_tools_changes_exposure_signs_out_and_reconnects() {
+    let manager = ManagerHarness::new(
+        true,
+        Some(json!({
+            "clientId": "test-client",
+            "clientSecret": "${PIXY_MCP_MENU_TEST_MISSING_SECRET}",
+        })),
+    )
+    .await;
+    let store = manager.credentials.for_server("docs", MANAGER_SERVER_URL);
+    store
+        .save(
+            serde_json::from_value(json!({
+                "serverUrl": MANAGER_SERVER_URL,
+                "tokens": { "access_token": "test-key", "token_type": "Bearer" },
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let menus = manager
+        .select(&[
+            Some("docs"),
+            Some("tools"),
+            None,
+            Some("exposure"),
+            Some("direct"),
+            Some("signout"),
+            Some("signin"),
+            Some("reconnect"),
+            None,
+            None,
+        ])
+        .await;
+    assert_eq!(menu_items(&menus[1]), CONNECTED_SERVER_MENU);
+    assert_eq!(menus[2].title, "Tools of docs");
+    assert_eq!(
+        menu_items(&menus[2]),
+        [("search", "search"), ("fail", "fail"), ("shot", "shot")]
+    );
+    assert_eq!(
+        menus[2].items[0].description.as_deref(),
+        Some("Search the docs.")
+    );
+    assert_eq!(menus[4].title, "Exposure of docs");
+    assert_eq!(
+        menu_items(&menus[4]),
+        [
+            ("codemode", "✓ codemode"),
+            ("deferred", "  deferred"),
+            ("direct", "  direct")
+        ]
+    );
+    assert_eq!(menus[5].items[3].description.as_deref(), Some("direct"));
+    assert_eq!(
+        menu_items(&menus[6]),
+        [
+            ("signin", "Sign in"),
+            ("reconnect", "Reconnect"),
+            ("exposure", "Exposure"),
+            ("disable", "Disable"),
+            ("disable-project", "Disable in this project"),
+        ]
+    );
+    assert_eq!(
+        menus[7].error.as_deref(),
+        Some(concat!(
+            "Sign-in failed: Failed to resolve MCP server \"docs\" oauth.clientSecret",
+            " from environment variable: PIXY_MCP_MENU_TEST_MISSING_SECRET",
+        )),
+    );
+    assert_eq!(
+        manager.ui.statuses.lock().as_slice(),
+        [(
+            "Sign in to docs".to_owned(),
+            "Contacting the authorization server…".to_owned()
+        )]
+    );
+    assert!(
+        manager
+            .credentials
+            .tokens("docs", MANAGER_SERVER_URL)
+            .is_none()
+    );
+    let saved: Value =
+        serde_json::from_str(&fs::read_to_string(&manager.global_config).unwrap()).unwrap();
+    assert_eq!(saved["mcpServers"]["docs"]["exposure"], "direct");
+    wait_for(|| manager.transports.lock().len() == 2).await;
+}
+
+#[derive(Default)]
 struct SetupOptions {
     auto_enable_codemode: Option<bool>,
     built_in_tools: Option<Vec<String>>,
@@ -211,6 +524,7 @@ struct SetupOptions {
     description: Option<String>,
     instructions: Option<String>,
     list_tools: Option<ListTools>,
+    second_resource_server: bool,
     extension_factories: Vec<crate::session_support::Factory>,
 }
 
@@ -264,17 +578,30 @@ async fn setup(exposure: &str, options: SetupOptions) -> Mcp {
         instructions: options.instructions.clone(),
         initialize_delay: Delay::None,
     };
+    let mut entries = vec![entry];
+    if options.second_resource_server {
+        config["exposure"] = json!("codemode");
+        entries.push(McpServerEntry {
+            name: SLOW_RESOURCE_SERVER.to_owned(),
+            config: validate_mcp_server_config(SLOW_RESOURCE_SERVER, &config).unwrap(),
+            ..entries[0].clone()
+        });
+    }
     let auto = options.auto_enable_codemode;
     let mcp = create_mcp_extension(McpExtensionOptions {
         load_config: Some(Arc::new(move |_ctx| LoadedMcpConfig {
-            servers: vec![entry.clone()],
+            servers: entries.clone(),
             errors: Vec::new(),
             auto_enable_codemode: auto,
             project_config: None,
         })),
         create_transport: Some({
             let (calls, servers) = (calls.clone(), servers.clone());
-            Arc::new(move |_entry, _cwd, _auth| {
+            Arc::new(move |entry, _cwd, _auth| {
+                let mut fake = fake.clone();
+                if entry.name == SLOW_RESOURCE_SERVER {
+                    fake.initialize_delay = Delay::Millis(1_000);
+                }
                 let transport = create_fake_server(&calls, &fake, &servers);
                 async move { Ok(CreatedTransport::new(transport)) }.boxed()
             })
@@ -866,6 +1193,87 @@ async fn lists_and_reads_resources_with_codex_s_resource_tools() {
         "MCP server \"nope\" has no resources. Servers with resources: docs"
     );
     assert_eq!(*mcp.calls.lock(), ["read:docs://pages/setup"]);
+}
+
+#[test]
+fn classifies_mcp_tool_names() {
+    for name in [
+        "list_mcp_resources",
+        "list_mcp_resource_templates",
+        "read_mcp_resource",
+        "mcp__docs__search",
+    ] {
+        assert!(is_mcp_tool_name(name), "{name}");
+    }
+    for name in [
+        "read",
+        "tool_search",
+        "codemode",
+        "list_mcp_resources_extra",
+    ] {
+        assert!(!is_mcp_tool_name(name), "{name}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn resource_calls_wait_for_all_ready_servers_even_when_targeted() {
+    let slow_tool = create_mcp_tool_name(SLOW_RESOURCE_SERVER, "search", None);
+    for (tool, args, expected, is_error) in [
+        (
+            "read_mcp_resource",
+            json!({ "server": " docs ", "uri": "docs://intro" }),
+            "# docs://intro",
+            false,
+        ),
+        (
+            "list_mcp_resource_templates",
+            json!({ "server": "docs" }),
+            r#"{"server":"docs","resourceTemplates":[{"server":"docs","uriTemplate":"docs://pages/{slug}","name":"page"}]}"#,
+            false,
+        ),
+        (
+            "list_mcp_resources",
+            json!({ "server": "docs" }),
+            r#"{"server":"docs","resources":[{"server":"docs","uri":"docs://intro","name":"intro","mimeType":"text/markdown"}]}"#,
+            false,
+        ),
+        (
+            "list_mcp_resources",
+            json!({ "server": "slow" }),
+            r#"{"server":"slow","resources":[{"server":"slow","uri":"docs://intro","name":"intro","mimeType":"text/markdown"}]}"#,
+            false,
+        ),
+        (
+            "list_mcp_resources",
+            json!({}),
+            r#"{"resources":[{"server":"docs","uri":"docs://intro","name":"intro","mimeType":"text/markdown"},{"server":"slow","uri":"docs://intro","name":"intro","mimeType":"text/markdown"}]}"#,
+            false,
+        ),
+        (
+            "list_mcp_resources",
+            json!({ "server": "missing" }),
+            r#"MCP server "missing" has no resources. Servers with resources: docs, slow"#,
+            true,
+        ),
+    ] {
+        let mcp = setup(
+            "direct",
+            SetupOptions {
+                resources: true,
+                second_resource_server: true,
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(!tool_names(&mcp.harness).contains(&slow_tool), "{tool}");
+        mcp.harness
+            .set_responses(vec![tool_use(tool, args), text("done")]);
+        prompt(&mcp.harness, "use resources").await;
+        let result = tool_result(&mcp.harness, tool);
+        assert_eq!(result.is_error, is_error, "{tool}");
+        assert_eq!(result_text(&result), expected, "{tool}");
+        assert!(tool_names(&mcp.harness).contains(&slow_tool), "{tool}");
+    }
 }
 
 #[tokio::test]

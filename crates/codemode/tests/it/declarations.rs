@@ -46,6 +46,26 @@ fn renders_primitives_literals_and_unions() {
 }
 
 #[test]
+fn preserves_intersection_parentheses_and_union_deduplication() {
+    assert_eq!(
+        type_of(json!({ "allOf": [
+            { "anyOf": [true, { "type": "string" }] },
+            { "const": "a | b" },
+            { "type": "array", "items": { "type": ["string", "number"] } },
+            { "properties": { "n": { "type": "number", "description": "| note" } } },
+        ] })),
+        "(\"a | b\") & (Array<string | number>) & ({\n  // | note\n  n?: number;\n})"
+    );
+    assert_eq!(
+        type_of(json!({ "oneOf": [
+            { "anyOf": [{ "type": "string" }, { "type": "number" }] },
+            { "type": ["string", "number"] },
+        ] })),
+        "string | number"
+    );
+}
+
+#[test]
 fn renders_objects_on_one_line_with_sorted_properties() {
     assert_eq!(
         type_of(json!({

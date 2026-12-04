@@ -29,6 +29,8 @@ pub(crate) const FEDERATION_REQUIRED: [&str; 3] = [
     ANTHROPIC_IDENTITY_TOKEN_FILE_ENV,
 ];
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &[ANTHROPIC_OAUTH_TOKEN_ENV, ANTHROPIC_API_KEY_ENV];
+
 pub fn anthropic_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
     let mut options = CreateProviderOptions::new(
         "anthropic",
@@ -127,7 +129,7 @@ impl ApiKeyAuth for AnthropicApiKeyAuth {
                     source: Some(ANTHROPIC_AUTH_TOKEN_ENV.into()),
                 }));
             }
-            for name in [ANTHROPIC_OAUTH_TOKEN_ENV, ANTHROPIC_API_KEY_ENV] {
+            for &name in API_KEY_ENV_VARS {
                 if let Some(key) = get(name)? {
                     return Ok(Some(api_key(key, None, name)));
                 }

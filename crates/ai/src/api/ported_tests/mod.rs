@@ -4,6 +4,7 @@ use crate::types::{Model, TranscriptContext};
 use crate::utils::transcript::normalize_context;
 
 mod clamp_max_tokens;
+mod compat_targets;
 mod completions_reasoning;
 mod context_estimate;
 mod error_body;

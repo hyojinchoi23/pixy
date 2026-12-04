@@ -67,6 +67,10 @@ async fn shared_timeout_ends_the_whole_retry_loop() {
     .err()
     .unwrap();
     assert_eq!(error.name, "TimeoutError");
+    assert_eq!(
+        error.to_string(),
+        "The operation was aborted due to timeout"
+    );
     assert_eq!(fetcher.calls(), 1);
 }
 
@@ -119,7 +123,9 @@ async fn does_not_retry_caller_cancellation() {
         &FetchRetryOptions::default(),
     )
     .await;
-    assert!(result.is_err());
+    let error = result.err().unwrap();
+    assert_eq!(error.name, "AbortError");
+    assert_eq!(error.to_string(), "This operation was aborted");
     assert_eq!(fetcher.calls(), 0);
 }
 

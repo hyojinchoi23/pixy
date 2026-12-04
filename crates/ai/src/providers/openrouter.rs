@@ -28,6 +28,8 @@ use crate::{
     utils::http::{Fetch, HttpHeaders, HttpRequest},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["OPENROUTER_API_KEY"];
+
 const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
 const OPENROUTER_USER_MODELS_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -140,7 +142,7 @@ pub fn openrouter_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provid
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "OpenRouter API key",
-                &["OPENROUTER_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: Some(Arc::new(LazyOAuth::new(
                 "OpenRouter OAuth",

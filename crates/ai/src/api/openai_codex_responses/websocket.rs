@@ -25,7 +25,7 @@ use crate::{
     session_resources::SessionResources,
     types::{
         AssistantMessageEvent, Message as ChatMessage, Model, SharedAssistantMessage, StreamError,
-        StreamOptions, TranscriptContext,
+        StreamErrorKind, StreamOptions, TranscriptContext,
     },
     utils::{
         event_stream::EventSender,
@@ -422,6 +422,7 @@ async fn connect(attempt: &Attempt<'_>) -> Result<Socket, Failure> {
             .await
             .map_err(|_| {
                 StreamError::new(format!("WebSocket connect timeout after {timeout_ms}ms"))
+                    .with_kind(StreamErrorKind::Timeout)
             })
     };
     tokio::select! {
@@ -773,23 +774,31 @@ async fn exchange(
                 return Err(Failure::Transport(StreamError::new(format!(
                     "WebSocket idle timeout after {}ms",
                     idle_ms.unwrap_or_default()
-                ))));
+                )).with_kind(StreamErrorKind::Timeout)));
             }
             next = socket.next() => next,
         };
         let text = match next {
             None => {
-                return Err(Failure::Transport(StreamError::new("WebSocket closed")));
+                return Err(Failure::Transport(
+                    StreamError::new("WebSocket closed").with_kind(StreamErrorKind::Interrupted),
+                ));
             }
             Some(Err(error)) => return Err(Failure::Transport(socket_error(&error))),
             Some(Ok(Message::Close(frame))) => {
                 let (code, reason) = frame.map_or((None, String::new()), |frame| {
                     (Some(u16::from(frame.code)), frame.reason.to_string())
                 });
-                return Err(Failure::Transport(StreamError::named(
-                    "WebSocketCloseError",
-                    close_text(code, &reason),
-                )));
+                return Err(Failure::Transport(
+                    StreamError::named("WebSocketCloseError", close_text(code, &reason)).with_info(
+                        crate::types::StreamErrorInfo {
+                            kind: StreamErrorKind::Interrupted,
+                            detail: Some(reason),
+                            prefixed: true,
+                            ..crate::types::StreamErrorInfo::default()
+                        },
+                    ),
+                ));
             }
             Some(Ok(Message::Text(text))) => text.to_string(),
             Some(Ok(Message::Binary(bytes))) => String::from_utf8_lossy(&bytes).into_owned(),

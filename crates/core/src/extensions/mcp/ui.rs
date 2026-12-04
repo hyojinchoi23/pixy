@@ -3,6 +3,68 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use pixy_mcp::abort::AbortSignal;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum McpMenuAction {
+    SignIn,
+    Reconnect,
+    SignOut,
+    Tools,
+    Exposure,
+    SetEnabled { enabled: bool, project: bool },
+}
+
+impl McpMenuAction {
+    const IDS: [(Self, &'static str); 9] = [
+        (Self::SignIn, "signin"),
+        (Self::Reconnect, "reconnect"),
+        (Self::SignOut, "signout"),
+        (Self::Tools, "tools"),
+        (Self::Exposure, "exposure"),
+        (
+            Self::SetEnabled {
+                enabled: true,
+                project: false,
+            },
+            "enable",
+        ),
+        (
+            Self::SetEnabled {
+                enabled: true,
+                project: true,
+            },
+            "enable-project",
+        ),
+        (
+            Self::SetEnabled {
+                enabled: false,
+                project: false,
+            },
+            "disable",
+        ),
+        (
+            Self::SetEnabled {
+                enabled: false,
+                project: true,
+            },
+            "disable-project",
+        ),
+    ];
+
+    pub(crate) fn from_id(id: &str) -> Option<Self> {
+        Self::IDS
+            .iter()
+            .find_map(|&(action, key)| (key == id).then_some(action))
+    }
+
+    pub(crate) fn item(self, label: &str, description: Option<String>) -> McpSelectItem {
+        let id = Self::IDS
+            .iter()
+            .find_map(|&(action, id)| (action == self).then_some(id))
+            .expect("INFALLIBLE: every MCP menu action has a UI ID");
+        McpSelectItem::new(id, label, description)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpSelectItem {
     pub value: String,

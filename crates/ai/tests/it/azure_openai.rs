@@ -399,6 +399,89 @@ fn reasoning_model() -> Model {
     }))
 }
 
+#[tokio::test]
+async fn preserves_or_rewrites_responses_tool_item_ids_by_transcript_origin() {
+    let target = reasoning_model();
+    let mut alternate_api = target.clone();
+    alternate_api.api = "openai-responses".into();
+    for (model, provider, api, source_model, call_id, item_id) in [
+        (
+            &target,
+            "azure",
+            "azure-openai-responses",
+            target.id.as_str(),
+            "call_legacy",
+            Some("fc_legacy"),
+        ),
+        (
+            &target,
+            "azure",
+            "azure-openai-responses",
+            "other-model",
+            "call_legacy",
+            None,
+        ),
+        (
+            &target,
+            "azure",
+            "openai-responses",
+            target.id.as_str(),
+            "call_legacy",
+            Some("fc_1teqie5kagk6t"),
+        ),
+        (
+            &target,
+            "openai",
+            "azure-openai-responses",
+            target.id.as_str(),
+            "call_legacy",
+            Some("fc_1teqie5kagk6t"),
+        ),
+        (
+            &alternate_api,
+            "openai",
+            "openai-responses",
+            target.id.as_str(),
+            "call_legacy_fc_legacy",
+            None,
+        ),
+    ] {
+        let context = normalize_context(Context {
+            messages: vec![
+                assistant(
+                    api,
+                    provider,
+                    source_model,
+                    json!([{"type": "toolCall", "id": "call_legacy|fc_legacy",
+                        "name": "lookup", "arguments": {}}]),
+                ),
+                message(
+                    json!({"role": "toolResult", "toolCallId": "call_legacy|fc_legacy",
+                    "toolName": "lookup", "content": [{"type": "text", "text": "found"}],
+                    "isError": false}),
+                ),
+            ],
+            system_prompt: None,
+            tools: vec![],
+        });
+        let script = responses_script();
+        run(model, context, script.clone(), |options| {
+            options.azure.azure_base_url = Some("https://example.invalid".into());
+        })
+        .await;
+        let input = &script.requests()[0].body["input"];
+        assert_eq!(input[0]["type"], "function_call");
+        assert_eq!(input[0]["call_id"], call_id);
+        assert_eq!(input[0]["id"].as_str(), item_id);
+        assert_eq!(
+            input[1],
+            json!({
+                "type": "function_call_output", "call_id": call_id, "output": "found",
+            })
+        );
+    }
+}
+
 async fn replayed_reasoning(done_encrypted: Option<&str>) -> Value {
     let mut done = json!({"type": "reasoning", "id": "rs_test", "summary": []});
     if let Some(encrypted) = done_encrypted {

@@ -2,7 +2,9 @@ use std::sync::LazyLock;
 
 use regress::Regex;
 
-use crate::types::{AssistantMessage, StopReason};
+use crate::types::{
+    AssistantMessage, HttpErrorDisplay, StopReason, StreamErrorInfo, StreamErrorKind,
+};
 
 pub const OVERFLOW_PATTERNS: &[&str] = &[
     r"prompt (?:is )?too long",
@@ -35,11 +37,10 @@ pub const OVERFLOW_PATTERNS: &[&str] = &[
     r"^(?:[\w -]+ API error \(413\):|413(?:\s|:|$))",
 ];
 
-const NON_OVERFLOW_PATTERNS: &[&str] = &[
-    r"^(Throttling error|Service unavailable):",
-    r"rate limit",
-    r"too many requests",
-];
+const NON_OVERFLOW_PATTERNS: &[&str] = &[r"rate limit", r"too many requests"];
+
+static NON_OVERFLOW_PREFIX: LazyLock<Vec<Regex>> =
+    LazyLock::new(|| compile_all(&[r"^(Throttling error|Service unavailable):"]));
 
 const CEREBRAS_BODYLESS_OVERFLOW_PATTERN: &str = r"^4(?:00|13)\s*(?:status code)?\s*\(no body\)";
 
@@ -63,6 +64,9 @@ static CEREBRAS_BODYLESS_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::with_flags(CEREBRAS_BODYLESS_OVERFLOW_PATTERN, "i").expect("valid overflow pattern")
 });
 
+static CEREBRAS_BODYLESS_DETAIL: LazyLock<Vec<Regex>> =
+    LazyLock::new(|| compile_all(&[r"^\s*(?:status code)?\s*\(no body\)"]));
+
 fn matches_any(regexes: &[Regex], text: &str) -> bool {
     regexes.iter().any(|regex| regex.find(text).is_some())
 }
@@ -75,14 +79,17 @@ pub fn is_context_overflow(message: &AssistantMessage, context_window: Option<i6
             .error_message
             .as_deref()
             .filter(|text| !text.is_empty())
-        && !matches_any(&NON_OVERFLOW_REGEXES, error_message)
     {
-        if matches_any(&OVERFLOW_REGEXES, error_message) {
-            return true;
-        }
-        if message.provider == "cerebras" && CEREBRAS_BODYLESS_REGEX.find(error_message).is_some() {
-            return true;
-        }
+        return match message.error_info.as_deref() {
+            Some(info) => typed_overflow(info, message.provider == "cerebras"),
+            None => {
+                !matches_any(&NON_OVERFLOW_REGEXES, error_message)
+                    && !matches_any(&NON_OVERFLOW_PREFIX, error_message)
+                    && (matches_any(&OVERFLOW_REGEXES, error_message)
+                        || (message.provider == "cerebras"
+                            && CEREBRAS_BODYLESS_REGEX.find(error_message).is_some()))
+            }
+        };
     }
 
     let Some(context_window) = context_window.filter(|window| *window != 0) else {
@@ -101,6 +108,42 @@ pub fn is_context_overflow(message: &AssistantMessage, context_window: Option<i6
         }
     }
     false
+}
+
+fn typed_overflow(info: &StreamErrorInfo, cerebras: bool) -> bool {
+    let detail = info.external_detail();
+    if matches!(
+        info.kind,
+        StreamErrorKind::Throttled | StreamErrorKind::Unavailable
+    ) || matches_any(&NON_OVERFLOW_REGEXES, detail)
+    {
+        return false;
+    }
+    if matches!(
+        (info.status, info.status_display),
+        (
+            Some(413),
+            HttpErrorDisplay::Status
+                | HttpErrorDisplay::SdkStatus
+                | HttpErrorDisplay::Bodyless
+                | HttpErrorDisplay::ApiPrefix
+        )
+    ) || (cerebras
+        && info.status == Some(400)
+        && (info.status_display == HttpErrorDisplay::Bodyless
+            || (info.status_display == HttpErrorDisplay::SdkStatus
+                && matches_any(&CEREBRAS_BODYLESS_DETAIL, detail))))
+    {
+        return true;
+    }
+    if info.prefixed {
+        let patterns = &OVERFLOW_REGEXES[..OVERFLOW_REGEXES.len() - 1];
+        matches_any(patterns, detail)
+    } else {
+        !matches_any(&NON_OVERFLOW_PREFIX, detail)
+            && (matches_any(&OVERFLOW_REGEXES, detail)
+                || (cerebras && CEREBRAS_BODYLESS_REGEX.find(detail).is_some()))
+    }
 }
 
 /// Whether a length stop ended below the intended output limit, so one bounded

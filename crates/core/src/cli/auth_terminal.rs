@@ -25,6 +25,12 @@ impl AuthOutput for Console {
     }
 }
 
+#[derive(Debug)]
+pub enum LoginTerminalError {
+    Cancelled,
+    Failed(String),
+}
+
 /// Line-based terminal input and output for `auth login`. Prompts fail when `signal` fires.
 pub trait LoginTerminal: AuthOutput {
     fn interactive(&self) -> bool;
@@ -32,12 +38,12 @@ pub trait LoginTerminal: AuthOutput {
         &'a self,
         message: &'a str,
         signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>>;
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>>;
     fn secret<'a>(
         &'a self,
         message: &'a str,
         signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>>;
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>>;
     fn open_url(&self, url: &str);
 }
 
@@ -70,7 +76,11 @@ impl ProcessLoginTerminal {
         self
     }
 
-    async fn read_line(&self, message: &str, signal: &CancellationToken) -> Result<String, String> {
+    async fn read_line(
+        &self,
+        message: &str,
+        signal: &CancellationToken,
+    ) -> Result<String, LoginTerminalError> {
         let _ = self.console.write_stdout_raw(message);
         let mut slot = self.input.lock().await;
         if slot.is_none() {
@@ -80,9 +90,9 @@ impl ProcessLoginTerminal {
                     return Err(match error.kind() {
                         std::io::ErrorKind::UnexpectedEof => {
                             self.interrupt.cancel();
-                            "Login cancelled".to_owned()
+                            LoginTerminalError::Cancelled
                         }
-                        _ => error.to_string(),
+                        _ => LoginTerminalError::Failed(error.to_string()),
                     });
                 }
             }
@@ -94,18 +104,20 @@ impl ProcessLoginTerminal {
             )),
         };
         line.map_err(|error| match error {
-            TerminalQuestionError::Aborted if signal.is_cancelled() => "Login cancelled".to_owned(),
+            TerminalQuestionError::Aborted if signal.is_cancelled() => {
+                LoginTerminalError::Cancelled
+            }
             TerminalQuestionError::Aborted => {
                 self.interrupt.cancel();
-                "Login cancelled".to_owned()
+                LoginTerminalError::Cancelled
             }
             TerminalQuestionError::Io(error)
                 if error.kind() == std::io::ErrorKind::UnexpectedEof =>
             {
                 self.interrupt.cancel();
-                "Login cancelled".to_owned()
+                LoginTerminalError::Cancelled
             }
-            TerminalQuestionError::Io(error) => error.to_string(),
+            TerminalQuestionError::Io(error) => LoginTerminalError::Failed(error.to_string()),
         })
     }
 }
@@ -129,7 +141,7 @@ impl LoginTerminal for ProcessLoginTerminal {
         &'a self,
         message: &'a str,
         signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
         Box::pin(self.read_line(message, signal))
     }
 
@@ -137,9 +149,9 @@ impl LoginTerminal for ProcessLoginTerminal {
         &'a self,
         message: &'a str,
         signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
         Box::pin(async move {
-            let echo = EchoGuard::disable()?;
+            let echo = EchoGuard::disable().map_err(LoginTerminalError::Failed)?;
             let answer = self.read_line(message, signal).await;
             drop(echo);
             let _ = self.console.write_stdout_raw("\n");

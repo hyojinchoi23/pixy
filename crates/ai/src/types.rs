@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{error::Error, fmt, sync::Arc};
 
 use indexmap::IndexMap;
 use pixy_identity::product_env::{CacheRetention as EnvCacheRetention, ProductEnv};
@@ -280,32 +280,65 @@ impl Serialize for AnyModel {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum InputModality {
-    Text,
-    Image,
+macro_rules! wire_enum {
+    (
+        $(#[$enum_attr:meta])*
+        pub enum $name:ident {
+            $($(#[$variant_attr:meta])* $variant:ident => $wire:literal),+ $(,)?
+        }
+    ) => {
+        $(#[$enum_attr])*
+        pub enum $name {
+            $(
+                $(#[$variant_attr])*
+                #[serde(rename = $wire)]
+                $variant,
+            )+
+        }
+
+        impl $name {
+            pub const VARIANTS: [Self; [$($wire),+].len()] = [$(Self::$variant),+];
+            pub const WIRE_NAMES: [&'static str; Self::VARIANTS.len()] =
+                [$(Self::$variant.wire_name()),+];
+
+            pub const fn wire_name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $wire),+
+                }
+            }
+        }
+    };
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ThinkingLevel {
-    Off,
-    Minimal,
-    Low,
-    Medium,
-    High,
-    Xhigh,
-    Max,
+wire_enum! {
+    #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+    pub enum InputModality {
+        Text => "text",
+        Image => "image",
+    }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CacheRetention {
-    None,
-    #[default]
-    Short,
-    Long,
+wire_enum! {
+    #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+    pub enum ThinkingLevel {
+        Off => "off",
+        Minimal => "minimal",
+        Low => "low",
+        Medium => "medium",
+        High => "high",
+        Xhigh => "xhigh",
+        Max => "max",
+    }
+}
+
+wire_enum! {
+    #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+    pub enum CacheRetention {
+        None => "none",
+        #[default]
+        Short => "short",
+        Long => "long",
+    }
 }
 
 impl CacheRetention {
@@ -515,6 +548,8 @@ pub struct AssistantMessage {
     pub raw_stop_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
+    #[serde(skip)]
+    pub error_info: Option<Box<StreamErrorInfo>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<u64>,
     #[serde(flatten)]
@@ -696,35 +731,166 @@ pub enum AssistantMessageEvent {
     },
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RequestAuthErrorKind {
+    MissingResolvedKey,
+    ProviderNotConfigured,
+    UnknownProvider,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 pub struct StreamError {
     pub name: String,
     pub message: String,
+    #[serde(skip)]
+    pub error_info: Option<Box<StreamErrorInfo>>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum StreamErrorKind {
+    #[default]
+    Other,
+    Aborted,
+    Quota,
+    Connection,
+    Timeout,
+    Interrupted,
+    Retryable,
+    Throttled,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum HttpErrorDisplay {
+    #[default]
+    Hidden,
+    Status,
+    SdkStatus,
+    Bodyless,
+    ApiPrefix,
+    Embedded,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct StreamErrorInfo {
+    pub(crate) kind: StreamErrorKind,
+    pub(crate) status: Option<u16>,
+    pub(crate) status_display: HttpErrorDisplay,
+    pub(crate) http_prefix: Option<String>,
+    pub(crate) provider_code: Option<String>,
+    pub(crate) detail: Option<String>,
+    pub(crate) prefixed: bool,
+    pub(crate) quota_reset_minutes: Option<f64>,
+    pub(crate) connection_cause: Option<Arc<dyn Error + Send + Sync>>,
+    pub request_auth_error: Option<RequestAuthErrorKind>,
+}
+
+impl StreamErrorInfo {
+    pub(crate) fn external_detail(&self) -> &str {
+        self.detail
+            .as_deref()
+            .or(self.provider_code.as_deref())
+            .unwrap_or_default()
+    }
 }
 
 impl StreamError {
     pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            name: "Error".into(),
-            message: message.into(),
-        }
+        Self::named("Error", message)
     }
 
     pub(crate) fn named(name: &str, message: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             message: message.into(),
+            error_info: None,
         }
+    }
+
+    pub(crate) fn with_kind(mut self, kind: StreamErrorKind) -> Self {
+        self.error_info.get_or_insert_with(Box::default).kind = kind;
+        self
+    }
+
+    pub(crate) fn with_info(mut self, info: StreamErrorInfo) -> Self {
+        self.error_info = Some(Box::new(info));
+        self
+    }
+
+    pub(crate) fn with_provider_stop(self, reason: &str, retryable_prefixes: &[&str]) -> Self {
+        let retryable = retryable_prefixes.iter().any(|prefix| {
+            reason
+                .get(..prefix.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+        });
+        self.with_info(StreamErrorInfo {
+            kind: if retryable {
+                StreamErrorKind::Retryable
+            } else {
+                StreamErrorKind::Other
+            },
+            provider_code: Some(reason.into()),
+            prefixed: true,
+            ..StreamErrorInfo::default()
+        })
+    }
+
+    pub(crate) fn kind(&self) -> StreamErrorKind {
+        self.error_info
+            .as_ref()
+            .map_or_else(StreamErrorKind::default, |info| info.kind)
+    }
+
+    pub fn from_connection_cause(
+        error: impl Into<Box<dyn Error + Send + Sync>>,
+        detail_depth: usize,
+    ) -> Self {
+        let error = error.into();
+        let mut detail: &dyn Error = error.as_ref();
+        for _ in 0..detail_depth {
+            let Some(source) = detail.source() else {
+                break;
+            };
+            detail = source;
+        }
+        let detail = detail.to_string();
+        Self::named("APIConnectionError", format!("Connection error.: {detail}")).with_info(
+            StreamErrorInfo {
+                kind: StreamErrorKind::Connection,
+                detail: Some(detail),
+                prefixed: true,
+                connection_cause: Some(Arc::from(error)),
+                ..StreamErrorInfo::default()
+            },
+        )
+    }
+
+    pub fn connection_detail(&self) -> &str {
+        self.error_info
+            .as_deref()
+            .filter(|info| info.connection_cause.is_some())
+            .and_then(|info| info.detail.as_deref())
+            .unwrap_or(&self.message)
     }
 }
 
-impl std::fmt::Display for StreamError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for StreamError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("StreamError")
+            .field("name", &self.name)
+            .field("message", &self.message)
+            .finish()
+    }
+}
+
+impl fmt::Display for StreamError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.message)
     }
 }
 
-impl std::error::Error for StreamError {}
+impl Error for StreamError {}
 
 pub trait StreamHooks: Send + Sync {
     fn on_request_payload<'a>(
@@ -862,6 +1028,17 @@ impl DeferredRequest {
 }
 
 impl AssistantMessage {
+    pub(crate) fn set_error(&mut self, error: StreamError) {
+        self.error_message = Some(error.message);
+        self.error_info = error.error_info;
+    }
+
+    pub(crate) fn stream_error(&self, fallback: &str) -> StreamError {
+        let mut error = StreamError::new(self.error_message.as_deref().unwrap_or(fallback));
+        error.error_info = self.error_info.clone();
+        error
+    }
+
     pub fn deferred(&self) -> Option<DeferredHandle> {
         serde_json::from_value(self.metadata.get("deferred")?.clone()).ok()
     }

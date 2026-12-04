@@ -6,6 +6,7 @@ use std::{
 use indexmap::IndexMap;
 use serde_json::Value;
 
+pub use crate::providers::github_copilot::is_copilot_catalog_key;
 use crate::types::{AnyModel, ClassifierModel, ImageModel, JsonObject, Model};
 
 const MANIFEST: &str = include_str!("../../../packages/ai/src/providers/data/.manifest.json");
@@ -193,7 +194,7 @@ pub struct BuiltinProviderCatalog {
     catalog: ProviderCatalog,
     chat_metadata: Vec<ChatModelMetadata>,
     other_models: Vec<AnyModel>,
-    copilot_keys: HashSet<String>,
+    catalog_keys: HashSet<String>,
 }
 
 pub struct ChatModelMetadata {
@@ -218,9 +219,7 @@ fn parse_catalog() -> Result<Catalog, String> {
         let mut images = IndexMap::new();
         let mut classifiers = IndexMap::new();
         for (key, value) in groups.into_values().flatten() {
-            if provider == "github-copilot" {
-                entry.copilot_keys.insert(key);
-            }
+            entry.catalog_keys.insert(key);
             if value.get("type").is_none_or(|kind| kind == "chat") {
                 let object = value
                     .as_object()
@@ -292,13 +291,6 @@ pub fn provider_catalog(provider: &str) -> Option<&'static ProviderCatalog> {
         .map(|entry| &entry.catalog)
 }
 
-pub fn is_copilot_catalog_key(id: &str) -> bool {
-    builtin_catalog()
-        .ok()
-        .and_then(|catalog| catalog.get("github-copilot"))
-        .is_some_and(|entry| entry.copilot_keys.contains(id))
-}
-
 pub fn model_data_generated_at() -> Option<i64> {
     static GENERATED_AT: LazyLock<Option<i64>> = LazyLock::new(|| {
         let manifest: Value = serde_json::from_str(MANIFEST).ok()?;
@@ -331,6 +323,10 @@ fn parse_iso_millis(text: &str) -> Option<i64> {
 }
 
 impl BuiltinProviderCatalog {
+    pub(crate) fn contains_key(&self, key: &str) -> bool {
+        self.catalog_keys.contains(key)
+    }
+
     pub fn chat_with_metadata(&self) -> impl Iterator<Item = (&Arc<Model>, &ChatModelMetadata)> {
         self.catalog.models.iter().zip(&self.chat_metadata)
     }

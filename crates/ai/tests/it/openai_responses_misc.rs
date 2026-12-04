@@ -1,13 +1,40 @@
 use std::sync::Arc;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use pixy_ai::types::TranscriptContext;
+use pixy_ai::{
+    api::openai_responses::{self, OpenAIResponsesOptions},
+    types::{AssistantMessage, StopReason, TranscriptContext},
+    utils::retry::is_retryable_assistant_error,
+};
 use serde_json::{Value, json};
 
 use crate::{
     completions_support::{Outcome, builtin, model_value, run_responses, run_simple},
-    provider_support::{Reply, Script, context, message, model},
+    provider_support::{Reply, Script, collect, context, message, model},
 };
+
+#[tokio::test]
+async fn billing_gateway_error_remains_non_retryable_after_json_round_trip() {
+    let model = Arc::new(gpt_5_mini(json!({"provider": "billing-gateway"})));
+    let script = Script::constant(|| Reply::with_status(503, "busy"));
+    let mut options: OpenAIResponsesOptions =
+        serde_json::from_value(json!({"apiKey": "test-key", "maxRetries": 0})).unwrap();
+    options.stream.fetch = Some(script.clone());
+
+    let (_, result) = collect(openai_responses::stream(model, hi(), options)).await;
+    result.read(|message| {
+        assert_eq!(message.stop_reason, StopReason::Error);
+        assert_eq!(
+            message.error_message.as_deref(),
+            Some("billing-gateway API error (503): 503 busy")
+        );
+        let replay: AssistantMessage =
+            serde_json::from_slice(&serde_json::to_vec(message).unwrap()).unwrap();
+        assert!(!is_retryable_assistant_error(&replay));
+        assert!(!is_retryable_assistant_error(message));
+    });
+    assert_eq!(script.requests().len(), 1);
+}
 
 fn done_script() -> Arc<Script> {
     Script::constant(|| Reply::sse("data: [DONE]\n\n"))
@@ -35,14 +62,18 @@ fn hi() -> TranscriptContext {
 }
 
 async fn sign_in_payload(api_key: &str, model: &pixy_ai::types::Model) -> Value {
-    run_responses(
+    let outcome = run_responses(
         model,
         hi(),
         json!({"apiKey": api_key, "maxTokens": 1000, "temperature": 0.5, "cacheRetention": "long", "maxRetries": 0}),
         Script::constant(|| Reply::with_status(500, "")),
     )
-    .await
-    .payload
+    .await;
+    assert_eq!(
+        outcome.header("authorization"),
+        Some(format!("Bearer {api_key}").as_str())
+    );
+    outcome.payload
 }
 
 #[tokio::test]
@@ -70,6 +101,8 @@ async fn keeps_those_fields_for_other_credentials() {
             "gateway-key",
             gpt_5_mini(json!({"baseUrl": "https://gateway.example.com/v1"})),
         ),
+        ("gateway-key", gpt_5_mini(json!({"provider": "custom"}))),
+        ("gateway-key", gpt_5_mini(json!({"baseUrl": ""}))),
     ] {
         let payload = sign_in_payload(api_key, &model).await;
         assert_eq!(
@@ -79,6 +112,26 @@ async fn keeps_those_fields_for_other_credentials() {
         );
         assert_eq!(payload["temperature"].as_f64(), Some(0.5), "{api_key}");
         assert_eq!(payload["prompt_cache_retention"], "24h", "{api_key}");
+    }
+}
+
+#[tokio::test]
+async fn uses_the_responses_error_label_for_each_provider() {
+    for (provider, expected) in [
+        ("openai", r#"OpenAI API error (403): {"message":"blocked"}"#),
+        ("xai", r#"xai API error (403): {"message":"blocked"}"#),
+        ("custom", r#"custom API error (403): {"message":"blocked"}"#),
+    ] {
+        let outcome = run_responses(
+            &gpt_5_mini(json!({"provider": provider})),
+            hi(),
+            json!({"apiKey": "sk-test-key", "maxRetries": 0}),
+            Script::constant(|| Reply::with_status(403, r#"{"error":{"message":"blocked"}}"#)),
+        )
+        .await;
+        assert_eq!(outcome.requests.len(), 1, "{provider}");
+        assert_eq!(outcome.message["stopReason"], "error", "{provider}");
+        assert_eq!(outcome.message["errorMessage"], expected, "{provider}");
     }
 }
 

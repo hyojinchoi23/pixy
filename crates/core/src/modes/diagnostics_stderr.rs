@@ -38,7 +38,9 @@ pub fn write_diagnostics_to_stderr(
     let color = output.stderr_supports_color();
     for diagnostic in diagnostics {
         let (style, prefix) = match diagnostic.kind {
-            RuntimeDiagnosticKind::Error => (RED, "Error: "),
+            RuntimeDiagnosticKind::Error | RuntimeDiagnosticKind::ExtensionLoadFailure => {
+                (RED, "Error: ")
+            }
             RuntimeDiagnosticKind::Warning => (YELLOW, "Warning: "),
             RuntimeDiagnosticKind::Info => (DIM, ""),
         };

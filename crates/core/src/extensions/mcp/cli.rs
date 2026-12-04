@@ -824,9 +824,32 @@ fn remove(
 
 struct ServerReport {
     value: Map<String, Value>,
-    state: String,
+    state: Option<ServerState>,
     tools: Vec<String>,
-    enabled: bool,
+    tool_exposure: Map<String, Value>,
+    resources: bool,
+    error: Option<String>,
+}
+
+impl ServerReport {
+    fn into_json(self) -> Value {
+        let mut value = self.value;
+        value.insert(
+            "state".into(),
+            json!(self.state.map_or("disabled", ServerState::as_str)),
+        );
+        value.insert("tools".into(), json!(self.tools));
+        if !self.tool_exposure.is_empty() {
+            value.insert("toolExposure".into(), Value::Object(self.tool_exposure));
+        }
+        if self.resources {
+            value.insert("resources".into(), json!(true));
+        }
+        if let Some(error) = self.error {
+            value.insert("error".into(), json!(error));
+        }
+        Value::Object(value)
+    }
 }
 
 async fn report_server(
@@ -854,27 +877,25 @@ async fn report_server(
     if let Some(provider) = &auth_provider {
         value.insert("authProvider".into(), json!(provider));
     }
-    value.insert("state".into(), json!("disabled"));
-    value.insert("tools".into(), json!([]));
     if !enabled {
         return ServerReport {
             value,
-            state: "disabled".to_owned(),
+            state: None,
             tools: Vec::new(),
-            enabled,
+            tool_exposure: Map::new(),
+            resources: false,
+            error: None,
         };
     }
     let connection = create_connection(entry, options, credentials, provider_token);
     let _ = connection.get_client().await;
-    let state = connection.state().as_str().to_owned();
+    let state = connection.state();
     let tools: Vec<String> = connection
         .tools()
         .iter()
         .map(|tool| tool.name.clone())
         .collect();
-    value.insert("state".into(), json!(state));
-    value.insert("tools".into(), json!(tools));
-    let overrides: Map<String, Value> = connection
+    let tool_exposure = connection
         .tools()
         .iter()
         .filter_map(|tool| {
@@ -882,23 +903,20 @@ async fn report_server(
             (tool_exposure != exposure).then(|| (tool.name.clone(), json!(tool_exposure)))
         })
         .collect();
-    if !overrides.is_empty() {
-        value.insert("toolExposure".into(), Value::Object(overrides));
-    }
-    if connection.has_resources() {
-        value.insert("resources".into(), json!(true));
-    }
-    if connection.state() != ServerState::Connected
-        && let Some(error) = connection.error().filter(|error| !error.is_empty())
-    {
-        value.insert("error".into(), json!(error));
-    }
+    let resources = connection.has_resources();
+    let error = if connection.state() != ServerState::Connected {
+        connection.error().filter(|error| !error.is_empty())
+    } else {
+        None
+    };
     connection.close().await;
     ServerReport {
         value,
-        state,
+        state: Some(state),
         tools,
-        enabled,
+        tool_exposure,
+        resources,
+        error,
     }
 }
 
@@ -919,19 +937,16 @@ async fn list(
     )
     .await;
     let failed = !loaded.errors.is_empty()
-        || reports
-            .iter()
-            .any(|report| report.enabled && report.state != "connected");
+        || reports.iter().any(|report| {
+            report
+                .state
+                .is_some_and(|state| state != ServerState::Connected)
+        });
     if json_output {
         let mut document = Map::new();
         document.insert(
             "servers".into(),
-            Value::Array(
-                reports
-                    .iter()
-                    .map(|report| Value::Object(report.value.clone()))
-                    .collect(),
-            ),
+            Value::Array(reports.into_iter().map(ServerReport::into_json).collect()),
         );
         document.insert("errors".into(), json!(loaded.errors));
         if let Some(note) = &untrusted_note {
@@ -957,14 +972,14 @@ async fn list(
                 .unwrap_or("")
                 .to_owned()
         };
-        let state = match report.state.as_str() {
-            "connected" => format!(
+        let state = match report.state {
+            Some(ServerState::Connected) => format!(
                 "connected, {} tool{}",
                 report.tools.len(),
                 if report.tools.len() == 1 { "" } else { "s" }
             ),
-            "needs-auth" => "needs sign-in".to_owned(),
-            other => other.to_owned(),
+            Some(ServerState::NeedsAuth) => "needs sign-in".to_owned(),
+            other => other.map_or("disabled", ServerState::as_str).to_owned(),
         };
         (output.log)(&format!(
             "{}: {state} ({}, {})",
@@ -976,7 +991,7 @@ async fn list(
         if let Some(path) = report.value.get("override").and_then(Value::as_str) {
             (output.log)(&format!("  project override: {path}"));
         }
-        if report.state == "needs-auth" {
+        if report.state == Some(ServerState::NeedsAuth) {
             (output.log)(
                 &match report.value.get("authProvider").and_then(Value::as_str) {
                     Some(provider) => format!("  sign in with: /login {provider} in {app}"),
@@ -985,26 +1000,22 @@ async fn list(
             );
         }
         if !report.tools.is_empty() {
-            let overrides = report.value.get("toolExposure").and_then(Value::as_object);
             let tools: Vec<String> = report
                 .tools
                 .iter()
-                .map(|tool| {
-                    match overrides
-                        .and_then(|map| map.get(tool))
-                        .and_then(Value::as_str)
-                    {
+                .map(
+                    |tool| match report.tool_exposure.get(tool).and_then(Value::as_str) {
                         Some(exposure) => format!("{tool} [{exposure}]"),
                         None => tool.clone(),
-                    }
-                })
+                    },
+                )
                 .collect();
             (output.log)(&format!("  tools: {}", tools.join(", ")));
         }
-        if report.value.contains_key("resources") {
+        if report.resources {
             (output.log)("  offers resources");
         }
-        if let Some(error) = report.value.get("error").and_then(Value::as_str) {
+        if let Some(error) = &report.error {
             (output.log)(&format!(
                 "  {}",
                 error.split('\n').collect::<Vec<_>>().join("\n  ")

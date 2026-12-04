@@ -6,6 +6,10 @@ use serde_json::{Value, json};
 use crate::{
     auth::helpers::get_client_api_key,
     models::{apply_stream_auth, clamp_thinking_level},
+    providers::{
+        compat_schema::{RequestTarget, SessionAffinityFormat, prompt_cache_key_override},
+        registration::{DynamicRequestHeaders, builtin_provider},
+    },
     types::{
         AssistantMessageEvent, AssistantMessageEventStream, CacheRetention, Model,
         SimpleStreamOptions, StreamError, StreamOptions, ThinkingLevel, TranscriptContext,
@@ -31,6 +35,8 @@ use super::{
     },
     simple_options::{clamp_max_tokens_to_context, effort_name, resolve_sampling_params},
 };
+
+pub(crate) const COPILOT_DYNAMIC_HEADERS: DynamicRequestHeaders = build_copilot_dynamic_headers;
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -94,11 +100,9 @@ pub fn stream(
                 Ok(())
             };
             let signal = base.signal.as_ref();
-            let provider = if model.provider == "openai" {
-                "OpenAI"
-            } else {
-                &model.provider
-            };
+            let provider = builtin_provider(&model.provider)
+                .and_then(|entry| entry.responses_error_label)
+                .unwrap_or(&model.provider);
             let prefix = format!("{provider} API error");
             let response = fetch_with_retries(
                 fetch,
@@ -199,8 +203,9 @@ pub fn stream_simple(
 }
 
 fn is_chatgpt_sign_in(model: &Model, options: &StreamOptions) -> bool {
-    model.provider == "openai"
-        && model.base_url == "https://api.openai.com/v1"
+    builtin_provider(&model.provider)
+        .and_then(|entry| entry.responses_chatgpt_sign_in_endpoint)
+        .is_some_and(|endpoint| model.base_url == endpoint)
         && options
             .api_key
             .as_deref()
@@ -246,27 +251,21 @@ fn build_request(
     let mut headers = sdk_headers(api_key, base.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS));
     let mut defaults = crate::utils::identity::get_identity_headers(model, &base.identity);
     defaults.extend(model.headers.clone());
-    if model.provider == "github-copilot" {
-        defaults.extend(build_copilot_dynamic_headers(&context.messages));
+    if let Some(hook) =
+        builtin_provider(&model.provider).and_then(|entry| entry.dynamic_request_headers)
+    {
+        defaults.extend(hook(&context.messages));
     }
     if retention != CacheRetention::None
         && let Some(id) = base.session_id.as_deref().filter(|id| !id.is_empty())
     {
-        let affinity = model
-            .compat
-            .as_ref()
-            .and_then(|compat| compat.session_affinity_format.as_deref())
-            .unwrap_or_else(|| {
-                if model.provider == "openrouter" || model.base_url.contains("openrouter.ai") {
-                    "openrouter"
-                } else {
-                    "openai"
-                }
-            });
-        if affinity == "openrouter" {
+        let target = RequestTarget::new(&model.provider, &model.base_url);
+        let affinity =
+            SessionAffinityFormat::resolve(model.compat.as_ref(), target.is_openrouter());
+        if affinity == SessionAffinityFormat::OpenRouter {
             defaults.insert("x-session-id".into(), Some(id.into()));
         } else {
-            if affinity == "openai" {
+            if affinity == SessionAffinityFormat::OpenAi {
                 defaults.insert("session-id".into(), Some(id.into()));
             }
             defaults.insert("x-client-request-id".into(), Some(id.into()));
@@ -295,10 +294,7 @@ fn build_params(
     let base = &options.stream;
     let mut params = json!({"model": model.id, "input": prompt.input, "stream": true});
     if retention != CacheRetention::None
-        && compat
-            .flags
-            .and_then(|c| c.prompt_cache_key_mode.as_deref())
-            != Some("disabled")
+        && prompt_cache_key_override(compat.flags).unwrap_or(true)
         && let Some(id) = base.session_id.as_deref()
     {
         params["prompt_cache_key"] = json!(clamp_openai_prompt_cache_key(id));
@@ -344,6 +340,7 @@ fn build_params(
         .reasoning_effort
         .or_else(|| summary.map(|_| ThinkingLevel::Medium));
     if model.reasoning {
+        let provider = builtin_provider(&model.provider);
         if let Some(effort) = effort {
             let requested = options.reasoning_effort.map_or_else(
                 || effort_name(effort),
@@ -352,7 +349,7 @@ fn build_params(
             let selected = configuration_effort.map_or(requested, |_| "medium");
             params["reasoning"] = json!({"effort": selected, "summary": summary.unwrap_or("auto")});
             params["include"] = json!(["reasoning.encrypted_content"]);
-        } else if model.provider != "github-copilot"
+        } else if provider.is_none_or(|entry| entry.supports_responses_reasoning_off)
             && model.thinking_level_map.get(&ThinkingLevel::Off) != Some(&None)
         {
             let effort = model
@@ -362,7 +359,7 @@ fn build_params(
                 .unwrap_or("none");
             params["reasoning"] = json!({"effort": effort});
         }
-        if model.provider == "xai" {
+        if provider.is_some_and(|entry| entry.responses_include_encrypted_reasoning) {
             params["include"] = json!(["reasoning.encrypted_content"]);
         }
     }

@@ -595,3 +595,58 @@ async fn ignores_native_finish_reason_from_providers_other_than_open_router() {
     .await;
     assert_eq!(message.raw_stop_reason.as_deref(), Some("stop"));
 }
+
+#[tokio::test]
+async fn classifies_bodyless_http_errors_and_interrupted_streams_before_serialization() {
+    use pixy_ai::{
+        api::openai_completions::{OpenAICompletionsOptions, stream},
+        types::StopReason,
+        utils::overflow::is_context_overflow,
+    };
+
+    use crate::provider_support::{Reply, collect};
+
+    let model = completions_model(json!({"provider": "cerebras"}));
+    let bodyless: fn() -> Reply = || Reply::with_status(400, "");
+    let cases = [
+        (bodyless, "400 status code (no body)", false, true),
+        (
+            || Reply::with_status(400, "status code (no body)"),
+            "400 status code (no body)",
+            false,
+            true,
+        ),
+        (
+            || Reply::with_status(520, ""),
+            "520 status code (no body)",
+            true,
+            false,
+        ),
+        (
+            || sse(vec![chunk(json!({"content": "partial"}), None)]),
+            "Stream ended without finish_reason",
+            true,
+            false,
+        ),
+    ];
+    for (reply, expected, retry, overflow) in cases {
+        let script = Script::constant(reply);
+        let mut options: OpenAICompletionsOptions =
+            serde_json::from_value(json!({"apiKey": "test-key", "maxRetries": 0}))
+                .expect("options");
+        options.stream.fetch = Some(script.clone());
+        let (_, result) = collect(stream(
+            Arc::new(model.clone()),
+            transcript(vec![json!({"role": "user", "content": "hello"})]),
+            options,
+        ))
+        .await;
+        result.read(|result| {
+            assert_eq!(result.stop_reason, StopReason::Error);
+            assert_eq!(result.error_message.as_deref(), Some(expected));
+            assert_eq!(is_retryable_assistant_error(result), retry);
+            assert_eq!(is_context_overflow(result, None), overflow);
+        });
+        assert_eq!(script.requests().len(), 1);
+    }
+}

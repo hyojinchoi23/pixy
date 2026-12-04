@@ -23,7 +23,7 @@ use crate::{
         TranscriptContext,
     },
     utils::{
-        error_body::sdk_error_message,
+        error_body::sdk_error,
         event_stream::{EventSender, now_ms},
         http::{DEFAULT_TIMEOUT_MS, Fetch, HttpResponse, HttpResponseInfo, fetch_for_options},
         provider_retry::{RequestError, RetryOptions, fetch_with_http_errors},
@@ -219,12 +219,7 @@ async fn run(
                 error_prefix: None,
             },
             on_response,
-            |status, parsed, text| {
-                StreamError::named(
-                    "APIError",
-                    sdk_error_message(Some(status), parsed.unwrap_or(&Value::Null), text),
-                )
-            },
+            |status, parsed, text, _| sdk_error(Some(status), parsed.unwrap_or(&Value::Null), text),
         )
         .await;
         if let (Err(error), Some(config), RequestAuth::Federated(token)) =

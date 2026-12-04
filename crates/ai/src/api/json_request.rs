@@ -32,18 +32,18 @@ pub(crate) fn http_failure(
     headers: &HttpHeaders,
     body: String,
 ) -> ProviderFailure {
-    ProviderFailure {
-        message: format!("{label} returned {status}"),
-        status: Some(status),
-        headers: Some(
+    ProviderFailure::from_http_parts(
+        label,
+        &format!(" returned {status}"),
+        status,
+        Some(
             headers
                 .iter()
                 .map(|(name, value)| (name.to_ascii_lowercase(), value.clone()))
                 .collect(),
         ),
         body,
-        retryable_shape: true,
-    }
+    )
 }
 
 fn timeout_failure(timeout_ms: u64) -> ProviderFailure {

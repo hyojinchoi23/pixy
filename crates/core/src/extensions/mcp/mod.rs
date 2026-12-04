@@ -50,10 +50,7 @@ use crate::{
             ExtensionAPI, ExtensionContext, NotificationLevel, ToolDefinition, ToolExposure,
             ToolNamespace,
         },
-        mcp_servers::{
-            LIST_MCP_RESOURCE_TEMPLATES_TOOL, LIST_MCP_RESOURCES_TOOL, READ_MCP_RESOURCE_TOOL,
-            mcp_config_exposure, mcp_config_tool_exposure, validate_mcp_server_config,
-        },
+        mcp_servers::{mcp_config_exposure, mcp_config_tool_exposure, validate_mcp_server_config},
         session_environment::SessionEnvironment,
     },
     utils::{open_browser::open_browser, platform::HostPlatform},
@@ -78,12 +75,6 @@ pub struct McpExtensionOptions {
 }
 
 pub(crate) const DEFAULT_STARTUP_WAIT_MS: u64 = 10_000;
-
-const RESOURCE_TOOL_NAMES: [&str; 3] = [
-    LIST_MCP_RESOURCES_TOOL,
-    LIST_MCP_RESOURCE_TEMPLATES_TOOL,
-    READ_MCP_RESOURCE_TOOL,
-];
 
 pub(crate) type SharedUnit = Shared<BoxFuture<'static, ()>>;
 
@@ -627,10 +618,6 @@ pub(crate) fn default_load_config(ctx: &ExtensionContext) -> LoadedMcpConfig {
             .map(|environment| environment.app_config().config_dir_name().to_owned())
             .unwrap_or_default(),
     })
-}
-
-pub(crate) fn resource_tool_names() -> HashSet<&'static str> {
-    RESOURCE_TOOL_NAMES.into_iter().collect()
 }
 
 pub(crate) fn patched_entry(

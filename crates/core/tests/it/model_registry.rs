@@ -200,6 +200,52 @@ async fn built_in_provider_custom_models_inherit_api_and_base_url() {
 }
 
 #[tokio::test]
+async fn custom_models_without_api_or_url_prefer_the_first_completions_template() {
+    let provider = "template-provider";
+    let models: Vec<_> = [
+        ("first", "openai-responses", "https://first.invalid"),
+        (
+            "completions",
+            "openai-completions",
+            "https://completions.invalid",
+        ),
+        ("later", "openai-completions", "https://later.invalid"),
+    ]
+    .into_iter()
+    .map(|(id, api, url)| {
+        let mut value = model_value(provider, id);
+        value["api"] = json!(api);
+        value["baseUrl"] = json!(url);
+        model(value)
+    })
+    .collect();
+    let fixture = Fixture::new();
+    fixture.write(&json!({provider: {"models": [{"id": "from-file"}]}}));
+    let mut configured = runtime(&fixture.env, Some(fixture.path()), Some(models.clone())).await;
+    let mut extended = runtime(&fixture.env, None, Some(models)).await;
+    let config = ModelRegistry::new(&mut configured);
+    let mut extension = ModelRegistry::new(&mut extended);
+    extension
+        .register_provider(
+            provider,
+            ProviderConfigInput {
+                models: Some(vec![support::definition(json!({"id": "from-extension"}))]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    assert_eq!(config.get_error(), None);
+    for model in [
+        config.find(provider, "from-file").unwrap(),
+        extension.find(provider, "from-extension").unwrap(),
+    ] {
+        assert_eq!(model.api, "openai-completions");
+        assert_eq!(model.base_url, "https://completions.invalid");
+    }
+}
+
+#[tokio::test]
 async fn non_built_in_provider_custom_models_require_base_url() {
     let (_fixture, mut runtime) =
         configured("non-built-in provider custom models still require baseUrl").await;
@@ -908,8 +954,8 @@ async fn unregister_removes_runtime_oauth_without_affecting_other_sessions() {
 
 #[tokio::test]
 async fn stream_overlays_are_session_owned_and_unregistration_restores_dispatch() {
-    use pixy_ai::types::{SimpleStreamOptions, StreamError, TranscriptContext};
-    use pixy_core::core::model_runtime::StreamApi;
+    use pixy_ai::types::{SimpleStreamOptions, StopReason, StreamError, TranscriptContext};
+    use tokio_util::sync::CancellationToken;
     let fixture = Fixture::new();
     let models = || Some(vec![model(model_value("openai", "test-openai-model"))]);
     let mut first = runtime(&fixture.env, None, models()).await;
@@ -936,7 +982,7 @@ async fn stream_overlays_are_session_owned_and_unregistration_restores_dispatch(
     let stream = first
         .stream_simple(
             model.clone(),
-            context,
+            context.clone(),
             SimpleStreamOptions::default(),
             None,
             None,
@@ -947,25 +993,33 @@ async fn stream_overlays_are_session_owned_and_unregistration_restores_dispatch(
         message.read(|value| value.error_message.clone()).as_deref(),
         Some("custom streamSimple override")
     );
+    let assert_default_stream = |mut prepared: pixy_core::core::model_runtime::PreparedRequest,
+                                 key| {
+        assert_eq!(prepared.options.stream.api_key.as_deref(), Some(key));
+        let signal = CancellationToken::new();
+        signal.cancel();
+        prepared.options.stream.signal = Some(signal);
+        prepared.start(context.clone()).unwrap()
+    };
     let prepared = second
         .prepare_request(model.clone(), Default::default(), None, None)
         .await
         .unwrap();
-    assert_eq!(prepared.api, StreamApi::OpenAICompletions);
-    assert_eq!(
-        prepared.options.stream.api_key.as_deref(),
-        Some("session-two")
-    );
+    let message = assert_default_stream(prepared, "session-two")
+        .result()
+        .await
+        .unwrap();
+    assert_eq!(message.read(|value| value.stop_reason), StopReason::Aborted);
     first.unregister_provider("openai");
     let prepared = first
         .prepare_request(model, Default::default(), None, None)
         .await
         .unwrap();
-    assert_eq!(prepared.api, StreamApi::OpenAICompletions);
-    assert_eq!(
-        prepared.options.stream.api_key.as_deref(),
-        Some("session-one")
-    );
+    let message = assert_default_stream(prepared, "session-one")
+        .result()
+        .await
+        .unwrap();
+    assert_eq!(message.read(|value| value.stop_reason), StopReason::Aborted);
 }
 
 #[tokio::test]

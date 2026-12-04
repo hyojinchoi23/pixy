@@ -352,9 +352,11 @@ impl OpenAICodexOAuth {
             body_bytes,
         };
         cancelable(signal, async {
-            let mut response = self.fetch.fetch(&request).await.map_err(|error| {
-                AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-            })?;
+            let mut response = self
+                .fetch
+                .fetch(&request)
+                .await
+                .map_err(|error| AuthError::from_cause(AuthErrorKind::OAuth, error))?;
             let status = response.info.status;
             let mut body = Vec::new();
             if let Some(stream) = &mut response.body {
@@ -362,11 +364,7 @@ impl OpenAICodexOAuth {
                     match chunk {
                         Ok(chunk) => body.extend_from_slice(&chunk),
                         Err(error) if (200..300).contains(&status) => {
-                            return Err(AuthError::with_cause(
-                                AuthErrorKind::OAuth,
-                                error.message.clone(),
-                                error,
-                            ));
+                            return Err(AuthError::from_cause(AuthErrorKind::OAuth, error));
                         }
                         Err(_) => {
                             body.clear();
@@ -449,7 +447,7 @@ impl OAuthAuth for OpenAICodexOAuth {
                 )
                 .await
                 .map_err(|error| {
-                    AuthError::with_cause(
+                    AuthError::with_included_cause(
                         error.kind,
                         format!("OpenAI Codex token refresh error: {error}"),
                         error,
@@ -481,7 +479,7 @@ impl TokenResponse {
 
     fn json(&self) -> AuthResultValue<Value> {
         serde_json::from_str(&self.body)
-            .map_err(|error| AuthError::with_cause(AuthErrorKind::OAuth, error.to_string(), error))
+            .map_err(|error| AuthError::from_cause(AuthErrorKind::OAuth, error))
     }
 
     fn failure(&self, prefix: &str) -> AuthError {

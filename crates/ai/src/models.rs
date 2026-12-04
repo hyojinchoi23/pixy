@@ -81,6 +81,30 @@ pub fn calculate_cost(model: &Model, usage: &Usage) -> UsageCost {
     calculate_cost_with(&model.cost, usage)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResponsesServiceTier {
+    Flex,
+    Priority,
+}
+
+impl ResponsesServiceTier {
+    pub(crate) fn cost_multiplier(self, model: &Model) -> f64 {
+        const OVERRIDES: &[(&str, ResponsesServiceTier, f64)] =
+            &[("gpt-5.5", ResponsesServiceTier::Priority, 2.5)];
+
+        OVERRIDES
+            .iter()
+            .find(|&&(id, tier, _)| id == model.id && tier == self)
+            .map_or(
+                match self {
+                    Self::Flex => 0.5,
+                    Self::Priority => 2.0,
+                },
+                |&(_, _, multiplier)| multiplier,
+            )
+    }
+}
+
 pub fn calculate_cost_with(cost: &ModelCost, usage: &Usage) -> UsageCost {
     let input_tokens = usage.input + usage.cache_read + usage.cache_write;
     let mut rates = &cost.rates;

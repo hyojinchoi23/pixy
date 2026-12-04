@@ -34,5 +34,5 @@ pub(crate) fn system_fetch(
     context
         .http_config()
         .and_then(|config| ReqwestFetch::with_config_without_redirects(&config))
-        .map_err(|error| AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error))
+        .map_err(|error| AuthError::from_cause(AuthErrorKind::OAuth, error))
 }

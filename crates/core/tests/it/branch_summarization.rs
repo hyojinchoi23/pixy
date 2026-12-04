@@ -73,7 +73,7 @@ async fn rejects_tool_calls_from_branch_summaries() {
         .await
         .unwrap();
     assert_eq!(
-        result.error.as_deref(),
+        result.error.as_ref().map(|error| error.message.as_str()),
         Some("Branch summarization attempted to call a tool")
     );
 }
@@ -86,7 +86,7 @@ async fn rejects_length_limited_branch_summaries() {
         .await
         .unwrap();
     assert_eq!(
-        result.error.as_deref(),
+        result.error.as_ref().map(|error| error.message.as_str()),
         Some(
             "Branch summarization failed: generation hit the token cap and the summary is incomplete"
         )

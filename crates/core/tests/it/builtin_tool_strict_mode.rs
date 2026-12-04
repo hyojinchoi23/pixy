@@ -15,7 +15,10 @@ use pixy_core::{
         session_environment::SessionEnvironment,
         session_manager::{NewSessionOptions, SessionManager, share_session},
         settings_manager::SettingsManager,
-        tools::{ToolName, ToolsOptions, create_all_tool_definitions, wrap_tool_definition},
+        tools::{
+            ToolName, ToolsOptions, create_all_tool_definitions, create_coding_tool_definitions,
+            create_read_only_tool_definitions, wrap_tool_definition,
+        },
     },
 };
 use serde_json::json;
@@ -138,6 +141,26 @@ fn keeps_builtin_tool_order_and_declarations_stable() {
     let wrapped = wrap_tool_definition(&definitions[&ToolName::Edit]);
     assert_eq!(wrapped.label, "edit");
     assert!(wrapped.prepare_arguments.is_some());
+}
+
+#[test]
+fn keeps_default_builtin_tool_definition_lists_in_order() {
+    let options = ToolsOptions::default();
+    let names = |definitions: Vec<pixy_core::core::extensions::ToolDefinition>| {
+        definitions
+            .iter()
+            .map(|definition| definition.name().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        names(create_coding_tool_definitions(&options)),
+        ["read", "bash", "edit", "write"]
+    );
+    assert_eq!(
+        names(create_read_only_tool_definitions(&options)),
+        ["read", "grep", "find", "ls"]
+    );
 }
 
 #[tokio::test]

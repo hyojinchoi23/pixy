@@ -7,6 +7,8 @@ use crate::{
     providers::{api_streams::google_generative_ai_api, builtin},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["GEMINI_API_KEY"];
+
 pub fn google_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("google");
     let mut options = CreateProviderOptions::new(
@@ -14,7 +16,7 @@ pub fn google_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Gemini API key",
-                &["GEMINI_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

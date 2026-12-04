@@ -7,6 +7,8 @@ use crate::{
     providers::{api_streams::openai_completions_api, builtin},
 };
 
+use super::moonshotai::API_KEY_ENV_VARS;
+
 pub fn moonshotai_cn_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("moonshotai-cn");
     let mut options = CreateProviderOptions::new(
@@ -14,7 +16,7 @@ pub fn moonshotai_cn_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Moonshot AI API key",
-                &["MOONSHOT_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

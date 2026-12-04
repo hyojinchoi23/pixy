@@ -15,12 +15,63 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-pub type LlamaResult<T> = Result<T, String>;
+pub type LlamaResult<T> = Result<T, LlamaFailure>;
 pub type ProgressCallback = Arc<dyn Fn(LlamaProgress) + Send + Sync>;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 pub const TIMEOUT_MESSAGE: &str = "The operation was aborted due to timeout";
 pub const CANCELLED_MESSAGE: &str = "Cancelled";
+
+#[derive(Debug, thiserror::Error)]
+pub enum LlamaFailure {
+    #[error("Could not reach llama.cpp server at {server_url}: {}", .source.connection_detail())]
+    Connection {
+        server_url: String,
+        source: StreamError,
+    },
+    #[error("{TIMEOUT_MESSAGE}")]
+    Timeout,
+    #[error("{CANCELLED_MESSAGE}")]
+    Cancelled,
+    #[error("{0}")]
+    Transport(#[source] StreamError),
+    #[error("{0}")]
+    External(String),
+    #[error("{0}")]
+    Other(String),
+}
+
+impl LlamaFailure {
+    pub(super) fn uses_connection_recovery(&self) -> bool {
+        match self {
+            Self::Timeout => true,
+            Self::Connection { server_url, source } => {
+                external_connection_error(server_url)
+                    || external_connection_error(source.connection_detail())
+            }
+            Self::Transport(source) => external_connection_error(source.connection_detail()),
+            Self::External(message) => external_connection_error(message),
+            Self::Cancelled | Self::Other(_) => false,
+        }
+    }
+}
+
+impl From<String> for LlamaFailure {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+impl From<LlamaFailure> for String {
+    fn from(failure: LlamaFailure) -> Self {
+        failure.to_string()
+    }
+}
+
+fn external_connection_error(message: &str) -> bool {
+    let message = message.to_lowercase();
+    message.contains("fetch failed") || message.contains("timeout") || message.contains("network")
+}
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct LlamaModelStatus {
@@ -229,15 +280,17 @@ impl SseDecoder {
     }
 }
 
-fn error_message(payload: &Option<Value>, fallback: &str) -> String {
+fn response_failure(payload: &Option<Value>, fallback: impl FnOnce() -> String) -> LlamaFailure {
     payload
         .as_ref()
         .and_then(|payload| payload.get("error"))
         .and_then(|error| error.get("message"))
         .and_then(Value::as_str)
         .filter(|message| !message.is_empty())
-        .unwrap_or(fallback)
-        .to_owned()
+        .map_or_else(
+            || LlamaFailure::Other(fallback()),
+            |message| LlamaFailure::External(message.to_owned()),
+        )
 }
 
 fn is_model_info(value: &Value) -> bool {
@@ -352,7 +405,9 @@ pub fn normalize_llama_server_url(value: &str) -> LlamaResult<String> {
     let trimmed = value.trim_matches(|ch: char| ch.is_whitespace() || ch == '\u{feff}');
     let mut url = url::Url::parse(trimmed).map_err(|_| "Invalid URL".to_owned())?;
     if url.scheme() != "http" && url.scheme() != "https" {
-        return Err("Server URL must use http or https".to_owned());
+        return Err(LlamaFailure::Other(
+            "Server URL must use http or https".to_owned(),
+        ));
     }
     url.set_fragment(None);
     url.set_query(None);
@@ -372,7 +427,7 @@ pub fn default_fetch(http: &LlamaHttp) -> LlamaResult<Arc<dyn Fetch>> {
     http.clone()
         .and_then(|config| ReqwestFetch::with_config(&config))
         .map(|fetch| Arc::new(fetch) as Arc<dyn Fetch>)
-        .map_err(|error| error.message)
+        .map_err(LlamaFailure::Transport)
 }
 
 #[derive(Clone)]
@@ -443,14 +498,14 @@ pub(super) async fn within<T>(
         match timeout {
             Some(limit) => tokio::time::timeout(limit, work)
                 .await
-                .unwrap_or_else(|_| Err(TIMEOUT_MESSAGE.to_owned())),
+                .unwrap_or(Err(LlamaFailure::Timeout)),
             None => work.await,
         }
     };
     match signal {
         Some(signal) => tokio::select! {
             biased;
-            () = signal.cancelled() => Err(CANCELLED_MESSAGE.to_owned()),
+            () = signal.cancelled() => Err(LlamaFailure::Cancelled),
             result = limited => result,
         },
         None => limited.await,
@@ -463,13 +518,6 @@ pub async fn sleep(duration: Duration, signal: Option<&CancellationToken>) -> Ll
         Ok(())
     })
     .await
-}
-
-fn connection_error_detail(message: &str) -> String {
-    message
-        .strip_prefix("Connection error.: ")
-        .unwrap_or(message)
-        .to_owned()
 }
 
 #[derive(Clone)]
@@ -519,13 +567,12 @@ impl LlamaClient {
             }),
             Err(error) => {
                 if signal.is_some_and(CancellationToken::is_cancelled) {
-                    return Err(CANCELLED_MESSAGE.to_owned());
+                    return Err(LlamaFailure::Cancelled);
                 }
-                Err(format!(
-                    "Could not reach llama.cpp server at {}: {}",
-                    self.server_url,
-                    connection_error_detail(&error.message)
-                ))
+                Err(LlamaFailure::Connection {
+                    server_url: self.server_url.clone(),
+                    source: error,
+                })
             }
         }
     }
@@ -557,10 +604,9 @@ impl LlamaClient {
             let status = response.status;
             let payload = read_json(response.body).await;
             if !ok {
-                return Err(error_message(
-                    &payload,
-                    &format!("llama.cpp returned HTTP {status}"),
-                ));
+                return Err(response_failure(&payload, || {
+                    format!("llama.cpp returned HTTP {status}")
+                }));
             }
             Ok(payload)
         })
@@ -597,15 +643,20 @@ impl LlamaClient {
             .and_then(|payload| payload.get("data"))
             .and_then(Value::as_array)
         else {
-            return Err("llama.cpp returned an invalid model catalog".to_owned());
+            return Err(LlamaFailure::Other(
+                "llama.cpp returned an invalid model catalog".to_owned(),
+            ));
         };
         if !data.iter().all(is_model_info) {
-            return Err("Server is not running in llama.cpp router mode".to_owned());
+            return Err(LlamaFailure::Other(
+                "Server is not running in llama.cpp router mode".to_owned(),
+            ));
         }
         data.iter()
             .map(|value| {
-                serde_json::from_value(value.clone())
-                    .map_err(|_| "Server is not running in llama.cpp router mode".to_owned())
+                serde_json::from_value(value.clone()).map_err(|_| {
+                    LlamaFailure::Other("Server is not running in llama.cpp router mode".to_owned())
+                })
             })
             .collect()
     }
@@ -704,12 +755,17 @@ impl LlamaClient {
         let status = response.status;
         let ok = response.ok();
         let Some(mut body) = response.body.filter(|_| ok) else {
-            return Err(format!("llama.cpp SSE returned HTTP {status}"));
+            return Err(LlamaFailure::Other(format!(
+                "llama.cpp SSE returned HTTP {status}"
+            )));
         };
         let mut decoder = SseDecoder::default();
         loop {
             let chunk = within(Some(signal), None, async {
-                body.next().await.transpose().map_err(|error| error.message)
+                body.next()
+                    .await
+                    .transpose()
+                    .map_err(LlamaFailure::Transport)
             })
             .await?;
             let events = match chunk {
@@ -787,7 +843,7 @@ impl LlamaClient {
             on_progress(LlamaProgress::message("Loading model"));
             loop {
                 if signal.is_some_and(CancellationToken::is_cancelled) {
-                    return Err(CANCELLED_MESSAGE.to_owned());
+                    return Err(LlamaFailure::Cancelled);
                 }
                 let models = self.list(signal).await?;
                 let entry = models.into_iter().find(|candidate| candidate.id == model);
@@ -807,14 +863,14 @@ impl LlamaClient {
                 if entry.as_ref().and_then(|entry| entry.status.failed) == Some(true)
                     || event_error.is_some()
                 {
-                    return Err(
+                    return Err(LlamaFailure::Other(
                         match entry.as_ref().and_then(|entry| entry.status.exit_code) {
                             Some(code) => format!("Model exited with code {code}"),
                             None => {
                                 event_error.unwrap_or_else(|| "Model failed to load".to_owned())
                             }
                         },
-                    );
+                    ));
                 }
                 sleep(Duration::from_millis(250), signal).await?;
             }
@@ -831,7 +887,7 @@ impl LlamaClient {
         #[derive(Default)]
         struct Seen {
             finished: bool,
-            failure: Option<String>,
+            failure: Option<LlamaFailure>,
             downloading: bool,
         }
         let watcher = signal.map_or_else(CancellationToken::new, CancellationToken::child_token);
@@ -855,7 +911,9 @@ impl LlamaClient {
                                 "download_finished" => seen.lock().finished = true,
                                 "download_failed" => {
                                     seen.lock().failure =
-                                        Some(error_message(&Some(data), "Download failed"));
+                                        Some(response_failure(&Some(data), || {
+                                            "Download failed".to_owned()
+                                        }));
                                 }
                                 "download_progress" => {
                                     seen.lock().downloading = true;
@@ -877,9 +935,9 @@ impl LlamaClient {
             let mut polls = 0;
             loop {
                 if signal.is_some_and(CancellationToken::is_cancelled) {
-                    return Err(CANCELLED_MESSAGE.to_owned());
+                    return Err(LlamaFailure::Cancelled);
                 }
-                if let Some(failure) = seen.lock().failure.clone() {
+                if let Some(failure) = seen.lock().failure.take() {
                     return Err(failure);
                 }
                 let models = self.list(signal).await?;

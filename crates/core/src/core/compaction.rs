@@ -609,19 +609,22 @@ pub fn find_cut_point(
     }
 }
 
-pub fn get_summarization_failure(response: &AssistantMessage, label: &str) -> Option<String> {
+pub fn get_summarization_failure(response: &AssistantMessage, label: &str) -> Option<StreamError> {
     match response.stop_reason {
-        StopReason::Error => Some(format!(
-            "{label} failed: {}",
-            response
-                .error_message
-                .as_deref()
-                .filter(|message| !message.is_empty())
-                .unwrap_or("Unknown error")
-        )),
-        StopReason::Length => Some(format!(
+        StopReason::Error => Some(StreamError {
+            error_info: response.error_info.clone(),
+            ..StreamError::new(format!(
+                "{label} failed: {}",
+                response
+                    .error_message
+                    .as_deref()
+                    .filter(|message| !message.is_empty())
+                    .unwrap_or("Unknown error")
+            ))
+        }),
+        StopReason::Length => Some(StreamError::new(format!(
             "{label} failed: generation hit the token cap and the summary is incomplete"
-        )),
+        ))),
         _ => None,
     }
 }
@@ -772,7 +775,7 @@ pub async fn generate_summary_with_usage(
     .await?;
 
     if let Some(failure) = get_summarization_failure(&response, "Summarization") {
-        return Err(CompactionError::Message(failure));
+        return Err(failure.into());
     }
     if has_tool_call(&response.content) {
         return Err(CompactionError::Message(
@@ -1110,7 +1113,7 @@ async fn generate_turn_prefix_summary(
     .await?;
 
     if let Some(failure) = get_summarization_failure(&response, "Turn prefix summarization") {
-        return Err(CompactionError::Message(failure));
+        return Err(failure.into());
     }
     if has_tool_call(&response.content) {
         return Err(CompactionError::Message(

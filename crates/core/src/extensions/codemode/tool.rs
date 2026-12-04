@@ -9,7 +9,7 @@ use indexmap::IndexMap;
 use pixy_agent::types::AgentTool;
 use pixy_ai::types::{ConstrainedSampling, ConstrainedSamplingConfig, GrammarVariants, Tool};
 use pixy_codemode::{
-    CODEMODE_SOURCE_GRAMMAR, RenderSignatureOptions, ToolView, render_tool_output_type,
+    CODEMODE_SOURCE_GRAMMAR, RenderSignatureOptions, ToolView, declarations::tool_output_type,
     render_tool_sample, resolve_schema_ref, to_codemode_identifier,
 };
 use regex::Regex;
@@ -486,8 +486,8 @@ fn describe_union_fields(schema: &Value, root: &Value) -> Option<String> {
 }
 
 fn describe_output(name: &str, schema: Option<&Value>) -> String {
-    let output_type = render_tool_output_type(schema);
-    if output_type == "string" {
+    let output_type = tool_output_type(schema);
+    if output_type.is_string() {
         return "a string".to_owned();
     }
     let fields = schema.and_then(|schema| {
@@ -496,7 +496,7 @@ fn describe_output(name: &str, schema: Option<&Value>) -> String {
     if let Some(fields) = fields {
         return format!("`{fields}`");
     }
-    if !output_type.contains('\n') {
+    if !output_type.is_multiline() {
         return format!("`{output_type}`");
     }
     format!(

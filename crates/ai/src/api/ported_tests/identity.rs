@@ -1,6 +1,6 @@
 use pixy_identity::{
-    PROVIDER_ATTRIBUTION_DISPLAY_NAME, PROVIDER_ATTRIBUTION_NAME, PROVIDER_ATTRIBUTION_URL,
-    PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX,
+    APP_VERSION, PROVIDER_ATTRIBUTION_DISPLAY_NAME, PROVIDER_ATTRIBUTION_NAME,
+    PROVIDER_ATTRIBUTION_URL, PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX,
 };
 use serde_json::{Value, json};
 
@@ -8,6 +8,7 @@ use crate::utils::identity::{
     ClientAttribution, ClientIdentity, UserAgentMode, UserAgentName, get_identity_headers_for,
     get_open_code_session_headers_for, merge_client_identity, product_attribution,
 };
+use crate::utils::openrouter_cost::is_openrouter_target;
 
 fn acme(categories: &[&str]) -> ClientAttribution {
     ClientAttribution {
@@ -54,7 +55,7 @@ fn with_attribution(attribution: ClientAttribution) -> ClientIdentity {
 fn keeps_the_version_constant_in_sync_with_package_json() {
     assert_eq!(
         user_agent(&ClientIdentity::default()),
-        default_user_agent("1.7.0")
+        default_user_agent(APP_VERSION)
     );
 }
 
@@ -62,7 +63,7 @@ fn keeps_the_version_constant_in_sync_with_package_json() {
 fn formats_user_agents() {
     assert_eq!(
         user_agent(&ClientIdentity::default()),
-        default_user_agent("1.7.0")
+        default_user_agent(APP_VERSION)
     );
     assert_eq!(
         user_agent(&ClientIdentity {
@@ -124,7 +125,7 @@ fn sends_no_attribution_unless_enabled() {
         headers("openrouter", "https://openrouter.ai/api/v1", &identity),
         json!({})
     );
-    assert_eq!(user_agent(&identity), default_user_agent("1.7.0"));
+    assert_eq!(user_agent(&identity), default_user_agent(APP_VERSION));
 }
 
 #[test]
@@ -231,4 +232,117 @@ fn sends_the_open_code_session_header_to_custom_providers_pointing_at_open_code(
         json!({"x-opencode-session": "session-1"})
     );
     assert_eq!(headers("custom-opencode", None), json!({}));
+}
+
+#[test]
+fn keeps_attribution_session_and_reported_cost_target_rules_independent() {
+    let proxy = "https://proxy.example/v1";
+    let identity = with_attribution(acme(&[]));
+    let nvidia = json!({"x-billing-invoke-origin": "Acme"});
+    let opencode = json!({"x-opencode-client": "acme"});
+    let openrouter = json!({"http-referer": "https://acme.example", "x-openrouter-title": "acme"});
+    let none = json!({});
+    for (provider, url, expected, session, reported_cost) in [
+        ("nvidia", proxy, &nvidia, false, false),
+        ("opencode", proxy, &opencode, true, false),
+        ("opencode-go", proxy, &opencode, true, false),
+        ("openrouter", proxy, &openrouter, false, true),
+        (
+            "custom",
+            "https://INTEGRATE.API.NVIDIA.COM:443/v1",
+            &nvidia,
+            false,
+            false,
+        ),
+        (
+            "custom",
+            "https://integrate.api.nvidia.com.example/v1",
+            &none,
+            false,
+            false,
+        ),
+        (
+            "custom",
+            "https://proxy.example/v1/integrate.api.nvidia.com",
+            &none,
+            false,
+            false,
+        ),
+        (
+            "custom",
+            "https://OPENCODE.AI/zen/v1",
+            &opencode,
+            true,
+            false,
+        ),
+        (
+            "custom",
+            "https://opencode.ai.example/v1",
+            &none,
+            false,
+            false,
+        ),
+        (
+            "custom",
+            "https://proxy.example/v1/opencode.ai",
+            &none,
+            false,
+            false,
+        ),
+        (
+            "custom",
+            "https://openrouter.ai.example/v1",
+            &openrouter,
+            false,
+            true,
+        ),
+        ("custom", "https://OPENROUTER.AI/v1", &none, false, false),
+        (
+            "custom",
+            "https://proxy.example/v1?host=openrouter.ai",
+            &openrouter,
+            false,
+            true,
+        ),
+        (
+            "openrouter",
+            "https://integrate.api.nvidia.com/v1",
+            &openrouter,
+            false,
+            true,
+        ),
+        ("nvidia", "https://opencode.ai/v1", &nvidia, true, false),
+        (
+            "opencode-go",
+            "https://integrate.api.nvidia.com/v1",
+            &nvidia,
+            true,
+            false,
+        ),
+        (
+            "opencode",
+            "https://opencode.ai/v1?cost=openrouter.ai",
+            &openrouter,
+            true,
+            true,
+        ),
+    ] {
+        assert_eq!(
+            &headers(provider, url, &identity),
+            expected,
+            "{provider} {url}"
+        );
+        let session_headers = get_open_code_session_headers_for(provider, url, Some("session"));
+        let expected_session = if session {
+            json!({"x-opencode-session": "session"})
+        } else {
+            json!({})
+        };
+        assert_eq!(json!(session_headers), expected_session, "{provider} {url}");
+        assert_eq!(
+            is_openrouter_target(provider, url),
+            reported_cost,
+            "{provider} {url}"
+        );
+    }
 }

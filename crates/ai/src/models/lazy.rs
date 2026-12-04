@@ -39,6 +39,7 @@ pub(crate) fn setup_error_message(
         response_id: None,
         raw_stop_reason: None,
         error_message: Some(error.to_string()),
+        error_info: None,
         duration_ms: None,
         metadata: Map::new(),
     }

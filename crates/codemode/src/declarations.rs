@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::fmt;
 
 use serde_json::{Map, Value};
 
@@ -147,10 +148,13 @@ pub fn render_tool_sample(tool: &ToolView<'_>, options: &RenderSignatureOptions)
 
 /// The type a tool call resolves to: the output schema's type, and `unknown` without a schema.
 pub fn render_tool_output_type(schema: Option<&CodemodeJsonSchema>) -> String {
-    match schema {
-        None => "unknown".to_owned(),
-        Some(schema) => schema_to_type(schema, &SchemaToTypeOptions::default()),
-    }
+    tool_output_type(schema).to_string()
+}
+
+pub fn tool_output_type(schema: Option<&CodemodeJsonSchema>) -> TypeExpression {
+    schema.map_or_else(TypeExpression::unknown, |schema| {
+        schema_type(schema, &SchemaToTypeOptions::default())
+    })
 }
 
 fn render_global(head: &str, global: &CodemodeTool, indent: &str) -> String {
@@ -218,20 +222,153 @@ fn property_key(name: &str) -> String {
     }
 }
 
-fn union(types: Vec<String>) -> String {
-    let mut unique: Vec<String> = Vec::new();
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeKind {
+    Unknown,
+    String,
+    Other,
+}
+
+pub struct TypeExpression {
+    kind: TypeKind,
+    display: TypeDisplay,
+}
+
+impl TypeExpression {
+    fn unknown() -> Self {
+        Self {
+            kind: TypeKind::Unknown,
+            display: TypeDisplay::text("unknown"),
+        }
+    }
+
+    fn string() -> Self {
+        Self {
+            kind: TypeKind::String,
+            display: TypeDisplay::text("string"),
+        }
+    }
+
+    fn other(display: TypeDisplay) -> Self {
+        Self {
+            kind: TypeKind::Other,
+            display,
+        }
+    }
+
+    pub fn is_string(&self) -> bool {
+        self.kind == TypeKind::String
+    }
+
+    pub fn is_multiline(&self) -> bool {
+        !self.display.lines.is_empty()
+    }
+}
+
+impl fmt::Display for TypeExpression {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for line in &self.display.lines {
+            writeln!(formatter, "{line}")?;
+        }
+        formatter.write_str(&self.display.last_line)
+    }
+}
+
+#[derive(Default)]
+struct TypeDisplay {
+    lines: Vec<String>,
+    last_line: String,
+    chars: usize,
+    wrap_in_intersection: bool,
+}
+
+impl TypeDisplay {
+    fn text(text: impl Into<String>) -> Self {
+        let last_line = text.into();
+        Self {
+            chars: utf16_len(&last_line),
+            last_line,
+            ..Self::default()
+        }
+    }
+
+    fn external_text(text: impl Into<String>) -> Self {
+        let mut display = Self::text(text);
+        display.wrap_in_intersection = display.last_line.contains(UNION_SEPARATOR);
+        display
+    }
+
+    fn push(&mut self, text: &str) {
+        self.last_line.push_str(text);
+        self.chars += utf16_len(text);
+    }
+
+    fn newline(&mut self) {
+        self.lines.push(std::mem::take(&mut self.last_line));
+        self.chars += 1;
+    }
+
+    fn append(&mut self, other: Self) {
+        self.chars += other.chars;
+        self.wrap_in_intersection |= other.wrap_in_intersection;
+        let mut lines = other.lines.into_iter();
+        if let Some(first) = lines.next() {
+            self.last_line.push_str(&first);
+            self.lines
+                .push(std::mem::replace(&mut self.last_line, other.last_line));
+            self.lines.extend(lines);
+        } else {
+            self.last_line.push_str(&other.last_line);
+        }
+    }
+
+    fn indent_continuations(&mut self) {
+        if !self.lines.is_empty() {
+            for line in self.lines.iter_mut().skip(1) {
+                line.insert_str(0, INDENT);
+            }
+            self.last_line.insert_str(0, INDENT);
+            self.chars += self.lines.len() * INDENT.len();
+        }
+    }
+
+    fn join(parts: impl IntoIterator<Item = Self>, separator: &str) -> Self {
+        let mut parts = parts.into_iter();
+        let mut display = parts.next().unwrap_or_default();
+        for part in parts {
+            display.push(separator);
+            display.append(part);
+        }
+        display
+    }
+}
+
+const UNION_SEPARATOR: &str = " | ";
+
+fn union(types: Vec<TypeExpression>) -> TypeExpression {
+    let mut unique: Vec<TypeExpression> = Vec::new();
     for entry in types {
-        if !unique.contains(&entry) {
+        if entry.kind == TypeKind::Unknown {
+            return TypeExpression::unknown();
+        }
+        if !unique.iter().any(|prior| {
+            prior.display.lines == entry.display.lines
+                && prior.display.last_line == entry.display.last_line
+        }) {
             unique.push(entry);
         }
     }
-    if unique.iter().any(|entry| entry == "unknown") {
-        return "unknown".to_owned();
-    }
-    if unique.is_empty() {
-        "never".to_owned()
-    } else {
-        unique.join(" | ")
+    match unique.len() {
+        0 => TypeExpression::other(TypeDisplay::text("never")),
+        1 => unique.remove(0),
+        _ => {
+            let mut display = TypeDisplay::join(
+                unique.into_iter().map(|entry| entry.display),
+                UNION_SEPARATOR,
+            );
+            display.wrap_in_intersection = true;
+            TypeExpression::other(display)
+        }
     }
 }
 
@@ -247,6 +384,10 @@ pub struct SchemaToTypeOptions {
 /// render as `unknown`. A result longer than `max_chars` is rendered again without the constraint tags,
 /// and renders as `unknown` if it is still too long.
 pub fn schema_to_type(schema: &CodemodeJsonSchema, options: &SchemaToTypeOptions) -> String {
+    schema_type(schema, options).to_string()
+}
+
+fn schema_type(schema: &CodemodeJsonSchema, options: &SchemaToTypeOptions) -> TypeExpression {
     let render = |tags: bool| {
         let mut context = SchemaContext {
             root: schema,
@@ -260,14 +401,14 @@ pub fn schema_to_type(schema: &CodemodeJsonSchema, options: &SchemaToTypeOptions
     let Some(max_chars) = options.max_chars else {
         return rendered;
     };
-    if utf16_len(&rendered) <= max_chars {
+    if rendered.display.chars <= max_chars {
         return rendered;
     }
     let untagged = render(false);
-    if utf16_len(&untagged) <= max_chars {
+    if untagged.display.chars <= max_chars {
         untagged
     } else {
-        "unknown".to_owned()
+        TypeExpression::unknown()
     }
 }
 
@@ -344,19 +485,18 @@ pub fn resolve_schema_ref(reference: &str, root: &Value) -> Option<CodemodeJsonS
     }
 }
 
-fn to_type(schema: &Value, context: &mut SchemaContext<'_>) -> String {
+fn to_type(schema: &Value, context: &mut SchemaContext<'_>) -> TypeExpression {
     let map = match schema {
-        Value::Bool(true) => return "unknown".to_owned(),
-        Value::Bool(false) => return "never".to_owned(),
         Value::Object(map) => map,
-        _ => return "unknown".to_owned(),
+        Value::Bool(false) => return TypeExpression::other(TypeDisplay::text("never")),
+        _ => return TypeExpression::unknown(),
     };
     if let Some(Value::String(reference)) = map.get("$ref") {
         if context.resolving.contains(reference) || context.expansions >= MAX_REF_EXPANSIONS {
-            return "unknown".to_owned();
+            return TypeExpression::unknown();
         }
         let Some(target) = resolve_schema_ref(reference, context.root) else {
-            return "unknown".to_owned();
+            return TypeExpression::unknown();
         };
         context.expansions += 1;
         context.resolving.insert(reference.clone());
@@ -366,10 +506,10 @@ fn to_type(schema: &Value, context: &mut SchemaContext<'_>) -> String {
     }
 
     if let Some(constant) = map.get("const") {
-        return json_stringify(constant);
+        return literal_type(constant);
     }
     if let Some(Value::Array(values)) = map.get("enum") {
-        return union(values.iter().map(json_stringify).collect());
+        return union(values.iter().map(literal_type).collect());
     }
 
     let variants = match (map.get("anyOf"), map.get("oneOf")) {
@@ -386,25 +526,29 @@ fn to_type(schema: &Value, context: &mut SchemaContext<'_>) -> String {
         );
     }
     if let Some(Value::Array(parts)) = map.get("allOf") {
-        let rendered: Vec<String> = parts
+        let mut operands: Vec<_> = parts
             .iter()
             .map(|part| to_type(part, context))
-            .filter(|part| part != "unknown")
-            .collect();
-        if rendered.is_empty() {
-            return "unknown".to_owned();
-        }
-        let wrapped: Vec<String> = rendered
-            .into_iter()
+            .filter(|part| part.kind != TypeKind::Unknown)
             .map(|part| {
-                if part.contains(" | ") {
-                    format!("({part})")
+                if part.display.wrap_in_intersection {
+                    let mut display = TypeDisplay::text("(");
+                    display.append(part.display);
+                    display.push(")");
+                    TypeExpression::other(display)
                 } else {
                     part
                 }
             })
             .collect();
-        return wrapped.join(" & ");
+        return match operands.len() {
+            0 => TypeExpression::unknown(),
+            1 => operands.remove(0),
+            _ => TypeExpression::other(TypeDisplay::join(
+                operands.into_iter().map(|part| part.display),
+                " & ",
+            )),
+        };
     }
 
     match map.get("type") {
@@ -420,15 +564,15 @@ fn to_type(schema: &Value, context: &mut SchemaContext<'_>) -> String {
             union(rendered)
         }
         Some(Value::String(kind)) => match kind.as_str() {
-            "string" => "string".to_owned(),
-            "number" | "integer" => "number".to_owned(),
-            "boolean" => "boolean".to_owned(),
-            "null" => "null".to_owned(),
+            "string" => TypeExpression::string(),
+            "number" | "integer" => TypeExpression::other(TypeDisplay::text("number")),
+            "boolean" => TypeExpression::other(TypeDisplay::text("boolean")),
+            "null" => TypeExpression::other(TypeDisplay::text("null")),
             "array" => array_type(map, context),
             "object" => object_type(map, context),
-            _ => "unknown".to_owned(),
+            _ => TypeExpression::unknown(),
         },
-        Some(_) => "unknown".to_owned(),
+        Some(_) => TypeExpression::unknown(),
         None => {
             if map.contains_key("properties")
                 || map.contains_key("additionalProperties")
@@ -439,16 +583,23 @@ fn to_type(schema: &Value, context: &mut SchemaContext<'_>) -> String {
             if map.contains_key("items") || map.contains_key("prefixItems") {
                 return array_type(map, context);
             }
-            "unknown".to_owned()
+            TypeExpression::unknown()
         }
     }
 }
 
-fn array_type(schema: &Map<String, Value>, context: &mut SchemaContext<'_>) -> String {
+fn literal_type(value: &Value) -> TypeExpression {
+    TypeExpression::other(TypeDisplay::external_text(json_stringify(value)))
+}
+
+fn array_type(schema: &Map<String, Value>, context: &mut SchemaContext<'_>) -> TypeExpression {
     if let Some(items) = schema.get("items")
         && !items.is_array()
     {
-        return format!("Array<{}>", to_type(items, context));
+        let mut display = TypeDisplay::text("Array<");
+        display.append(to_type(items, context).display);
+        display.push(">");
+        return TypeExpression::other(display);
     }
     let tuple: &[Value] = match (schema.get("prefixItems"), schema.get("items")) {
         (Some(Value::Array(items)), _) => items,
@@ -456,10 +607,15 @@ fn array_type(schema: &Map<String, Value>, context: &mut SchemaContext<'_>) -> S
         _ => &[],
     };
     if !tuple.is_empty() {
-        let rendered: Vec<String> = tuple.iter().map(|item| to_type(item, context)).collect();
-        return format!("[{}]", rendered.join(", "));
+        let mut display = TypeDisplay::text("[");
+        display.append(TypeDisplay::join(
+            tuple.iter().map(|item| to_type(item, context).display),
+            ", ",
+        ));
+        display.push("]");
+        return TypeExpression::other(display);
     }
-    "unknown[]".to_owned()
+    TypeExpression::other(TypeDisplay::text("unknown[]"))
 }
 
 fn description_of(property: Option<&Value>) -> String {
@@ -603,7 +759,7 @@ fn escape_line_terminators(text: &str) -> String {
     escaped
 }
 
-fn object_type(schema: &Map<String, Value>, context: &mut SchemaContext<'_>) -> String {
+fn object_type(schema: &Map<String, Value>, context: &mut SchemaContext<'_>) -> TypeExpression {
     let empty = Map::new();
     let properties = match schema.get("properties") {
         Some(Value::Object(properties)) => properties,
@@ -615,7 +771,7 @@ fn object_type(schema: &Map<String, Value>, context: &mut SchemaContext<'_>) -> 
     };
     let mut names: Vec<&String> = properties.keys().collect();
     names.sort_by(|left, right| compare_utf16(left, right));
-    let mut members: Vec<String> = names
+    let mut members: Vec<TypeDisplay> = names
         .iter()
         .map(|name| {
             let optional = if required.contains(name.as_str()) {
@@ -623,29 +779,28 @@ fn object_type(schema: &Map<String, Value>, context: &mut SchemaContext<'_>) -> 
             } else {
                 "?"
             };
-            format!(
-                "{}{optional}: {};",
-                property_key(name),
-                to_type(&properties[name.as_str()], context)
-            )
+            let mut member = TypeDisplay::external_text(property_key(name));
+            member.push(optional);
+            member.push(": ");
+            member.append(to_type(&properties[name.as_str()], context).display);
+            member.push(";");
+            member
         })
         .collect();
     let additional = schema.get("additionalProperties");
     match additional {
         Some(Value::Bool(false)) => {}
         Some(additional) => {
-            let rendered = if additional == &Value::Bool(true) {
-                "unknown".to_owned()
-            } else {
-                to_type(additional, context)
-            };
-            members.push(format!("[key: string]: {rendered};"));
+            let mut member = TypeDisplay::text("[key: string]: ");
+            member.append(to_type(additional, context).display);
+            member.push(";");
+            members.push(member);
         }
-        None if names.is_empty() => members.push("[key: string]: unknown;".to_owned()),
+        None if names.is_empty() => members.push(TypeDisplay::text("[key: string]: unknown;")),
         None => {}
     }
     if members.is_empty() {
-        return "{}".to_owned();
+        return TypeExpression::other(TypeDisplay::text("{}"));
     }
     let comments: Vec<Vec<String>> = names
         .iter()
@@ -667,23 +822,27 @@ fn object_type(schema: &Map<String, Value>, context: &mut SchemaContext<'_>) -> 
             lines
         })
         .collect();
+    let mut display = TypeDisplay::text("{");
     if comments.iter().all(Vec::is_empty) {
-        return format!("{{ {} }}", members.join(" "));
-    }
-
-    let mut lines = vec!["{".to_owned()];
-    for (index, comment) in comments.iter().enumerate() {
-        for line in comment {
-            lines.push(format!("{INDENT}// {line}"));
+        display.push(" ");
+        display.append(TypeDisplay::join(members, " "));
+        display.push(" }");
+    } else {
+        let mut comments = comments.into_iter();
+        for mut member in members {
+            if let Some(comment) = comments.next() {
+                for line in comment {
+                    display.newline();
+                    display.append(TypeDisplay::external_text(format!("{INDENT}// {line}")));
+                }
+                member.indent_continuations();
+            }
+            display.newline();
+            display.push(INDENT);
+            display.append(member);
         }
-        lines.push(format!(
-            "{INDENT}{}",
-            members[index].replace('\n', &format!("\n{INDENT}"))
-        ));
+        display.newline();
+        display.push("}");
     }
-    for member in &members[names.len()..] {
-        lines.push(format!("{INDENT}{member}"));
-    }
-    lines.push("}".to_owned());
-    lines.join("\n")
+    TypeExpression::other(display)
 }

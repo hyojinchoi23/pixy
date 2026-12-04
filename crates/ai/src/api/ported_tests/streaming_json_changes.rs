@@ -938,12 +938,18 @@ fn allocates_linearly_in_the_streamed_text_never_per_accumulated_text() {
     };
     let small = arguments(50_000);
     let large = arguments(500_000);
-    let started = std::time::Instant::now();
-    cost(&small);
-    let small_time = started.elapsed();
-    let started = std::time::Instant::now();
-    cost(&large);
-    let large_time = started.elapsed();
+    let fastest = |text: &str| {
+        (0..3)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                cost(text);
+                started.elapsed()
+            })
+            .min()
+            .unwrap_or_default()
+    };
+    let small_time = fastest(&small);
+    let large_time = fastest(&large);
     assert!(
         large_time.as_secs_f64() / small_time.as_secs_f64().max(1e-6) < 40.0,
         "ten times the text must cost far less than the 100x of re-parsing: {small_time:?} -> {large_time:?}"

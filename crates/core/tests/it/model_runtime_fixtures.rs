@@ -4,7 +4,7 @@ use pixy_ai::types::SimpleStreamOptions;
 use pixy_core::core::{
     auth_storage::{AuthStorage, AuthStorageContext},
     model_resolver::{ResolveCliModelOptions, resolve_cli_model},
-    model_runtime::{CreateModelRuntimeOptions, ModelRuntime, StreamApi},
+    model_runtime::{CreateModelRuntimeOptions, ModelRuntime},
     models_store::InMemoryCodingAgentModelsStore,
     session_environment::SessionEnvironment,
     settings_manager::SettingsManager,
@@ -13,11 +13,11 @@ use pixy_core::core::{
 #[tokio::test]
 async fn recorded_hello_cases_select_the_original_models_and_transport() {
     let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rust/app-cases");
-    for (api, stream) in [
-        ("anthropic-messages", StreamApi::AnthropicMessages),
-        ("openai-completions", StreamApi::OpenAICompletions),
-        ("openai-responses", StreamApi::OpenAIResponses),
-        ("openai-codex-responses", StreamApi::OpenAICodexResponses),
+    for api in [
+        "anthropic-messages",
+        "openai-completions",
+        "openai-responses",
+        "openai-codex-responses",
     ] {
         let fixture = cases.join(format!("print-{api}-hello.in"));
         let home = fixture.join("home");
@@ -54,7 +54,6 @@ async fn recorded_hello_cases_select_the_original_models_and_transport() {
             )
             .await
             .unwrap();
-        assert_eq!(request.api, stream);
         assert_eq!(request.model.api, api);
         assert_eq!(request.model.provider, "mock");
         assert_eq!(request.model.id, "mock-1");

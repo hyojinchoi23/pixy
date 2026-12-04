@@ -7,6 +7,8 @@ use crate::{
     providers::{api_streams::openai_completions_api, builtin},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["ANT_LING_API_KEY"];
+
 pub fn ant_ling_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("ant-ling");
     let mut options = CreateProviderOptions::new(
@@ -14,7 +16,7 @@ pub fn ant_ling_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Ant Ling API key",
-                &["ANT_LING_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

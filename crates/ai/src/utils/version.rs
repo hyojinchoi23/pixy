@@ -1,1 +1,1 @@
-pub const PIXY_AI_VERSION: &str = "1.7.0";
+pub use pixy_identity::APP_VERSION as PIXY_AI_VERSION;

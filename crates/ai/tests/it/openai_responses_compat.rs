@@ -4,7 +4,9 @@ use pixy_ai::types::TranscriptContext;
 use serde_json::{Value, json};
 
 use crate::{
-    completions_support::{Outcome, assert_subset, builtin, model_value, run_responses},
+    completions_support::{
+        Outcome, assert_subset, builtin, model_value, run_responses, run_simple,
+    },
     provider_support::{Reply, Script, context, message, model},
 };
 
@@ -55,6 +57,52 @@ async fn omits_reasoning_when_no_reasoning_is_requested() {
         "{}",
         outcome.payload
     );
+}
+
+#[tokio::test]
+async fn captures_copilot_responses_with_reasoning_off_and_dynamic_headers() {
+    let transcript = context(
+        vec![message(json!({"role": "user", "content": [
+            {"type": "image", "mimeType": "image/png", "data": "encoded"}
+        ], "timestamp": 1}))],
+        vec![],
+    );
+    for (provider, reasoning, initiator, intent, vision) in [
+        (
+            "github-copilot",
+            None,
+            Some("user"),
+            Some("conversation-edits"),
+            Some("true"),
+        ),
+        (
+            "custom",
+            Some(json!({"effort": "none"})),
+            Some("model"),
+            None,
+            None,
+        ),
+    ] {
+        let model = variant(
+            "github-copilot",
+            "gpt-6-sol",
+            json!({"provider": provider, "reasoning": true, "thinkingLevelMap": {},
+                "headers": {"x-initiator": "model"}}),
+        );
+        let outcome = run_simple(
+            &model,
+            transcript.clone(),
+            json!({"reasoning": "off"}),
+            done_script(),
+        )
+        .await;
+        assert_eq!(outcome.requests.len(), 1);
+        assert_eq!(outcome.request().body.get("reasoning"), reasoning.as_ref());
+        assert!(outcome.request().body.get("include").is_none());
+        assert_eq!(outcome.header("x-initiator"), initiator);
+        assert_eq!(outcome.header("openai-intent"), intent);
+        assert_eq!(outcome.header("copilot-vision-request"), vision);
+    }
 }
 
 #[tokio::test]
@@ -253,6 +301,101 @@ async fn auto_detects_open_router_session_affinity_header_for_open_router_respon
 }
 
 #[tokio::test]
+async fn captures_cache_and_affinity_for_registered_and_custom_responses_targets() {
+    let openrouter_headers = &["x-session-id"][..];
+    let openai_headers = &["session-id", "x-client-request-id"][..];
+    for (provider, base_url, compat, cache_retention, cache_key, cache_fields, headers) in [
+        (
+            "openrouter",
+            "https://proxy.example/v1",
+            json!(null),
+            "short",
+            true,
+            json!({}),
+            openrouter_headers,
+        ),
+        (
+            "custom",
+            "https://proxy.example/openrouter.ai/v1",
+            json!({"supportsExplicitPromptCacheMode": true, "promptCacheKeyMode": "disabled"}),
+            "long",
+            false,
+            json!({"prompt_cache_options": {"ttl": "30m"}}),
+            openrouter_headers,
+        ),
+        (
+            "custom",
+            "https://OPENROUTER.AI/v1",
+            json!(null),
+            "short",
+            true,
+            json!({}),
+            openai_headers,
+        ),
+        (
+            "openrouter",
+            "https://openrouter.ai/v1",
+            json!({"sessionAffinityFormat": "openai", "sendSessionAffinityHeaders": false}),
+            "short",
+            true,
+            json!({}),
+            openai_headers,
+        ),
+        (
+            "together",
+            "https://proxy.example/v1",
+            json!({"sessionAffinityFormat": "custom", "promptCacheKeyMode": "auto"}),
+            "long",
+            true,
+            json!({"prompt_cache_retention": "24h"}),
+            &["x-client-request-id"][..],
+        ),
+        (
+            "openrouter",
+            "https://proxy.example/v1",
+            json!({"supportsExplicitPromptCacheMode": true, "promptCacheKeyMode": "enabled"}),
+            "none",
+            false,
+            json!({"prompt_cache_options": {"mode": "explicit"}}),
+            &[][..],
+        ),
+    ] {
+        let model = variant(
+            "openai",
+            "gpt-5.4",
+            json!({"provider": provider, "baseUrl": base_url, "compat": compat}),
+        );
+        let outcome = capture(
+            &model,
+            hi_with_system(),
+            json!({"sessionId": "affinity", "cacheRetention": cache_retention}),
+        )
+        .await;
+        let body = &outcome.request().body;
+        assert_eq!(
+            body.get("prompt_cache_key").and_then(Value::as_str),
+            cache_key.then_some("affinity"),
+            "{model:?}"
+        );
+        for field in ["prompt_cache_retention", "prompt_cache_options"] {
+            assert_eq!(body.get(field), cache_fields.get(field), "{model:?}");
+        }
+        for header in [
+            "session-id",
+            "x-session-id",
+            "x-client-request-id",
+            "x-session-affinity",
+        ] {
+            assert_eq!(
+                outcome.header(header),
+                headers.contains(&header).then_some("affinity"),
+                "{model:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn uses_open_ai_no_session_format_when_configured() {
     let model = variant(
         "openai",
@@ -344,14 +487,15 @@ async fn omits_open_ai_cache_affinity_headers_when_cache_retention_is_none() {
 
 #[tokio::test]
 async fn applies_cost_multiplier_for_requested_and_returned_service_tier() {
-    for (id, requested, returned, multiplier) in [
-        ("gpt-5.4", "priority", "priority", 2.0),
-        ("gpt-5.5", "priority", "priority", 2.5),
-        ("gpt-5.5", "flex", "flex", 0.5),
-        ("gpt-6-luna", "priority", "fast", 2.0),
-        ("gpt-6-luna", "fast", "fast", 2.0),
+    for (provider, id, requested, returned, multiplier) in [
+        ("openai", "gpt-5.4", "priority", "priority", 2.0),
+        ("openai", "gpt-5.5", "priority", "priority", 2.5),
+        ("openai", "gpt-5.5", "flex", "flex", 0.5),
+        ("openai", "gpt-6-luna", "priority", "fast", 2.0),
+        ("openai", "gpt-6-luna", "fast", "fast", 2.0),
+        ("custom", "gpt-5.5", "priority", "fast", 2.5),
     ] {
-        let model = builtin("openai", id);
+        let model = variant("openai", id, json!({"provider": provider}));
         let tokens = 100_000;
         let scale = tokens as f64 / 1_000_000.0;
         let completed = json!({

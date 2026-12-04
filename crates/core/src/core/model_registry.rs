@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
 use pixy_ai::{
-    auth::{resolve::AuthResolutionOverrides, types::AuthResultValue},
+    auth::{
+        resolve::AuthResolutionOverrides,
+        types::{AuthErrorKind, AuthResultValue},
+    },
     types::{
         AnyModel, AssistantMessageEventStream, Model, ModelType, ProviderEnv, ProviderHeaders,
-        SimpleStreamOptions, TranscriptContext,
+        RequestAuthErrorKind, SimpleStreamOptions, TranscriptContext,
     },
 };
 
@@ -159,6 +162,12 @@ impl<'a> ModelRegistry<'a> {
                     ..Default::default()
                 })
                 .map_err(|error| request_error_message(&error)),
+            Err(error)
+                if error.kind
+                    == AuthErrorKind::Request(RequestAuthErrorKind::MissingResolvedKey) =>
+            {
+                Err(format!("No API key found for \"{}\"", model.provider))
+            }
             Err(error) => {
                 let message = request_error_message(&error);
                 Err(if message == "authHeader requires a resolved API key" {

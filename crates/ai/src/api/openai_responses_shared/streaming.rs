@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 
 use crate::{
     api::constrained_sampling::GrammarInput,
-    models::calculate_cost,
+    models::{ResponsesServiceTier, calculate_cost},
     types::{
         AssistantContent, AssistantMessage, AssistantMessageEvent, Model, SharedAssistantMessage,
-        StopReason, StreamError, StreamOptions, ThinkingContent, ToolCall, Usage,
+        StopReason, StreamError, StreamErrorKind, StreamOptions, ThinkingContent, ToolCall, Usage,
     },
     utils::{
         event_stream::{EventSender, now_ms},
@@ -35,6 +35,7 @@ pub(in crate::api) fn new_output(
         response_id: None,
         raw_stop_reason: None,
         error_message: None,
+        error_info: None,
         duration_ms: None,
         metadata: Default::default(),
     };
@@ -64,7 +65,7 @@ pub(in crate::api) fn finish_stream(
             } else {
                 StopReason::Error
             };
-            message.error_message = Some(error.message);
+            message.set_error(error);
         }
         message.duration_ms = Some(started.elapsed().as_millis().min(u64::MAX as u128) as u64);
         message.stop_reason
@@ -616,14 +617,15 @@ impl<'a> ResponsesStream<'a> {
                 (Some("default"), Some("flex" | "priority")) if codex => request_tier,
                 (response_tier, _) => response_tier.or(request_tier),
             };
-            let multiplier = match tier {
-                _ if !self.tier_pricing => 1.0,
-                Some("flex") => 0.5,
-                Some("priority") | Some("fast") if !codex || tier == Some("priority") => {
-                    if self.model.id == "gpt-5.5" { 2.5 } else { 2.0 }
+            let service_tier = match (tier, codex) {
+                _ if !self.tier_pricing => None,
+                (Some("flex"), _) => Some(ResponsesServiceTier::Flex),
+                (Some("priority"), _) | (Some("fast"), false) => {
+                    Some(ResponsesServiceTier::Priority)
                 }
-                _ => 1.0,
+                _ => None,
             };
+            let multiplier = service_tier.map_or(1.0, |tier| tier.cost_multiplier(self.model));
             if multiplier != 1.0 {
                 let cost = &mut output.usage.cost;
                 cost.input *= multiplier;
@@ -700,7 +702,8 @@ impl<'a> ResponsesStream<'a> {
         if !self.saw_terminal {
             return Err(StreamError::new(
                 "OpenAI Responses stream ended before a terminal response event",
-            ));
+            )
+            .with_kind(StreamErrorKind::Interrupted));
         }
         self.output.read(|output| {
             if output.stop_reason == StopReason::ToolUse
@@ -716,13 +719,12 @@ impl<'a> ResponsesStream<'a> {
                 return Err(StreamError::new("Request was aborted"));
             }
             match output.stop_reason {
-                StopReason::Pending => Err(StreamError::new(pending_message)),
-                StopReason::Aborted | StopReason::Error => Err(StreamError::new(
-                    output
-                        .error_message
-                        .as_deref()
-                        .unwrap_or("An unknown error occurred"),
-                )),
+                StopReason::Pending => {
+                    Err(StreamError::new(pending_message).with_kind(StreamErrorKind::Interrupted))
+                }
+                StopReason::Aborted | StopReason::Error => {
+                    Err(output.stream_error("An unknown error occurred"))
+                }
                 _ => Ok(()),
             }
         })

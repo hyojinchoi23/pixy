@@ -1,10 +1,11 @@
 use indexmap::IndexMap;
 use pixy_core::core::{
+    extensions::SystemPromptOptions,
     skills::Skill,
     source_info::{SyntheticSourceOptions, create_synthetic_source_info},
     system_prompt::{
         BuildSystemPromptOptions, ContextFile, PromptDocsPaths, build_system_prompt,
-        diff_system_prompt_sections,
+        build_system_prompt_sections, diff_system_prompt_sections,
     },
 };
 use pixy_identity::{PROMPT_DOCUMENTATION_READING, PROMPT_DOCUMENTATION_TITLE, PROMPT_HARNESS};
@@ -156,6 +157,32 @@ fn includes_all_default_tools_when_snippets_are_provided() {
 
     for name in ["read", "bash", "edit", "write"] {
         assert!(prompt.contains(&format!("- {name}:")), "{name}");
+    }
+}
+
+#[test]
+fn keeps_default_tool_lines_in_order() {
+    for selected_tools in [None, Some(SystemPromptOptions::for_cwd(CWD).selected_tools)] {
+        let sections = build_system_prompt_sections(BuildSystemPromptOptions {
+            selected_tools,
+            tool_snippets: pairs(&[
+                ("ls", "List directory contents"),
+                ("write", "Create or overwrite files"),
+                ("find", "Find files"),
+                ("edit", "Make surgical edits"),
+                ("grep", "Search file contents"),
+                ("bash", "Execute bash commands"),
+                ("powershell", "Execute PowerShell commands"),
+                ("read", "Read file contents"),
+            ]),
+            ..base(CWD)
+        })
+        .unwrap();
+
+        assert_eq!(
+            sections["tools"],
+            "<tools>\n- read: Read file contents\n- bash: Execute bash commands\n- edit: Make surgical edits\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>"
+        );
     }
 }
 

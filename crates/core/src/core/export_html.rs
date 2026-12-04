@@ -39,7 +39,9 @@ const MARKED_CJK_FRIENDLY_JS: &str = include_str!(
 const HIGHLIGHT_JS: &str =
     include_str!("../../../../packages/coding-agent/src/core/export-html/vendor/highlight.min.js");
 
-const TEMPLATE_RENDERED_TOOLS: [&str; 5] = ["bash", "read", "write", "edit", "ls"];
+/// Tool names the embedded HTML template renders itself (`renderToolCall` in `template.js`).
+/// Other tool calls are pre-rendered by extension renderers.
+pub const TEMPLATE_RENDERED_TOOLS: [&str; 5] = ["bash", "read", "write", "edit", "ls"];
 
 const JS_SPACE: &str = r"[\t\n\x0b\x0c\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}]";
 

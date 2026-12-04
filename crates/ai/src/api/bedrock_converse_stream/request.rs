@@ -512,7 +512,9 @@ pub(super) fn convert_tool_config(
     })
 }
 
-pub(super) fn map_stop_reason(reason: Option<&str>) -> (crate::types::StopReason, Option<String>) {
+pub(super) fn map_stop_reason(
+    reason: Option<&str>,
+) -> (crate::types::StopReason, Option<crate::types::StreamError>) {
     use crate::types::StopReason;
     match reason {
         Some("end_turn" | "stop_sequence") => (StopReason::Stop, None),
@@ -520,7 +522,10 @@ pub(super) fn map_stop_reason(reason: Option<&str>) -> (crate::types::StopReason
         Some("tool_use") => (StopReason::ToolUse, None),
         Some(other) if !other.is_empty() => (
             StopReason::Error,
-            Some(format!("Provider stopped with: {other}")),
+            Some(
+                crate::types::StreamError::new(format!("Provider stopped with: {other}"))
+                    .with_provider_stop(other, &["error", "malformed_response"]),
+            ),
         ),
         _ => (StopReason::Error, None),
     }

@@ -7,9 +7,15 @@ use std::rc::Rc;
 
 use rquickjs::convert::Coerced;
 use rquickjs::function::Rest;
-use rquickjs::{Context, Ctx, Function, Object, Persistent, Runtime, Value, context::EvalOptions};
+use rquickjs::{
+    Context, Ctx, Function, Object, Persistent, Runtime, Value, context::EvalOptions, qjs,
+};
 
 const HOST_SHIM: &str = include_str!("host-shim.js");
+const STACK_TRACE: &str = include_str!("stack-trace.js");
+const PRELUDE_FILENAME: &str = "codemode-prelude.js";
+const STACK_TRACE_HEADROOM: usize = 64 * 1024;
+const MAX_QUICKJS_STACK_SIZE: usize = 16 * 1024 * 1024;
 
 /// A message the prelude sends through its bridge function, decoded from the bridge's primitives.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,6 +164,7 @@ impl Engine for QuickJsEngine {
         Ok(Box::new(QuickJsVm {
             api: None,
             bridge: Rc::new(RefCell::new(callbacks.bridge)),
+            max_stack_size: config.max_stack_size,
             context,
             _runtime: runtime,
         }))
@@ -245,8 +252,63 @@ struct Api {
 struct QuickJsVm {
     api: Option<Api>,
     bridge: SharedBridge,
+    max_stack_size: usize,
     context: Context,
     _runtime: Runtime,
+}
+
+unsafe extern "C" fn prepare_stack_trace(
+    ctx: *mut qjs::JSContext,
+    this: qjs::JSValue,
+    argc: i32,
+    argv: *mut qjs::JSValue,
+    _magic: i32,
+    data: *mut qjs::JSValue,
+) -> qjs::JSValue {
+    let mut limit = 0;
+    // SAFETY: QuickJS supplies the live context, arguments, and two retained values.
+    unsafe {
+        if qjs::JS_ToBigUint64(ctx, &mut limit, *data.add(1)) < 0 {
+            return qjs::JS_EXCEPTION;
+        }
+        let runtime = qjs::JS_GetRuntime(ctx);
+        let limit = limit as usize;
+        if limit == 0 || limit > MAX_QUICKJS_STACK_SIZE {
+            return qjs::JS_Call(ctx, *data, this, argc, argv);
+        }
+        qjs::JS_SetMaxStackSize(runtime, (limit + STACK_TRACE_HEADROOM) as _);
+        let stack = qjs::JS_Call(ctx, *data, this, argc, argv);
+        qjs::JS_SetMaxStackSize(runtime, limit as _);
+        stack
+    }
+}
+
+fn install_stack_trace<'js>(
+    ctx: &Ctx<'js>,
+    max_stack_size: usize,
+) -> rquickjs::Result<Function<'js>> {
+    let setup: Function = ctx.eval(STACK_TRACE)?;
+    let trace: Object = setup.call((PRELUDE_FILENAME,))?;
+    let capture: Function = trace.get("capture")?;
+    let install: Function = trace.get("install")?;
+    // SAFETY: The context owns the arguments, and JS_NewCFunctionData duplicates its data values.
+    let prepare = unsafe {
+        let raw = ctx.as_raw().as_ptr();
+        let limit = qjs::JS_NewBigUint64(raw, max_stack_size as u64);
+        if qjs::JS_IsException(limit) {
+            return Err(rquickjs::Error::Exception);
+        }
+        let limit = Value::from_raw(ctx.clone(), limit);
+        let mut data = [capture.as_raw(), limit.as_raw()];
+        let prepare =
+            qjs::JS_NewCFunctionData(raw, Some(prepare_stack_trace), 2, 0, 2, data.as_mut_ptr());
+        if qjs::JS_IsException(prepare) {
+            return Err(rquickjs::Error::Exception);
+        }
+        Value::from_raw(ctx.clone(), prepare)
+    };
+    install.call::<_, ()>((prepare,))?;
+    trace.get("frames")
 }
 
 fn arg_text(args: &Rest<Value<'_>>, index: usize) -> String {
@@ -332,13 +394,15 @@ impl EngineVm for QuickJsVm {
                     }
                 })?
                 .with_name("bridge")?;
+                let stack_frames = install_stack_trace(&ctx, self.max_stack_size)?;
                 let factory: Function =
-                    ctx.eval_with_options(prelude, eval_options("codemode-prelude.js"))?;
+                    ctx.eval_with_options(prelude, eval_options(PRELUDE_FILENAME))?;
                 let api: Object = factory.call((
                     bridge_function,
                     tools_json.to_owned(),
                     globals_json.to_owned(),
                     store_json.to_owned(),
+                    stack_frames,
                 ))?;
                 Ok(Api {
                     settle: Persistent::save(&ctx, api.get::<_, Function>("settle")?),

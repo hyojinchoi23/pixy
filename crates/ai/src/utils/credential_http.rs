@@ -8,7 +8,7 @@ use futures::StreamExt;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::types::StreamError;
+use crate::types::{StreamError, StreamErrorKind};
 
 use super::{
     http::{Fetch, HttpHeaders, HttpRequest},
@@ -80,9 +80,10 @@ pub(crate) async fn collect(
     };
     let limited = async {
         match timeout {
-            Some(limit) => tokio::time::timeout(limit, operation)
-                .await
-                .map_err(|_| StreamError::named("TimeoutError", "Request timed out"))?,
+            Some(limit) => tokio::time::timeout(limit, operation).await.map_err(|_| {
+                StreamError::named("TimeoutError", "Request timed out")
+                    .with_kind(StreamErrorKind::Timeout)
+            })?,
             None => operation.await,
         }
     };

@@ -1,5 +1,7 @@
 pub mod product_env;
 
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub const APP_EXECUTABLE: &str = "pixy";
 pub const APP_FALLBACK_EXECUTABLE: &str = "pixy";
 pub const APP_DISPLAY_NAME: &str = "Pixy";

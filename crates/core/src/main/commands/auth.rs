@@ -8,7 +8,7 @@ use crate::{
     cli::{
         args::{Args, parse_args},
         auth_check::{
-            AuthCheckResult, check_provider_auth, create_auth_check_model_runtime,
+            AuthCheckResult, AuthCheckStatus, check_provider_auth, create_auth_check_model_runtime,
             get_provider_credential,
         },
         auth_command::{
@@ -93,7 +93,7 @@ async fn run_check(
         let mut result = check_provider_auth(parsed, &runtime, !command.no_refresh)
             .await
             .map_err(|error| error.0)?;
-        if command.credentials && result.status == "ready" {
+        if command.credentials && result.status == AuthCheckStatus::Ready {
             credential =
                 get_provider_credential(&result.provider, &runtime, &store, !command.no_refresh)
                     .await;
@@ -118,7 +118,7 @@ async fn run_check(
     } else {
         credential
             .clone()
-            .unwrap_or_else(|| result.status.to_owned())
+            .unwrap_or_else(|| result.status.as_str().to_owned())
     };
     console.log(&output);
     Ok(result.exit_code())

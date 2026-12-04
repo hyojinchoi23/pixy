@@ -41,16 +41,20 @@ use crate::{
 enum Browser {
     Follow,
     Paste,
+    Cancel,
 }
 
+type Notifications = Arc<Mutex<Vec<(String, Option<NotificationLevel>)>>>;
+
 struct Ui {
-    notes: Arc<Mutex<Vec<String>>>,
+    notes: Notifications,
+    cancel: bool,
     pasted: Option<Arc<Mutex<Option<String>>>>,
 }
 
 impl ExtensionUIContext for Ui {
-    fn notify(&self, message: &str, _level: Option<NotificationLevel>) {
-        self.notes.lock().push(message.to_owned());
+    fn notify(&self, message: &str, level: Option<NotificationLevel>) {
+        self.notes.lock().push((message.to_owned(), level));
     }
 
     fn prompt(&self, request: UiRequest) -> ExtensionFuture<'_, UiResponse> {
@@ -58,6 +62,9 @@ impl ExtensionUIContext for Ui {
             let UiRequest::Input { dialog, .. } = request else {
                 return Ok(UiResponse::None);
             };
+            if self.cancel {
+                return Ok(UiResponse::None);
+            }
             match &self.pasted {
                 Some(location) => loop {
                     if let Some(location) = location.lock().clone() {
@@ -88,7 +95,7 @@ impl ExtensionUIContext for Ui {
 struct Setup {
     harness: Harness,
     server: OAuthMcpServer,
-    notifications: Arc<Mutex<Vec<String>>>,
+    notifications: Notifications,
     backend: Arc<InMemoryAuthStorageBackend>,
     opened: Arc<Mutex<Vec<Url>>>,
 }
@@ -98,7 +105,7 @@ impl Setup {
         self.notifications
             .lock()
             .last()
-            .cloned()
+            .map(|(message, _)| message.clone())
             .unwrap_or_default()
     }
 
@@ -178,7 +185,7 @@ async fn setup(browser: Browser, oauth: Option<Value>) -> Setup {
         scope: None,
         override_path: None,
     };
-    let notifications: Arc<Mutex<Vec<String>>> = Arc::default();
+    let notifications = Notifications::default();
     let opened: Arc<Mutex<Vec<Url>>> = Arc::default();
     let pasted = (browser == Browser::Paste).then(|| Arc::new(Mutex::new(None::<String>)));
     let extension = create_mcp_extension(McpExtensionOptions {
@@ -197,6 +204,9 @@ async fn setup(browser: Browser, oauth: Option<Value>) -> Setup {
             Arc::new(move |url: &str| {
                 opened.lock().push(Url::parse(url).unwrap());
                 let url = url.to_owned();
+                if browser == Browser::Cancel {
+                    return;
+                }
                 match &pasted {
                     None => {
                         tokio::spawn(async move {
@@ -236,7 +246,8 @@ async fn setup(browser: Browser, oauth: Option<Value>) -> Setup {
         .session
         .bind_extensions(ExtensionBindings {
             ui_context: Some(Arc::new(Ui {
-                notes: notifications.clone(),
+                notes: Arc::clone(&notifications),
+                cancel: browser == Browser::Cancel,
                 pasted,
             })),
             ..ExtensionBindings::default()
@@ -324,9 +335,8 @@ async fn signs_in_through_the_browser_refreshes_expired_tokens_and_signs_out() {
     let setup = setup(Browser::Follow, None).await;
 
     setup.prompt("/mcp").await;
-    assert!(setup.notifications.lock().contains(
-        &"MCP servers need attention:\n  issues: needs sign-in\nRun /mcp to fix.".to_owned()
-    ));
+    assert!(setup.notifications.lock().iter().any(|(message, _)| message
+        == "MCP servers need attention:\n  issues: needs sign-in\nRun /mcp to fix."));
     assert_eq!(
         setup.last_note(),
         "issues: needs sign-in, run /mcp login issues (direct)"
@@ -373,6 +383,19 @@ async fn accepts_a_pasted_redirect_url_when_the_browser_cannot_reach_the_callbac
     assert!(setup.server.log().contains(&"token code".to_owned()));
 }
 
+#[tokio::test]
+async fn dismissing_the_mcp_sign_in_prompt_reports_cancellation_as_info() {
+    let setup = setup(Browser::Cancel, None).await;
+    setup.prompt("/mcp login issues").await;
+    assert_eq!(
+        setup.notifications.lock().last().cloned(),
+        Some((
+            "Sign-in cancelled.".to_owned(),
+            Some(NotificationLevel::Info)
+        ))
+    );
+}
+
 async fn cancels_a_sign_in_waiting_on(path: &str) {
     let setup = setup(Browser::Follow, None).await;
     setup.server.stall(path);
@@ -393,7 +416,7 @@ async fn cancels_a_sign_in_waiting_on(path: &str) {
             .notifications
             .lock()
             .iter()
-            .all(|message| !message.starts_with("Sign-in"))
+            .all(|(message, _)| !message.starts_with("Sign-in"))
     );
 }
 

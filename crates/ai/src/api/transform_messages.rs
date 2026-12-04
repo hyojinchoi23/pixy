@@ -4,6 +4,7 @@ use std::{
 };
 
 use crate::{
+    providers::compat_schema::HistoryCompat,
     types::{
         AssistantContent, AssistantMessage, Content, ImageContent, InputContent, InputModality,
         Message, Model, StopReason, ToolResultMessage,
@@ -11,7 +12,7 @@ use crate::{
     utils::{event_stream::now_ms, hash::short_hash},
 };
 
-fn normalize_tool_call_id(id: &str, model: &Model) -> String {
+fn normalize_tool_call_id(id: &str, plain_id_limit: Option<usize>) -> String {
     fn sanitize(text: &str) -> String {
         text.encode_utf16()
             .map(|unit| match u8::try_from(unit) {
@@ -38,8 +39,8 @@ fn normalize_tool_call_id(id: &str, model: &Model) -> String {
         let hash = &hash[..hash.len().min(8)];
         return format!("{}_{hash}", &call[..call.len().min(40 - hash.len() - 1)]);
     }
-    if model.provider == "openai" {
-        return String::from_utf16_lossy(&id.encode_utf16().take(40).collect::<Vec<_>>());
+    if let Some(limit) = plain_id_limit {
+        return String::from_utf16_lossy(&id.encode_utf16().take(limit).collect::<Vec<_>>());
     }
     id.into()
 }
@@ -102,8 +103,10 @@ pub(super) fn split_error_tool_result_images(
 }
 
 pub(super) fn transform_messages(messages: &[Message], model: &Model) -> Vec<Message> {
-    transform_messages_with(messages, model, |id, model, _| {
-        normalize_tool_call_id(id, model)
+    let plain_id_limit =
+        HistoryCompat::for_provider(&model.provider).completions_tool_call_id_limit;
+    transform_messages_with(messages, model, |id, _, _| {
+        normalize_tool_call_id(id, plain_id_limit)
     })
 }
 

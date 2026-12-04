@@ -368,13 +368,11 @@ pub(super) async fn send(call: &Call<'_>, payload: &Value) -> Result<HttpRespons
                 }
                 BedrockError::from_http(response.info.status, &response.info.headers, &body)
             }
-            Err(error) => {
-                let retryable = error.name.starts_with("APIConnection");
-                let mut error = BedrockError::from(error);
-                if retryable {
+            Err(mut error) => {
+                if error.error_info.is_none() && error.name.starts_with("APIConnection") {
                     error.name = "TimeoutError".into();
                 }
-                error
+                BedrockError::from(error)
             }
         };
         if attempt >= MAX_ATTEMPTS || !error.is_retryable() {

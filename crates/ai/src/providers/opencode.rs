@@ -16,13 +16,15 @@ use crate::{
     },
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["OPENCODE_API_KEY"];
+
 pub fn opencode_provider() -> Arc<dyn Provider> {
     let mut options = CreateProviderOptions::new(
         "opencode",
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "OpenCode API key",
-                &["OPENCODE_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

@@ -1,4 +1,8 @@
 {
+  "dispatch": {
+    "display-error-reclassification": [],
+    "name-based-dispatch": []
+  },
   "sharedStatics": [
     "crates/core/tests/it/auth_login.rs"
   ],

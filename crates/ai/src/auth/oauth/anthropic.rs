@@ -102,7 +102,7 @@ impl AnthropicOAuth {
                     return error;
                 }
                 let details = format_error_details("Error", &error);
-                AuthError::with_cause(
+                AuthError::with_included_cause(
                     AuthErrorKind::OAuth,
                     format!(
                         "Token exchange request failed. url={TOKEN_URL}; redirect_uri={redirect_uri}; response_type=authorization_code; details={details}"
@@ -378,7 +378,7 @@ impl OAuthAuth for AnthropicOAuth {
                         return error;
                     }
                     let details = format_error_details("Error", &error);
-                    AuthError::with_cause(
+                    AuthError::with_included_cause(
                         AuthErrorKind::OAuth,
                         format!(
                             "Anthropic token refresh request failed. url={TOKEN_URL}; details={details}"

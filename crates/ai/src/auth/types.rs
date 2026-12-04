@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::types::{ProviderEnv, ProviderHeaders};
+use crate::types::{ProviderEnv, ProviderHeaders, RequestAuthErrorKind};
 
 #[derive(Default, PartialEq, Eq)]
 pub struct ModelAuth {
@@ -277,6 +277,7 @@ pub struct ProviderAuth {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AuthErrorKind {
     Auth,
+    Request(RequestAuthErrorKind),
     OAuth,
     Cancelled,
     Io,
@@ -309,6 +310,21 @@ impl AuthError {
     ) -> Self {
         let message =
             crate::utils::models_error::with_cause_detail(message.into(), Some(&cause.to_string()));
+        Self::with_included_cause(kind, message, cause)
+    }
+
+    pub(crate) fn from_cause(
+        kind: AuthErrorKind,
+        cause: impl Error + Send + Sync + 'static,
+    ) -> Self {
+        Self::with_included_cause(kind, cause.to_string(), cause)
+    }
+
+    pub(crate) fn with_included_cause(
+        kind: AuthErrorKind,
+        message: String,
+        cause: impl Error + Send + Sync + 'static,
+    ) -> Self {
         Self {
             kind,
             message,
@@ -339,7 +355,7 @@ impl Error for AuthError {
 
 impl From<std::io::Error> for AuthError {
     fn from(error: std::io::Error) -> Self {
-        Self::with_cause(AuthErrorKind::Io, error.to_string(), error)
+        Self::from_cause(AuthErrorKind::Io, error)
     }
 }
 

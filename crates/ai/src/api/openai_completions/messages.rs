@@ -182,11 +182,7 @@ fn convert_assistant(
         && !compat.requires_thinking_as_text
         && let Some(field) = replay.as_ref().and_then(ThinkingSignature::field)
     {
-        let field = if model.provider == "opencode-go" && field == "reasoning" {
-            "reasoning_content"
-        } else {
-            field
-        };
+        let field = compat.history.reasoning_field(field);
         converted[field] = json!(visible_thinking.join("\n"));
     }
     if !calls.is_empty() {

@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use pixy_mcp::naming::{mcp_namespace, mcp_server_summary};
 
 use super::{
@@ -21,12 +19,18 @@ fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-fn serves_intro(reaches: &HashSet<&str>) -> String {
+#[derive(PartialEq, Eq)]
+enum ServerReach {
+    Codemode,
+    ToolSearch,
+}
+
+fn serves_intro(reaches: &[ServerReach]) -> String {
     let mut intro = "MCP servers whose tools are not declared to you.".to_owned();
-    if reaches.contains("codemode") {
+    if reaches.contains(&ServerReach::Codemode) {
         intro.push_str(" Call the tools of `codemode` servers from codemode scripts.");
     }
-    if reaches.contains("tool_search") {
+    if reaches.contains(&ServerReach::ToolSearch) {
         intro.push_str(" Load the tools of `tool_search` servers with `tool_search`.");
     }
     intro
@@ -58,21 +62,27 @@ pub fn render_servers_section(servers: &[McpServerListing]) -> Option<String> {
     if listed.is_empty() {
         return None;
     }
-    let reaches: Vec<&str> = listed
+    let reaches: Vec<ServerReach> = listed
         .iter()
         .map(|server| {
             if configured_exposures(&server.entry).contains(&McpExposure::Codemode) {
-                "codemode"
+                ServerReach::Codemode
             } else {
-                "tool_search"
+                ServerReach::ToolSearch
             }
         })
         .collect();
-    let intro = serves_intro(&reaches.iter().copied().collect());
+    let intro = serves_intro(&reaches);
     let heads: Vec<String> = listed
         .iter()
         .zip(&reaches)
-        .map(|(server, reach)| format!("- {} ({reach})", mcp_namespace(&server.entry.name)))
+        .map(|(server, reach)| {
+            let reach = match reach {
+                ServerReach::Codemode => "codemode",
+                ServerReach::ToolSearch => "tool_search",
+            };
+            format!("- {} ({reach})", mcp_namespace(&server.entry.name))
+        })
         .collect();
     let omitted = |count: usize| -> Vec<String> {
         if count > 0 {

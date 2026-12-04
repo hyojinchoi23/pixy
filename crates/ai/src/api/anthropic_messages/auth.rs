@@ -8,7 +8,10 @@ use serde_json::{Value, json};
 
 use crate::{
     env_api_keys::{ANTHROPIC_SERVICE_ACCOUNT_ID_ENV, ANTHROPIC_WORKSPACE_ID_ENV},
-    providers::anthropic::FEDERATION_REQUIRED,
+    providers::{
+        anthropic::FEDERATION_REQUIRED,
+        registration::{AnthropicKeyAuth, builtin_provider},
+    },
     session_resources::SessionResources,
     types::{Model, StreamError, StreamOptions},
     utils::{
@@ -51,14 +54,20 @@ pub(super) fn request_auth(
     options: &StreamOptions,
 ) -> Result<Option<RequestAuth>, StreamError> {
     if let Some(key) = options.api_key.as_ref().filter(|key| !key.is_empty()) {
-        let oauth = model.provider != "github-copilot" && key.contains("sk-ant-oat");
-        return Ok(Some(if oauth || model.provider == "github-copilot" {
-            RequestAuth::Bearer {
+        let key_auth = builtin_provider(&model.provider)
+            .map_or(AnthropicKeyAuth::ApiKeyOrOAuth, |entry| {
+                entry.anthropic_key_auth
+            });
+        return Ok(Some(match key_auth {
+            AnthropicKeyAuth::Bearer => RequestAuth::Bearer {
                 token: key.clone(),
-                oauth,
-            }
-        } else {
-            RequestAuth::ApiKey(key.clone())
+                oauth: false,
+            },
+            AnthropicKeyAuth::ApiKeyOrOAuth if key.contains("sk-ant-oat") => RequestAuth::Bearer {
+                token: key.clone(),
+                oauth: true,
+            },
+            AnthropicKeyAuth::ApiKeyOrOAuth => RequestAuth::ApiKey(key.clone()),
         }));
     }
     if has_auth_header(options) {
@@ -101,7 +110,7 @@ pub(crate) struct FederationToken {
 
 impl Federation {
     pub fn new(model: &Model, base: &StreamOptions) -> Option<Self> {
-        if model.provider != "anthropic" {
+        if !builtin_provider(&model.provider).is_some_and(|entry| entry.anthropic_federation) {
             return None;
         }
         let get = |name: &str| {

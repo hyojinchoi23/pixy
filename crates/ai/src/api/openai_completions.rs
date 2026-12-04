@@ -62,6 +62,7 @@ pub fn stream(
         response_id: None,
         raw_stop_reason: None,
         error_message: None,
+        error_info: None,
         duration_ms: None,
         metadata: Default::default(),
     });
@@ -84,7 +85,7 @@ pub fn stream(
                 } else {
                     StopReason::Error
                 };
-                output.error_message = Some(error.message);
+                output.set_error(error);
             }
             output.duration_ms = Some((started.elapsed().as_secs_f64() * 1000.0).round() as u64);
             output.stop_reason

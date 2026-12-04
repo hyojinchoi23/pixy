@@ -16,13 +16,15 @@ use crate::{
     },
 };
 
+use super::opencode::API_KEY_ENV_VARS;
+
 pub fn opencode_go_provider() -> Arc<dyn Provider> {
     let mut options = CreateProviderOptions::new(
         "opencode-go",
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "OpenCode API key",
-                &["OPENCODE_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

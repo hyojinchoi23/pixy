@@ -11,7 +11,7 @@ use pixy_ai::{
         identity::{UserAgentMode, UserAgentName},
     },
 };
-use pixy_identity::{PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX};
+use pixy_identity::{APP_VERSION, PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX};
 
 use super::{builtin, collect_simple, hello, ok_script, options, run, with};
 use crate::provider_support::{Reply, Script};
@@ -553,7 +553,7 @@ async fn preserves_ambient_aws_auth_for_custom_model_ids() {
 #[tokio::test]
 async fn sends_a_compact_product_user_agent_and_preserves_overrides() {
     let model = opus();
-    let default = format!("{PROVIDER_USER_AGENT_VERSION_PREFIX}1.7.0");
+    let default = format!("{PROVIDER_USER_AGENT_VERSION_PREFIX}{APP_VERSION}");
     for (mode, header, expected) in [
         (None, None, default.as_str()),
         (

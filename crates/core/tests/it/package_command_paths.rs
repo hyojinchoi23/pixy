@@ -3,8 +3,8 @@ use std::{fs, path::Path, sync::Arc};
 use pixy_ai::auth::types::{AuthError, AuthErrorKind};
 use pixy_core::{
     core::{
-        output_guard::OutputGuard, session_environment::SessionEnvironment,
-        trust_manager::ProjectTrustStore,
+        model_runtime::CatalogErrorScope, output_guard::OutputGuard,
+        session_environment::SessionEnvironment, trust_manager::ProjectTrustStore,
     },
     main::console::Console,
     package_manager_cli::report_catalog_refresh_errors,
@@ -267,7 +267,7 @@ fn warns_about_a_stale_provider_login_during_update_models_and_keeps_the_refresh
         &console,
         APP_EXECUTABLE,
         vec![(
-            "radius".to_owned(),
+            CatalogErrorScope::Provider("radius".to_owned()),
             AuthError::new(
                 AuthErrorKind::OAuth,
                 "OAuth refresh failed for radius: invalid_grant",
@@ -289,6 +289,25 @@ fn warns_about_a_stale_provider_login_during_update_models_and_keeps_the_refresh
 }
 
 #[test]
+fn reports_a_global_catalog_refresh_failure_with_the_models_label() {
+    let (sink, console) = console();
+    let error = report_catalog_refresh_errors(
+        &console,
+        APP_EXECUTABLE,
+        vec![(
+            CatalogErrorScope::Global,
+            AuthError::new(AuthErrorKind::Io, "catalog unavailable"),
+        )],
+    )
+    .unwrap_err();
+    assert_eq!(
+        error,
+        "Could not refresh model catalogs: models: catalog unavailable"
+    );
+    assert_eq!(sink.stderr(), "");
+}
+
+#[test]
 fn fails_update_models_when_a_catalog_refresh_fails_for_a_reason_other_than_a_stale_login() {
     let (_sink, console) = console();
     let error = report_catalog_refresh_errors(
@@ -296,11 +315,11 @@ fn fails_update_models_when_a_catalog_refresh_fails_for_a_reason_other_than_a_st
         "pi",
         vec![
             (
-                "radius".to_owned(),
+                CatalogErrorScope::Provider("radius".to_owned()),
                 AuthError::new(AuthErrorKind::OAuth, "OAuth refresh failed for radius"),
             ),
             (
-                "openrouter".to_owned(),
+                CatalogErrorScope::Provider("openrouter".to_owned()),
                 AuthError::new(
                     AuthErrorKind::ModelSource,
                     "OpenRouter model list request failed: 500",

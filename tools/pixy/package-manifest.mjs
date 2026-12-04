@@ -1,12 +1,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { appVersion } from './identity/app-version.mjs';
 import { productName } from './identity/names.mjs';
 
 const [source, output, suffix] = process.argv.slice(2);
-const { version, description, keywords, author, license } = JSON.parse(readFileSync(source, 'utf8'));
+const { description, keywords, author, license } = JSON.parse(readFileSync(source, 'utf8'));
 const executable = productName('app.executable') + suffix;
 const manifest = {
   name: productName('app.packageName'),
-  version,
+  version: appVersion(),
   description,
   [productName('app.packageConfig')]: {
     name: productName('app.executable'),

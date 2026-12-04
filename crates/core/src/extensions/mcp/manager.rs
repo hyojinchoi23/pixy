@@ -14,11 +14,11 @@ use super::{
     config::{McpExposure, McpScope, McpServerConfigPatch, McpServerEntry, get_mcp_tool_exposure},
     configured_exposures, default_load_config, exposure_of, first_line, has_direct_tools,
     oauth::{McpSignInPrompt, SignInMcpServerOptions, sign_in_mcp_server},
-    patched_entry, provider_token_for, resource_tool_names,
+    patched_entry, provider_token_for,
     runtime::{McpServerConnection, McpServerConnectionOptions, ServerState},
     servers_section::{MCP_SERVERS_SECTION, McpServerListing, render_servers_section},
     transport_for,
-    ui::{McpMenu, McpSelectItem, McpUi},
+    ui::{McpMenu, McpMenuAction, McpSelectItem, McpUi},
 };
 use crate::{
     core::extensions::{
@@ -28,11 +28,26 @@ use crate::{
         SessionShutdownEvent, SessionStartEvent, ToolCallEvent, ToolReach, TurnStartEvent,
         UiRequest, UiResponse,
     },
+    core::mcp_servers::mcp_resource_tool,
     extensions::{codemode::tool::CODEMODE_TOOL_NAME, tool_search::tool::TOOL_SEARCH_TOOL_NAME},
 };
 
 const MCP_USAGE: &str =
     "Usage: /mcp, /mcp login [server], /mcp logout [server], /mcp reconnect [server]";
+
+enum SignInFailure {
+    Cancelled,
+    Other(String),
+}
+
+impl SignInFailure {
+    fn message(self) -> String {
+        match self {
+            Self::Cancelled => "Sign-in cancelled.".to_owned(),
+            Self::Other(message) => message,
+        }
+    }
+}
 
 fn exposure_description(exposure: McpExposure) -> &'static str {
     match exposure {
@@ -477,14 +492,14 @@ impl Ext {
         server: &Arc<McpServer>,
         prompt: Arc<dyn McpSignInPrompt>,
         cancel: Option<AbortSignal>,
-    ) -> Option<String> {
+    ) -> Option<SignInFailure> {
         let connection = server.connection();
         let url = connection.as_ref().and_then(McpServerConnection::oauth_url);
         let (Some(connection), Some(url)) = (connection, url) else {
-            return Some(format!(
+            return Some(SignInFailure::Other(format!(
                 "MCP server \"{}\" does not use OAuth.",
                 server.name
-            ));
+            )));
         };
         let session_signal = self.session_signal();
         let signal = match cancel {
@@ -493,11 +508,16 @@ impl Ext {
         };
         let credentials = match self.credentials() {
             Ok(credentials) => credentials,
-            Err(error) => return Some(format!("Sign-in failed: {error}")),
+            Err(error) => return Some(SignInFailure::Other(format!("Sign-in failed: {error}"))),
         };
         let settings = match connection.oauth_settings() {
             Ok(settings) => settings,
-            Err(error) => return Some(format!("Sign-in failed: {}", error.message())),
+            Err(error) => {
+                return Some(SignInFailure::Other(format!(
+                    "Sign-in failed: {}",
+                    error.message()
+                )));
+            }
         };
         let work = sign_in_mcp_server(SignInMcpServerOptions {
             server_url: url.clone(),
@@ -515,13 +535,19 @@ impl Ext {
         });
         if let Err(error) = self.track(work).await {
             if matches!(error, McpFailure::OAuth(OAuthFailure::SignInCancelled)) {
-                return Some("Sign-in cancelled.".to_owned());
+                return Some(SignInFailure::Cancelled);
             }
-            return Some(format!("Sign-in failed: {}", error.message()));
+            return Some(SignInFailure::Other(format!(
+                "Sign-in failed: {}",
+                error.message()
+            )));
         }
         connection.clear_challenge();
         if let Err(error) = connection.reconnect().await {
-            return Some(format!("Signed in, but {}", error.message()));
+            return Some(SignInFailure::Other(format!(
+                "Signed in, but {}",
+                error.message()
+            )));
         }
         None
     }
@@ -802,26 +828,31 @@ impl Ext {
         let in_project_saved = "saved to the project mcp.json".to_owned();
         let mut items: Vec<McpSelectItem> = Vec::new();
         if !server.is_enabled() {
-            items.push(McpSelectItem::new("enable", "Enable", Some(saved.clone())));
+            items.push(
+                McpMenuAction::SetEnabled {
+                    enabled: true,
+                    project: false,
+                }
+                .item("Enable", Some(saved.clone())),
+            );
             if in_project {
-                items.push(McpSelectItem::new(
-                    "enable-project",
-                    "Enable in this project",
-                    Some(in_project_saved.clone()),
-                ));
+                items.push(
+                    McpMenuAction::SetEnabled {
+                        enabled: true,
+                        project: true,
+                    }
+                    .item("Enable in this project", Some(in_project_saved.clone())),
+                );
             }
         } else {
             let state = connection.as_ref().map(McpServerConnection::state);
             if state == Some(ServerState::NeedsAuth) {
-                items.push(McpSelectItem::new(
-                    "signin",
-                    "Sign in",
-                    Some("opens the browser".to_owned()),
-                ));
+                items.push(
+                    McpMenuAction::SignIn.item("Sign in", Some("opens the browser".to_owned())),
+                );
             }
             if let (Some(ServerState::Connected), Some(connection)) = (state, &connection) {
-                items.push(McpSelectItem::new(
-                    "tools",
+                items.push(McpMenuAction::Tools.item(
                     "Tools",
                     Some(format!("{} offered", connection.tools().len())),
                 ));
@@ -835,33 +866,35 @@ impl Ext {
                         | ServerState::NeedsAuth
                 )
             ) {
-                items.push(McpSelectItem::new("reconnect", "Reconnect", None));
+                items.push(McpMenuAction::Reconnect.item("Reconnect", None));
             }
             if state == Some(ServerState::Connected)
                 && connection.as_ref().is_some_and(|c| c.oauth_url().is_some())
             {
-                items.push(McpSelectItem::new(
-                    "signout",
+                items.push(McpMenuAction::SignOut.item(
                     "Sign out",
                     Some("deletes the stored credentials".to_owned()),
                 ));
             }
-            items.push(McpSelectItem::new(
-                "exposure",
-                "Exposure",
-                Some(exposure_of(&entry).as_str().to_owned()),
-            ));
-            items.push(McpSelectItem::new(
-                "disable",
-                "Disable",
-                Some(saved.clone()),
-            ));
+            items.push(
+                McpMenuAction::Exposure
+                    .item("Exposure", Some(exposure_of(&entry).as_str().to_owned())),
+            );
+            items.push(
+                McpMenuAction::SetEnabled {
+                    enabled: false,
+                    project: false,
+                }
+                .item("Disable", Some(saved.clone())),
+            );
             if in_project {
-                items.push(McpSelectItem::new(
-                    "disable-project",
-                    "Disable in this project",
-                    Some(in_project_saved.clone()),
-                ));
+                items.push(
+                    McpMenuAction::SetEnabled {
+                        enabled: false,
+                        project: true,
+                    }
+                    .item("Disable in this project", Some(in_project_saved.clone())),
+                );
             }
         }
         let mut details = vec![
@@ -1024,7 +1057,7 @@ impl Ext {
         self: &Arc<Self>,
         ui: Arc<dyn McpUi>,
         server: Arc<McpServer>,
-    ) -> BoxFuture<'static, Option<String>> {
+    ) -> BoxFuture<'static, Option<SignInFailure>> {
         let ext = self.clone();
         async move {
             let title = format!("Sign in to {}", server.name);
@@ -1115,13 +1148,18 @@ impl Ext {
         ui: &Arc<dyn McpUi>,
         ctx: &ExtensionContext,
         server: &Arc<McpServer>,
-        action: &str,
+        action: Option<McpMenuAction>,
     ) {
         let signal = self.session_signal();
         let mut message: Option<String> = None;
         match action {
-            "signin" => message = self.sign_in_with_ui(ui.clone(), server.clone()).await,
-            "reconnect" => {
+            Some(McpMenuAction::SignIn) => {
+                message = self
+                    .sign_in_with_ui(ui.clone(), server.clone())
+                    .await
+                    .map(SignInFailure::message);
+            }
+            Some(McpMenuAction::Reconnect) => {
                 let operation = self.reconnect(server);
                 self.run_in_background(
                     ctx,
@@ -1133,20 +1171,16 @@ impl Ext {
                     .boxed(),
                 );
             }
-            "signout" => {
+            Some(McpMenuAction::SignOut) => {
                 self.sign_out(server).await;
             }
-            "tools" => self.show_tools(ui, server).await,
-            "exposure" => message = self.choose_exposure(ui, server).await,
-            "enable" | "disable" | "enable-project" | "disable-project" => {
-                let operation = self.set_enabled(
-                    server,
-                    action.starts_with("enable"),
-                    action.ends_with("-project"),
-                );
+            Some(McpMenuAction::Tools) => self.show_tools(ui, server).await,
+            Some(McpMenuAction::Exposure) => message = self.choose_exposure(ui, server).await,
+            Some(McpMenuAction::SetEnabled { enabled, project }) => {
+                let operation = self.set_enabled(server, enabled, project);
                 self.run_in_background(ctx, server, operation);
             }
-            _ => {}
+            None => {}
         }
         if signal.is_aborted() {
             return;
@@ -1185,7 +1219,8 @@ impl Ext {
                 let (Some(action), Some(server)) = (action, server) else {
                     break;
                 };
-                self.run_action(&ui, &ctx, &server, &action).await;
+                self.run_action(&ui, &ctx, &server, McpMenuAction::from_id(&action))
+                    .await;
             }
         }
     }
@@ -1330,7 +1365,7 @@ impl Ext {
             return;
         }
         let signal = self.session_signal();
-        let failure: Option<String> = match (
+        let failure = match (
             ctx.session.mode().unwrap_or_default(),
             self.options.manager.clone(),
         ) {
@@ -1408,12 +1443,12 @@ impl Ext {
             return;
         }
         if let Some(failure) = failure {
-            let level = if failure == "Sign-in cancelled." {
+            let level = if matches!(failure, SignInFailure::Cancelled) {
                 NotificationLevel::Info
             } else {
                 NotificationLevel::Error
             };
-            super::notify(&ctx.session, &failure, level);
+            super::notify(&ctx.session, &failure.message(), level);
             return;
         }
         self.ensure_discovery_active(&ctx.session);
@@ -1777,7 +1812,7 @@ impl Ext {
                         .into_iter()
                         .filter(|server| reaches_server(&reach, &server.name))
                         .collect()
-                } else if resource_tool_names().contains(tool_name.as_str()) {
+                } else if mcp_resource_tool(&tool_name).is_some() {
                     ready_servers
                 } else {
                     let owner = ext

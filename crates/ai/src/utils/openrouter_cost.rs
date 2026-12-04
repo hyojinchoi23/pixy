@@ -1,13 +1,16 @@
 use serde_json::Value;
 
-use crate::types::{Model, Usage};
+use crate::{
+    providers::compat_schema::RequestTarget,
+    types::{Model, Usage},
+};
 
 pub(crate) fn is_openrouter_model(model: &Model) -> bool {
     is_openrouter_target(&model.provider, &model.base_url)
 }
 
 pub(crate) fn is_openrouter_target(provider: &str, base_url: &str) -> bool {
-    provider == "openrouter" || base_url.contains("openrouter.ai")
+    RequestTarget::new(provider, base_url).is_openrouter()
 }
 
 fn valid_cost(value: &Value) -> Option<f64> {

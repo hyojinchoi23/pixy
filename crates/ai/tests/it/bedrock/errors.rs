@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use futures::future::BoxFuture;
 use pixy_ai::{
@@ -456,6 +459,31 @@ impl Fetch for Failing {
     }
 }
 
+struct Offline(AtomicUsize);
+
+impl Fetch for Offline {
+    fn fetch<'a>(&'a self, _: &'a HttpRequest) -> BoxFuture<'a, Result<HttpResponse, StreamError>> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        Box::pin(async {
+            Err(
+                serde_json::from_value(json!({"name": "APIConnectionError", "message": "offline"}))
+                    .expect("custom fetch error"),
+            )
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn retries_a_custom_fetch_connection_error_up_to_three_total_attempts() {
+    let fetch = Arc::new(Offline(AtomicUsize::new(0)));
+    let result = run_script(fetch.clone(), None).await;
+
+    assert_eq!(fetch.0.load(Ordering::Relaxed), 3);
+    assert_eq!(result["stopReason"], "error");
+    assert_eq!(result["errorMessage"], "offline");
+    assert!(diagnostic(&result).is_none());
+}
+
 #[tokio::test]
 async fn emits_no_diagnostic_when_the_failure_carries_no_provider_metadata() {
     let result = run_script(Arc::new(Failing), None).await;
@@ -496,4 +524,42 @@ async fn omits_the_unknown_placeholder_instead_of_reporting_it_as_a_code() {
     );
     assert_eq!(result["errorMessage"], format!("Unknown: {VALIDATION}"));
     let _ = ok_script();
+}
+
+struct InvalidTransport {
+    inner: pixy_ai::utils::http::ReqwestFetch,
+    attempts: Mutex<Vec<String>>,
+}
+
+impl Fetch for InvalidTransport {
+    fn fetch<'a>(
+        &'a self,
+        request: &'a HttpRequest,
+    ) -> BoxFuture<'a, Result<HttpResponse, StreamError>> {
+        self.attempts
+            .lock()
+            .expect("attempts")
+            .push(request.headers["amz-sdk-request"].clone());
+        let mut request = request.clone();
+        request.url = "unsupported://example.test".into();
+        Box::pin(async move { self.inner.fetch(&request).await })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn retries_transport_failures_without_changing_the_final_error() {
+    let fetch = Arc::new(InvalidTransport {
+        inner: pixy_ai::utils::http::ReqwestFetch::new().expect("fetch"),
+        attempts: Mutex::new(Vec::new()),
+    });
+    let (_, result) = run(&strict_model(), hello(), fetch.clone(), |_| {}).await;
+    assert_eq!(result["stopReason"], "error");
+    assert_eq!(
+        result["errorMessage"],
+        "Connection error.: URL scheme is not allowed"
+    );
+    assert_eq!(
+        *fetch.attempts.lock().expect("attempts"),
+        ["attempt=1; max=3", "attempt=2; max=3", "attempt=3; max=3"]
+    );
 }

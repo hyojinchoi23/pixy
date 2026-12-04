@@ -11,13 +11,15 @@ use crate::{
     providers::{api_streams::openai_responses_api, builtin},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["META_API_KEY"];
+
 pub fn meta_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
     let mut options = CreateProviderOptions::new(
         "meta",
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Meta Model API key",
-                &["META_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: Some(Arc::new(LazyOAuth::new(
                 "Meta (Muse subscription)",

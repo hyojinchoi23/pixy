@@ -6,7 +6,8 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     core::{
         model_runtime::{
-            CatalogRefreshOptions, CreateModelRuntimeOptions, ModelRuntime, ModelsPath,
+            CatalogErrorScope, CatalogRefreshOptions, CreateModelRuntimeOptions, ModelRuntime,
+            ModelsPath,
         },
         package_manager::{DefaultPackageManager, PackageManagerOptions, ParsedSource},
         session_environment::SessionEnvironment,
@@ -347,7 +348,7 @@ async fn refresh_with_signal(
 pub fn report_catalog_refresh_errors(
     console: &Console,
     app: &str,
-    errors: Vec<(String, pixy_ai::auth::types::AuthError)>,
+    errors: Vec<(CatalogErrorScope, pixy_ai::auth::types::AuthError)>,
 ) -> Result<(), String> {
     let mut failures = Vec::new();
     for (provider, error) in errors {

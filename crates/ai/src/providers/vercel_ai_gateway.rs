@@ -12,6 +12,8 @@ use crate::{
     },
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["AI_GATEWAY_API_KEY"];
+
 pub fn vercel_ai_gateway_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("vercel-ai-gateway");
     let mut options = CreateProviderOptions::new(
@@ -19,7 +21,7 @@ pub fn vercel_ai_gateway_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Vercel AI Gateway API key",
-                &["AI_GATEWAY_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

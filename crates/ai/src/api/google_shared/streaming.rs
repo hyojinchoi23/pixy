@@ -9,7 +9,7 @@ use crate::{
     models::calculate_cost,
     types::{
         AssistantContent, AssistantMessageEvent, Model, SharedAssistantMessage, StopReason,
-        StreamError, StreamOptions, TextContent, ThinkingContent, ToolCall,
+        StreamError, StreamErrorKind, StreamOptions, TextContent, ThinkingContent, ToolCall,
     },
     utils::event_stream::{EventSender, now_ms},
 };
@@ -302,13 +302,17 @@ pub(in crate::api) async fn consume_stream(
         let noun = if received == 1 { "chunk" } else { "chunks" };
         return Err(StreamError::new(format!(
             "{label} stream ended without a finish reason after receiving {received} {noun}"
-        )));
+        ))
+        .with_kind(StreamErrorKind::Interrupted));
     }
     if matches!(stop_reason, StopReason::Aborted | StopReason::Error) {
-        return Err(StreamError::new(match raw_stop_reason {
-            Some(reason) if !reason.is_empty() => format!("Provider stopped with: {reason}"),
-            _ => "An unknown error occurred".to_owned(),
-        }));
+        return Err(match raw_stop_reason {
+            Some(reason) if !reason.is_empty() => {
+                StreamError::new(format!("Provider stopped with: {reason}"))
+                    .with_provider_stop(&reason, &["error", "malformed_response"])
+            }
+            _ => StreamError::new("An unknown error occurred"),
+        });
     }
     Ok(())
 }

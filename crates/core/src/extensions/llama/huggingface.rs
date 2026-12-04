@@ -10,7 +10,7 @@ use regex::Regex;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::client::{FetchSource, LlamaResult, REQUEST_TIMEOUT, read_json, within};
+use super::client::{FetchSource, LlamaFailure, LlamaResult, REQUEST_TIMEOUT, read_json, within};
 
 const DEFAULT_HUGGING_FACE_URL: &str = "https://huggingface.co";
 const QUANTIZATION_PATTERN: &str = r"(?i)(?:^|[-_.])((?:UD-)?(?:IQ\d(?:_[A-Z0-9]+)+|Q\d(?:_[A-Z0-9]+)+|BF16|F16|F32|MXFP\d(?:_[A-Z0-9]+)*))$";
@@ -41,14 +41,16 @@ pub struct HuggingFaceModelDetails {
     pub quantizations: Vec<HuggingFaceQuantization>,
 }
 
-fn payload_error(payload: &Option<Value>, fallback: &str) -> String {
+fn payload_error(payload: &Option<Value>, fallback: String) -> LlamaFailure {
     payload
         .as_ref()
         .and_then(|payload| payload.get("error"))
         .and_then(Value::as_str)
         .filter(|error| !error.is_empty())
-        .unwrap_or(fallback)
-        .to_owned()
+        .map_or_else(
+            || LlamaFailure::Other(fallback),
+            |message| LlamaFailure::External(message.to_owned()),
+        )
 }
 
 fn parse_rate_limit_delay(value: Option<&str>) -> Option<u64> {
@@ -160,7 +162,10 @@ impl HuggingFaceClient {
             body_bytes: Some(Bytes::new()),
         };
         within(signal, Some(REQUEST_TIMEOUT), async {
-            let response = fetch.fetch(&request).await.map_err(|error| error.message)?;
+            let response = fetch
+                .fetch(&request)
+                .await
+                .map_err(LlamaFailure::Transport)?;
             let status = response.info.status;
             let rate_limit = response.info.headers.clone();
             let payload = read_json(response.body).await;
@@ -181,14 +186,16 @@ impl HuggingFaceClient {
                                 .map(|(_, value)| value.as_str()),
                         )
                     });
-                    return Err(match delay.filter(|delay| *delay != 0) {
-                        Some(delay) => {
-                            format!("Hugging Face rate limit reached; retry in {delay}s")
-                        }
-                        None => "Hugging Face rate limit reached".to_owned(),
-                    });
+                    return Err(LlamaFailure::Other(
+                        match delay.filter(|delay| *delay != 0) {
+                            Some(delay) => {
+                                format!("Hugging Face rate limit reached; retry in {delay}s")
+                            }
+                            None => "Hugging Face rate limit reached".to_owned(),
+                        },
+                    ));
                 }
-                return Err(payload_error(&payload, &fallback));
+                return Err(payload_error(&payload, fallback));
             }
             Ok(payload)
         })
@@ -211,7 +218,9 @@ impl HuggingFaceClient {
             .request(&format!("/api/models?{params}"), signal)
             .await?;
         let Some(Value::Array(models)) = payload else {
-            return Err("Hugging Face returned invalid search results".to_owned());
+            return Err(LlamaFailure::Other(
+                "Hugging Face returned invalid search results".to_owned(),
+            ));
         };
         Ok(models
             .iter()
@@ -241,7 +250,9 @@ impl HuggingFaceClient {
             )
             .await?;
         let Some(model @ Value::Object(_)) = payload else {
-            return Err("Hugging Face returned invalid model details".to_owned());
+            return Err(LlamaFailure::Other(
+                "Hugging Face returned invalid model details".to_owned(),
+            ));
         };
         let quantization_pattern =
             Regex::new(QUANTIZATION_PATTERN).map_err(|error| error.to_string())?;

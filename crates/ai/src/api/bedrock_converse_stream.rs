@@ -124,7 +124,7 @@ pub fn stream(
             if !aborted {
                 output.update(|output| error.diagnostic(session.request_id.as_deref(), output));
             }
-            StreamError::new(error.format())
+            error.into_stream_error()
         });
         drop(session);
         finish_stream(output, events, &options.stream, started, result);
@@ -372,24 +372,16 @@ impl Session<'_> {
         if signal.is_some_and(|signal| signal.is_cancelled()) {
             return Err(BedrockError::plain("Request was aborted"));
         }
-        let (stop_reason, message) = self
-            .output
-            .read(|output| (output.stop_reason, output.error_message.clone()));
-        match stop_reason {
-            StopReason::Pending => {
-                return Err(BedrockError::plain(
-                    "Bedrock stream ended without a stop reason",
-                ));
-            }
+        self.output.read(|output| match output.stop_reason {
+            StopReason::Pending => Err(StreamError::new(
+                "Bedrock stream ended without a stop reason",
+            )
+            .with_kind(crate::types::StreamErrorKind::Interrupted)),
             StopReason::Error | StopReason::Aborted => {
-                return Err(BedrockError::plain(
-                    message
-                        .filter(|message| !message.is_empty())
-                        .unwrap_or_else(|| "An unknown error occurred".into()),
-                ));
+                Err(output.stream_error("An unknown error occurred"))
             }
-            _ => {}
-        }
+            _ => Ok(()),
+        })?;
         self.reader.flush_open_blocks();
         Ok(())
     }

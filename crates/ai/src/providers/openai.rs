@@ -17,6 +17,8 @@ use crate::{
     types::{AnyModel, ModelType},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["OPENAI_API_KEY"];
+
 pub fn openai_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
     let oauth = LazyOAuth::new(
         "OpenAI (ChatGPT subscription)",
@@ -35,7 +37,7 @@ pub fn openai_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> 
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "OpenAI API key",
-                &["OPENAI_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: Some(Arc::new(oauth)),
         },

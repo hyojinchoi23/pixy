@@ -136,6 +136,7 @@ pub fn faux_assistant_message(
         response_id: options.response_id,
         raw_stop_reason: None,
         error_message: options.error_message,
+        error_info: None,
         duration_ms: None,
         metadata: Map::new(),
     };

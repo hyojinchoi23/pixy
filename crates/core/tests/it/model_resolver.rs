@@ -2,7 +2,10 @@ use crate::support;
 
 use std::sync::Arc;
 
-use pixy_ai::types::ThinkingLevel::{self, High, Low, Max, Medium, Minimal, Off, Xhigh};
+use pixy_ai::{
+    providers::registration::builtin_default_models,
+    types::ThinkingLevel::{self, High, Low, Max, Medium, Minimal, Off, Xhigh},
+};
 use pixy_core::core::{
     model_config::ConfiguredModel,
     model_resolver::{
@@ -427,6 +430,66 @@ async fn does_not_strip_invalid_suffix_in_cli_model() {
 }
 
 #[tokio::test]
+async fn cli_model_keeps_alias_date_and_provider_prefix_resolution() {
+    let runtime = available_runtime(
+        [
+            ("sandbox", "sample-pro-20261204"),
+            ("sandbox", "sample-pro"),
+            ("other", "sample-z"),
+        ]
+        .into_iter()
+        .map(|(provider, id)| model(model_value(provider, id)))
+        .collect(),
+    )
+    .await;
+    for (input, id, level) in [
+        ("sandbox/sample", "sample-pro", None),
+        (
+            "sandbox/sample-pro-20261204:high",
+            "sample-pro-20261204",
+            Some(High),
+        ),
+    ] {
+        let result = resolve_cli_model(
+            &runtime,
+            ResolveCliModelOptions {
+                cli_model: Some(input),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(result.model.provider, "sandbox");
+        assert_eq!(result.model.id, id);
+        assert_eq!(result.thinking_level, level);
+        assert_eq!(result.warning, None);
+    }
+}
+
+#[tokio::test]
+async fn cli_custom_model_inherits_the_registered_default_before_the_first_model() {
+    let first = model_value("openai", "first-model");
+    let mut default = model_value("openai", "gpt-6.2-sol");
+    default["baseUrl"] = "https://default.invalid".into();
+    let runtime = available_runtime(vec![model(first), model(default)]).await;
+    let result = resolve_cli_model(
+        &runtime,
+        ResolveCliModelOptions {
+            cli_model: Some("openai/custom-model"),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(result.model.base_url, "https://default.invalid");
+    assert_eq!(result.model.id, "custom-model");
+    assert_eq!(
+        result.warning.as_deref(),
+        Some("Model \"custom-model\" not found for provider \"openai\". Using custom model id.")
+    );
+}
+
+#[tokio::test]
 async fn custom_cli_model_for_explicit_provider_is_not_double_prefixed() {
     let runtime = available_runtime(all_models()).await;
     let result = resolve_cli_model(
@@ -714,6 +777,79 @@ fn qwen_token_plan_individual_default_tracks_current_model() {
         ("qwen-token-plan-individual", "qwen3.8-max"),
         ("qwen-token-plan-individual-cn", "qwen3.8-max"),
     ]);
+}
+
+#[tokio::test]
+async fn initial_model_search_preserves_builtin_default_order() {
+    let expected = [
+        ("amazon-bedrock", "us.anthropic.claude-opus-5-5"),
+        ("ant-ling", "Ling-3.1-flash"),
+        ("anthropic", "claude-opus-5-5"),
+        ("openai", "gpt-6.2-sol"),
+        ("azure", "gpt-6.2-sol"),
+        ("openai-codex", "gpt-6.2-sol"),
+        ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
+        ("deepseek", "deepseek-v4-pro"),
+        ("google", "gemini-4-argon"),
+        ("google-vertex", "gemini-4-argon"),
+        ("github-copilot", "gpt-6.1-sol"),
+        ("openrouter", "moonshotai/kimi-k2.7-code"),
+        ("vercel-ai-gateway", "zai/glm-5.3"),
+        ("xai", "grok-4.7"),
+        ("groq", "openai/gpt-oss-120b"),
+        ("cerebras", "gpt-oss-120b"),
+        ("zai", "glm-5.3"),
+        ("zai-coding-cn", "glm-5.3"),
+        ("mistral", "mistral-medium-latest"),
+        ("minimax", "MiniMax-M3"),
+        ("minimax-cn", "MiniMax-M3"),
+        ("moonshotai", "kimi-k2.7-code"),
+        ("moonshotai-cn", "kimi-k2.7-code"),
+        ("huggingface", "moonshotai/Kimi-K2.7-Code"),
+        ("fireworks", "accounts/fireworks/models/kimi-k3"),
+        ("together", "moonshotai/Kimi-K3"),
+        ("baseten", "zai-org/GLM-5.3"),
+        ("opencode", "kimi-k3.1-pro"),
+        ("opencode-go", "kimi-k3.1-pro"),
+        ("kimi-coding", "kimi-for-coding"),
+        ("meta", "muse-spark-1.3"),
+        ("cloudflare-workers-ai", "@cf/zai-org/glm-5.3"),
+        ("cloudflare-ai-gateway", "workers-ai/@cf/zai-org/glm-5.3"),
+        ("qwen-token-plan", "qwen3.8-max"),
+        ("qwen-token-plan-cn", "qwen3.8-max"),
+        ("qwen-token-plan-individual", "qwen3.8-max"),
+        ("qwen-token-plan-individual-cn", "qwen3.8-max"),
+        ("xiaomi", "mimo-v2.6-pro"),
+        ("xiaomi-token-plan-cn", "mimo-v2.6-pro"),
+        ("xiaomi-token-plan-ams", "mimo-v2.6-pro"),
+        ("xiaomi-token-plan-sgp", "mimo-v2.6-pro"),
+    ];
+    assert_defaults(&expected);
+    assert_eq!(builtin_default_models().collect::<Vec<_>>(), expected);
+    let dir = tempdir().unwrap();
+    let env = crate::host_support::environment_from(dir.path(), dir.path(), Vec::new());
+    let models = expected
+        .iter()
+        .rev()
+        .map(|&(provider, id)| model(model_value(provider, id)))
+        .collect();
+    let mut runtime = runtime(&env, None, Some(models)).await;
+    for (provider, _) in &expected {
+        runtime.set_runtime_api_key(provider, "test-key".to_owned());
+    }
+    let selected: Vec<_> = (0..expected.len())
+        .map_while(|_| {
+            let (model, _) = find_initial_model(&runtime, InitialModelOptions::default())?;
+            runtime.remove_runtime_api_key(&model.provider);
+            Some(model)
+        })
+        .collect();
+    let actual: Vec<_> = selected
+        .iter()
+        .map(|model| (model.provider.as_str(), model.id.as_str()))
+        .collect();
+    assert_eq!(actual, expected);
+    assert!(find_initial_model(&runtime, InitialModelOptions::default()).is_none());
 }
 
 #[tokio::test]

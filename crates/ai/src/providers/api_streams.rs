@@ -34,6 +34,26 @@ type StreamSimpleFn = fn(
     TranscriptContext,
     SimpleStreamOptions,
 ) -> Result<AssistantMessageEventStream, StreamError>;
+type StreamFactory = fn() -> Arc<dyn ProviderStreams>;
+
+const CHAT_STREAMS: &[(&str, StreamFactory)] = &[
+    ("anthropic-messages", anthropic_messages_api),
+    ("azure-openai-responses", azure_openai_responses_api),
+    ("bedrock-converse-stream", bedrock_converse_stream_api),
+    ("google-generative-ai", google_generative_ai_api),
+    ("google-vertex", google_vertex_api),
+    ("mistral-conversations", mistral_conversations_api),
+    ("openai-codex-responses", openai_codex_responses_api),
+    ("openai-completions", openai_completions_api),
+    ("openai-responses", openai_responses_api),
+];
+
+pub fn chat_streams(api: &str) -> Result<Arc<dyn ProviderStreams>, StreamError> {
+    CHAT_STREAMS
+        .iter()
+        .find_map(|(id, factory)| (*id == api).then(factory))
+        .ok_or_else(|| StreamError::new(format!("No API provider registered for api: {api}")))
+}
 
 struct TypedStreams<O> {
     stream: StreamFn<O>,

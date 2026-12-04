@@ -20,7 +20,7 @@ test('packages the native executable with Pixy metadata and built-in themes', (t
 
   const manifest = readJson(join(output, 'package.json'));
   assert.equal(manifest.name, 'pixy');
-  assert.equal(manifest.version, readJson(join(source, 'package.json')).version);
+  assert.equal(manifest.version, '0.1.0');
   assert.deepEqual(manifest.bin, { pixy: 'pixy.exe' });
   assert.deepEqual(manifest.pixyConfig, { name: 'pixy', configDir: '.pixy' });
   assert.equal(manifest.repository.url, 'git+https://github.com/hyojinchoi23/pixy.git');

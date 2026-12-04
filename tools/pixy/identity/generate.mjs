@@ -119,7 +119,7 @@ ${bridgeTags.join('\n')}
   if (envKeys.length === 0) return constants + bridgeTable;
   const variants = envKeys.map(([variant]) => `    ${variant},`).join('\n');
   const keyNames = envKeys.map(([variant, constant]) => `            Self::${variant} => ${constant},`).join('\n');
-  return `pub mod product_env;\n\n${constants}${bridgeTable}\n#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+  return `pub mod product_env;\n\npub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");\n\n${constants}${bridgeTable}\n#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EnvKey {
 ${variants}
 }

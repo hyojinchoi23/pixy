@@ -51,6 +51,7 @@ pub fn assistant(content: Vec<AssistantContent>, reason: StopReason) -> Assistan
         raw_stop_reason: None,
         duration_ms: None,
         error_message: None,
+        error_info: None,
         metadata: Default::default(),
     }
 }

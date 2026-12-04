@@ -10,7 +10,8 @@ use pixy_core::{
     config::AppConfig,
     core::{
         model_runtime::{
-            CatalogRefreshOptions, CreateModelRuntimeOptions, ModelRuntime, ModelsPath,
+            CatalogErrorScope, CatalogRefreshOptions, CreateModelRuntimeOptions, ModelRuntime,
+            ModelsPath,
         },
         session_environment::SessionEnvironment,
     },
@@ -144,7 +145,10 @@ async fn fetches_validates_and_reports_a_provider_catalog() {
 
     let failed = runtime.refresh_catalogs(options(true)).await;
     assert_eq!(failed.errors.len(), 1);
-    assert_eq!(failed.errors[0].0, "anthropic");
+    assert_eq!(
+        failed.errors[0].0,
+        CatalogErrorScope::Provider("anthropic".to_owned())
+    );
     assert!(
         failed.errors[0]
             .1
@@ -266,6 +270,51 @@ async fn personalizes_the_openrouter_catalog_to_the_account() {
 }
 
 #[tokio::test]
+async fn refreshes_openrouter_personally_and_other_providers_remotely() {
+    let dir = TempDir::new().unwrap();
+    let mut runtime = runtime(
+        dir.path(),
+        serde_json::json!({
+            "anthropic": {"type": "api_key", "key": "test-key"},
+            "openrouter": {"type": "api_key", "key": "test-key"}
+        }),
+    )
+    .await;
+    let baseline = runtime.get_models(Some("anthropic"))[0].id.clone();
+    let kept = runtime.get_models(Some("openrouter"))[0].id.clone();
+    let fetcher = Arc::new(ScriptedFetcher::new(vec![
+        Step::Response {
+            status: 200,
+            headers: vec![("last-modified", FUTURE.into())],
+            body: serde_json::json!({"models": [fake_model("anthropic", "claude-fake-1")]})
+                .to_string()
+                .into_bytes(),
+            dropped: None,
+        },
+        Step::status(404, "{}"),
+    ]));
+    let result = runtime
+        .refresh_catalogs(CatalogRefreshOptions {
+            fetcher: Some(fetcher.clone()),
+            providers: Some(vec!["openrouter".into(), "anthropic".into()]),
+            provider_fetch: Some(Arc::new(CannedFetch {
+                expected_url: "https://openrouter.ai/api/v1/models/user",
+                body: serde_json::json!({"data": [{"id": kept, "context_length": 777}]}),
+            })),
+            ..Default::default()
+        })
+        .await;
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert_eq!(fetcher.calls(), 2);
+    assert!(has_model(&runtime, "anthropic", &baseline));
+    assert!(has_model(&runtime, "anthropic", "claude-fake-1"));
+    let personalized = runtime.get_models(Some("openrouter"));
+    assert_eq!(personalized.len(), 1);
+    assert_eq!(personalized[0].id, kept);
+    assert_eq!(personalized[0].context_window, 777);
+}
+
+#[tokio::test]
 async fn keeps_a_catalog_with_an_invalid_model_off_the_disk() {
     let dir = TempDir::new().unwrap();
     let mut runtime = runtime(
@@ -283,7 +332,10 @@ async fn keeps_a_catalog_with_an_invalid_model_off_the_disk() {
     });
     let result = runtime.refresh_catalogs(options(&server, true)).await;
     assert_eq!(result.errors.len(), 1);
-    assert_eq!(result.errors[0].0, "anthropic");
+    assert_eq!(
+        result.errors[0].0,
+        CatalogErrorScope::Provider("anthropic".to_owned())
+    );
     let store = fs::read_to_string(dir.path().join("agent/models-store.json")).unwrap_or_default();
     assert!(!store.contains("broken"), "{store}");
 }

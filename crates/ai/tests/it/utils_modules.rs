@@ -149,5 +149,5 @@ fn diagnostics_are_appended_to_the_message_metadata() {
 
 #[test]
 fn package_version_is_exposed() {
-    assert_eq!(PIXY_AI_VERSION, "1.7.0");
+    assert_eq!(PIXY_AI_VERSION, pixy_identity::APP_VERSION);
 }

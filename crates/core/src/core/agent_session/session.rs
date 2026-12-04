@@ -809,8 +809,7 @@ impl Inner {
     }
 
     pub(super) fn current_model(&self) -> Option<Arc<Model>> {
-        let model = self.agent.state().model;
-        (!(model.provider == "unknown" && model.id == "unknown")).then_some(model)
+        self.agent.selected_model()
     }
 
     pub(super) fn emit(&self, event: AgentSessionEvent) {
@@ -882,7 +881,7 @@ impl Inner {
     }
 
     pub(super) fn no_api_key_message(&self, provider: &str) -> String {
-        format_no_api_key_found_message(provider, Path::new(&self.docs.docs))
+        format_no_api_key_found_message(Some(provider), Path::new(&self.docs.docs))
     }
 
     pub(super) fn no_model_message(&self) -> String {

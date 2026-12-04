@@ -6,7 +6,7 @@ use percent_encoding::percent_decode;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::types::{ProviderHeaders, StreamError};
+use crate::types::{ProviderHeaders, StreamError, StreamErrorKind};
 
 pub type HttpHeaders = BTreeMap<String, String>;
 pub type HttpBody = Pin<Box<dyn Stream<Item = Result<Bytes, StreamError>> + Send>>;
@@ -590,7 +590,7 @@ async fn bounded<F: std::future::Future>(
     match limit {
         Some(limit) => tokio::time::timeout(limit, future)
             .await
-            .map_err(|_| StreamError::named("APIConnectionTimeoutError", "Request timed out.")),
+            .map_err(|_| request_timeout()),
         None => Ok(future.await),
     }
 }
@@ -606,7 +606,6 @@ async fn tunnel_send(
     use hyper_util::client::legacy::connect::{HttpConnector, proxy::Tunnel};
     use tower_service::Service;
 
-    let failure = |message: String| StreamError::named("APIConnectionError", message);
     let host = url
         .host_str()
         .ok_or_else(|| StreamError::named("TypeError", "Invalid URL"))?;
@@ -631,13 +630,13 @@ async fn tunnel_send(
     }
     let stream = bounded(idle_timeout, tunnel.call(target))
         .await?
-        .map_err(|error| failure(format!("Connection error.: {error}")))?;
+        .map_err(|error| StreamError::from_connection_cause(error, 0))?;
     let (mut sender, connection) = bounded(
         idle_timeout,
         hyper::client::conn::http1::handshake::<_, http_body_util::Full<Bytes>>(stream),
     )
     .await?
-    .map_err(|error| failure(format!("Connection error.: {error}")))?;
+    .map_err(|error| StreamError::from_connection_cause(error, 0))?;
     tokio::spawn(connection);
 
     let method = Method::from_bytes(request.method.as_bytes())
@@ -679,7 +678,7 @@ async fn tunnel_send(
         .map_err(|error| StreamError::new(error.to_string()))?;
     let response = bounded(idle_timeout, sender.send_request(outgoing))
         .await?
-        .map_err(|error| failure(format!("Connection error.: {error}")))?;
+        .map_err(|error| StreamError::from_connection_cause(error, 0))?;
     let status = response.status().as_u16();
     let mut headers = HttpHeaders::new();
     for (name, value) in response.headers() {
@@ -711,13 +710,7 @@ async fn tunnel_send(
                         Some(limit) => match tokio::time::timeout(limit, incoming.frame()).await {
                             Ok(frame) => frame,
                             Err(_) => {
-                                return Some((
-                                    Err(StreamError::named(
-                                        "APIConnectionTimeoutError",
-                                        "Request timed out.",
-                                    )),
-                                    (incoming, true),
-                                ));
+                                return Some((Err(request_timeout()), (incoming, true)));
                             }
                         },
                         None => incoming.frame().await,
@@ -726,10 +719,7 @@ async fn tunnel_send(
                         None => return None,
                         Some(Err(error)) => {
                             return Some((
-                                Err(StreamError::named(
-                                    "APIConnectionError",
-                                    format!("Connection error.: {error}"),
-                                )),
+                                Err(StreamError::from_connection_cause(error, 0)),
                                 (incoming, true),
                             ));
                         }
@@ -759,12 +749,8 @@ fn decode_body(encoding: Option<&str>, stream: HttpBody) -> HttpBody {
     let Some(encoding) = encoding else {
         return stream;
     };
-    let reader = StreamReader::new(
-        stream.map(|chunk| chunk.map_err(|error| std::io::Error::other(error.message))),
-    );
-    let failure = |error: std::io::Error| {
-        StreamError::named("APIConnectionError", format!("Connection error.: {error}"))
-    };
+    let reader = StreamReader::new(stream.map(|chunk| chunk.map_err(std::io::Error::other)));
+    let failure = |error: std::io::Error| StreamError::from_connection_cause(error, 0);
     if encoding == "zstd" {
         Box::pin(
             ReaderStream::new(ZstdDecoder::new(reader)).map(move |chunk| chunk.map_err(failure)),
@@ -881,35 +867,25 @@ impl Fetch for ReqwestFetch {
                     CrossOriginHeaders::DropMatching(&CREDENTIAL_HEADER_MARKERS),
                 );
             }
-            Err(StreamError::named(
-                "APIConnectionError",
-                "Connection error.: too many redirects",
+            Err(StreamError::from_connection_cause(
+                StreamError::new("too many redirects"),
+                0,
             ))
         })
     }
 }
 
 fn connection_error(error: reqwest::Error) -> StreamError {
-    use std::error::Error;
-
     if error.is_timeout() {
-        return StreamError::named("APIConnectionTimeoutError", "Request timed out.");
+        return request_timeout();
     }
 
-    let mut detail = error.source();
-    for _ in 0..4 {
-        let Some(next) = detail.and_then(Error::source) else {
-            break;
-        };
-        detail = Some(next);
-    }
-    StreamError::named(
-        "APIConnectionError",
-        detail.map_or_else(
-            || format!("Connection error.: {error}"),
-            |source| format!("Connection error.: {source}"),
-        ),
-    )
+    StreamError::from_connection_cause(error, 5)
+}
+
+pub(crate) fn request_timeout() -> StreamError {
+    StreamError::named("APIConnectionTimeoutError", "Request timed out.")
+        .with_kind(StreamErrorKind::Timeout)
 }
 
 pub(crate) const DEFAULT_TIMEOUT_MS: u64 = 600_000;

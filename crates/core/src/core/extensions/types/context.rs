@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::core::{
     model_resolver::ScopedModel, model_runtime::ModelRuntime, session_manager::SharedSession,
-    settings_schema::Settings,
+    settings_schema::Settings, tools::DEFAULT_PROMPT_TOOL_NAMES,
 };
 
 use super::super::runner::RunnerInner;
@@ -221,7 +221,7 @@ impl SystemPromptOptions {
     pub fn for_cwd(cwd: impl Into<PathBuf>) -> Self {
         Self {
             cwd: cwd.into(),
-            selected_tools: ["read", "bash", "edit", "write"].map(str::to_owned).into(),
+            selected_tools: DEFAULT_PROMPT_TOOL_NAMES.map(str::to_owned).into(),
             ..Self::default()
         }
     }

@@ -1,3 +1,4 @@
+use pixy_ai::types::CacheRetention;
 use serde_json::{Value, json};
 
 use crate::{
@@ -146,6 +147,66 @@ async fn preserves_default_proxy_behavior_with_mode() {
         assert!(key(&short).is_none(), "{mode:?}");
         assert_eq!(key(&long), Some(&json!("session-proxy")), "{mode:?}");
         assert_eq!(retention(&long), Some(&json!("24h")), "{mode:?}");
+    }
+}
+
+#[tokio::test]
+async fn selects_cache_keys_from_endpoint_and_compat_even_when_provider_conflicts() {
+    use CacheRetention::{Long, None as NoCache, Short};
+
+    for (provider, url, mode, retention, expected) in [
+        ("openai", "https://proxy.example/v1", "auto", Short, false),
+        ("openai", "https://proxy.example/v1", "auto", Long, true),
+        (
+            "openrouter",
+            "https://proxy.example/api.openai.com/v1",
+            "auto",
+            Short,
+            true,
+        ),
+        ("custom", "https://API.OPENAI.COM/v1", "auto", Short, false),
+        (
+            "together",
+            "https://api.together.xyz/v1",
+            "auto",
+            Long,
+            false,
+        ),
+        (
+            "together",
+            "https://api.together.xyz/v1",
+            "enabled",
+            Long,
+            true,
+        ),
+        (
+            "nvidia",
+            "https://api.openai.com/v1",
+            "disabled",
+            Long,
+            false,
+        ),
+        (
+            "openai",
+            "https://api.openai.com/v1",
+            "enabled",
+            NoCache,
+            false,
+        ),
+    ] {
+        let model = create_model(json!({
+            "provider": provider, "baseUrl": url, "compat": {"promptCacheKeyMode": mode},
+        }));
+        let outcome = capture(
+            json!({"sessionId": "affinity", "cacheRetention": retention}),
+            &model,
+        )
+        .await;
+        assert_eq!(
+            key(&outcome).and_then(Value::as_str),
+            expected.then_some("affinity"),
+            "{provider} {url} {mode} {retention:?}"
+        );
     }
 }
 

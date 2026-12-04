@@ -22,7 +22,7 @@ use pixy_core::core::{
         MessageEndEventResult, SessionBeforeTreeEvent,
     },
     messages::AgentMessage as CoreMessage,
-    model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath, StreamApi},
+    model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath},
     models_store::InMemoryCodingAgentModelsStore,
     provider_composer::ProviderConfigInput,
     resource_loader::{
@@ -320,10 +320,10 @@ async fn cancelling_a_prompt_during_input_hooks_does_not_block_tree_navigation()
 
 #[tokio::test]
 async fn catalog_models_of_every_ported_api_have_a_stream() {
-    for (api, expected) in [
-        ("google-generative-ai", StreamApi::GoogleGenerativeAi),
-        ("google-vertex", StreamApi::GoogleVertex),
-        ("mistral-conversations", StreamApi::MistralConversations),
+    for api in [
+        "google-generative-ai",
+        "google-vertex",
+        "mistral-conversations",
     ] {
         let dir = TempDir::new().unwrap();
         let env = SessionEnvironment::new(dir.path(), dir.path(), |_| None);
@@ -355,7 +355,7 @@ async fn catalog_models_of_every_ported_api_have_a_stream() {
             .prepare_request(model, SimpleStreamOptions::default(), None, None)
             .await
             .unwrap();
-        assert_eq!(request.api, expected);
+        assert_eq!(request.model.api, api);
     }
 }
 

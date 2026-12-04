@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use super::{
     extensions::{
-        DialogOptions, ExtensionRunner, ProjectTrustContext, ProjectTrustDecision,
-        ProjectTrustEvent, UiRequest, UiResponse, emit_project_trust_event,
+        DialogOptions, ExtensionRunner, ExtensionUIContext, ProjectTrustContext,
+        ProjectTrustDecision, ProjectTrustEvent, UiRequest, UiResponse, emit_project_trust_event,
     },
     session_environment::SessionEnvironment,
     settings_defaults,
@@ -59,17 +59,15 @@ fn format_project_trust_prompt(environment: &SessionEnvironment, cwd: &std::path
     )
 }
 
-async fn select_project_trust_option(
-    environment: &SessionEnvironment,
-    cwd: &std::path::Path,
-    context: &ProjectTrustContext,
-) -> Option<ProjectTrustOption> {
-    let options = get_project_trust_options(environment, cwd, true);
-    let ui = context.ui.as_ref()?;
+async fn prompt_project_trust_index(
+    ui: &dyn ExtensionUIContext,
+    title: String,
+    labels: Vec<String>,
+) -> Option<usize> {
     let response = ui
         .prompt(UiRequest::Select {
-            title: format_project_trust_prompt(environment, cwd),
-            options: options.iter().map(|option| option.label.clone()).collect(),
+            title,
+            options: labels.clone(),
             dialog: DialogOptions::default(),
         })
         .await
@@ -77,7 +75,23 @@ async fn select_project_trust_option(
     let UiResponse::Text(selected) = response else {
         return None;
     };
-    options.into_iter().find(|option| option.label == selected)
+    labels.iter().position(|label| *label == selected)
+}
+
+async fn select_project_trust_option(
+    environment: &SessionEnvironment,
+    cwd: &std::path::Path,
+    context: &ProjectTrustContext,
+) -> Option<ProjectTrustOption> {
+    let options = get_project_trust_options(environment, cwd, true);
+    let ui = context.ui.as_deref()?;
+    let index = prompt_project_trust_index(
+        ui,
+        format_project_trust_prompt(environment, cwd),
+        options.iter().map(|option| option.label.clone()).collect(),
+    )
+    .await?;
+    options.into_iter().nth(index)
 }
 
 pub async fn resolve_project_trusted(

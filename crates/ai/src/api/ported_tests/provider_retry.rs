@@ -294,3 +294,17 @@ async fn does_not_report_a_failure_after_the_request_was_aborted() {
     assert_eq!(result.err().expect("error").name, "AbortError");
     assert_eq!(reported.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn prefixes_http_body_errors_once_after_the_last_attempt() {
+    let fetch = Sequence::new(vec![(403, vec![])]);
+    let mut options = options(2, None, None);
+    options.error_prefix = Some("OpenAI API error");
+    let error = run(&fetch, options, None).await.expect_err("http error");
+    assert_eq!(error.name, "APIError");
+    assert_eq!(
+        error.message,
+        r#"OpenAI API error (403): {"message":"failed"}"#
+    );
+    assert_eq!(fetch.calls(), 1);
+}

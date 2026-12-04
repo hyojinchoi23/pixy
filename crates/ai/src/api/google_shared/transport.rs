@@ -9,7 +9,10 @@ use tokio_util::sync::CancellationToken;
 use super::GoogleApiError;
 use crate::{
     api::openai_responses_shared::json_stringify,
-    types::{Model, ProviderHeaders, StreamError, StreamOptions},
+    types::{
+        HttpErrorDisplay, Model, ProviderHeaders, StreamError, StreamErrorInfo, StreamErrorKind,
+        StreamOptions,
+    },
     utils::{
         http::{Fetch, HttpBody, HttpHeaders, HttpRequest, HttpResponse, apply_headers},
         identity::get_identity_headers,
@@ -249,22 +252,33 @@ pub(in crate::api) async fn send_request(
         .cloned()
         .unwrap_or_default();
     let text = read_text(&mut response, signal).await?;
-    let error_body = if content_type.contains("application/json") {
-        serde_json::from_str::<Value>(&text).map_err(|error| {
+    let api_error = (400..600).contains(&status);
+    let name = if api_error { "ApiError" } else { "Error" };
+    let error = if content_type.contains("application/json") {
+        let body = serde_json::from_str::<Value>(&text).map_err(|error| {
             StreamError::named("SyntaxError", format!("Unexpected token in JSON: {error}"))
-        })?
+        })?;
+        StreamError::named(name, json_stringify(&body))
     } else {
-        json!({ "error": { "message": text, "code": status, "status": status_text(status) } })
-    };
-    let message = json_stringify(&error_body);
-    if (400..600).contains(&status) {
-        Err(GoogleApiError {
-            error: StreamError::named("ApiError", message),
+        let body =
+            json!({ "error": { "message": text, "code": status, "status": status_text(status) } });
+        StreamError::named(name, json_stringify(&body)).with_info(StreamErrorInfo {
+            kind: match status {
+                408 => StreamErrorKind::Timeout,
+                429 => StreamErrorKind::Throttled,
+                _ => StreamErrorKind::Other,
+            },
             status: Some(status),
+            status_display: HttpErrorDisplay::Embedded,
+            detail: Some(json_stringify(&body["error"]["message"])),
+            prefixed: true,
+            ..StreamErrorInfo::default()
         })
-    } else {
-        Err(StreamError::new(message).into())
-    }
+    };
+    Err(GoogleApiError {
+        error,
+        status: api_error.then_some(status),
+    })
 }
 
 async fn read_text(

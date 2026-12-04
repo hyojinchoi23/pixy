@@ -8,6 +8,7 @@ use pixy_agent::{
     types::{AgentMessage, AgentToolResult, ThinkingLevel},
 };
 use pixy_ai::types::{AssistantMessageEvent, ImageContent, Message, StreamError};
+use serde::{Deserialize, de::value::StrDeserializer};
 use serde_json::Value;
 
 pub use crate::core::extensions::{AgentLoopDriver, LoopRequest};
@@ -303,26 +304,9 @@ impl AgentLoopDriver for DefaultAgentLoop {
 }
 
 pub fn thinking_level_name(level: ThinkingLevel) -> &'static str {
-    match level {
-        ThinkingLevel::Off => "off",
-        ThinkingLevel::Minimal => "minimal",
-        ThinkingLevel::Low => "low",
-        ThinkingLevel::Medium => "medium",
-        ThinkingLevel::High => "high",
-        ThinkingLevel::Xhigh => "xhigh",
-        ThinkingLevel::Max => "max",
-    }
+    level.wire_name()
 }
 
 pub fn parse_thinking_level(name: &str) -> Option<ThinkingLevel> {
-    Some(match name {
-        "off" => ThinkingLevel::Off,
-        "minimal" => ThinkingLevel::Minimal,
-        "low" => ThinkingLevel::Low,
-        "medium" => ThinkingLevel::Medium,
-        "high" => ThinkingLevel::High,
-        "xhigh" => ThinkingLevel::Xhigh,
-        "max" => ThinkingLevel::Max,
-        _ => return None,
-    })
+    ThinkingLevel::deserialize(StrDeserializer::<serde::de::value::Error>::new(name)).ok()
 }

@@ -1,4 +1,4 @@
-use crate::types::{AssistantContent, AssistantMessage, StopReason};
+use crate::types::{AssistantContent, AssistantMessage, StopReason, StreamError, StreamErrorKind};
 
 pub(crate) fn apply_openrouter_native_finish_reason(
     message: &mut AssistantMessage,
@@ -12,7 +12,17 @@ pub(crate) fn apply_openrouter_native_finish_reason(
     if message.stop_reason == StopReason::Error
         && let Some(error) = &mut message.error_message
     {
-        error.push_str(&format!(" (native_finish_reason: {native})"));
+        let suffix = format!(" (native_finish_reason: {native})");
+        error.push_str(&suffix);
+        if let Some(info) = &mut message.error_info {
+            let mut detail = info
+                .detail
+                .take()
+                .or_else(|| info.provider_code.clone())
+                .unwrap_or_default();
+            detail.push_str(&suffix);
+            info.detail = Some(detail);
+        }
     }
 }
 
@@ -26,9 +36,13 @@ pub(crate) fn flag_openrouter_empty_stop(message: &mut AssistantMessage, native:
         })
     {
         message.stop_reason = StopReason::Error;
-        message.error_message = Some(format!(
-            "OpenRouter returned an empty response (native_finish_reason: {native})"
-        ));
+        message.set_error(
+            StreamError::new(format!(
+                "OpenRouter returned an empty response (native_finish_reason: {native})"
+            ))
+            .with_provider_stop(native, &[])
+            .with_kind(StreamErrorKind::Retryable),
+        );
     }
 }
 

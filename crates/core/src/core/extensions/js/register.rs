@@ -317,6 +317,7 @@ fn blank_message(model: &Model) -> AssistantMessage {
         response_id: None,
         raw_stop_reason: None,
         error_message: None,
+        error_info: None,
         duration_ms: None,
         metadata: Map::new(),
     }

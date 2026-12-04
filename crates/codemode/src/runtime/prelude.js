@@ -1,4 +1,4 @@
-(function (bridge, toolsJson, globalsJson, storeJson) {
+(function (bridge, toolsJson, globalsJson, storeJson, stackFrames) {
 	"use strict";
 
 	// Freeze every object reachable from the built-in globals, plus the intrinsics that are only
@@ -118,7 +118,7 @@
 		const head = error.message ? error.name + ": " + error.message : String(error.name);
 		const frames =
 			typeof error.stack === "string"
-				? error.stack.split("\n").filter((line) => line.trim() && !line.includes("codemode-prelude.js"))
+				? stackFrames(error, error.stack)
 				: [];
 		return [head, ...frames].join("\n");
 	}

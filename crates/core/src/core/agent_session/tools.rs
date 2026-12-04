@@ -23,8 +23,12 @@ use crate::core::{
         build_normalized_system_prompt_sections, diff_system_prompt_sections,
         normalize_build_system_prompt_options,
     },
-    tools::{BashToolOptions, ReadToolOptions, ToolsOptions, create_all_tool_definitions},
+    tools::{
+        BashToolOptions, DEFAULT_ACTIVE_TOOL_NAMES, ReadToolOptions, ToolsOptions,
+        create_all_tool_definitions,
+    },
 };
+use crate::extensions::tool_search::tool::TOOL_SEARCH_TOOL_NAME;
 
 use super::{
     convert::current_sections,
@@ -109,7 +113,7 @@ impl Inner {
         match &self.allowed_tools {
             Some(allowed) if !allowed(name) && is_mcp_tool_name(name) => {
                 exposure_in(state, name) != ToolExposure::Direct
-                    && state.tool_registry.contains_key("tool_search")
+                    && state.tool_registry.contains_key(TOOL_SEARCH_TOOL_NAME)
             }
             _ => true,
         }
@@ -586,7 +590,7 @@ impl Inner {
         };
         let default_active: Vec<String> = match &self.base_tools_override {
             Some(override_tools) => override_tools.keys().cloned().collect(),
-            None => ["read", "bash", "edit", "write"].map(str::to_owned).into(),
+            None => DEFAULT_ACTIVE_TOOL_NAMES.map(str::to_owned).into(),
         };
         self.state.lock().base_tool_definitions = definitions;
         self.bind_extension_core().await;

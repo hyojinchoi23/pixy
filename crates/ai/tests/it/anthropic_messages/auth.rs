@@ -137,6 +137,7 @@ async fn resolves_oauth_shaped_key_and_normalizes_claude_code_names() {
     let (_, result) = run(&model, context_with(vec![user("hello")], tools), options).await;
     let request = &fetch.requests()[0];
     assert_eq!(request.headers["authorization"], "Bearer sk-ant-oat-test");
+    assert!(!request.headers.contains_key("x-api-key"));
     assert_eq!(request.headers["x-app"], "cli");
     assert_eq!(request.headers["user-agent"], "claude-cli/2.1.322");
     assert_eq!(
@@ -196,8 +197,9 @@ async fn respects_default_identity_and_explicit_header_replacement_or_suppressio
 
 #[tokio::test]
 async fn uses_copilot_bearer_vision_headers_and_adaptive_effort() {
-    let (fetch, options) = harness();
-    let mut model = model(json!({"forceAdaptiveThinking":true}));
+    let (fetch, mut options) = harness();
+    options.stream.session_id = Some("session".into());
+    let mut model = model(json!({"forceAdaptiveThinking":true,"sendSessionAffinityHeaders":true}));
     model.provider = "github-copilot".into();
     model.reasoning = true;
     model
@@ -209,11 +211,12 @@ async fn uses_copilot_bearer_vision_headers_and_adaptive_effort() {
         )],
         vec![],
     );
+    let model = Arc::new(model);
     let stream = anthropic_messages::stream_simple(
-        Arc::new(model),
-        transcript,
+        model.clone(),
+        transcript.clone(),
         SimpleStreamOptions {
-            stream: options.stream,
+            stream: options.stream.clone(),
             reasoning: Some(ThinkingLevel::High),
             ..Default::default()
         },
@@ -230,12 +233,22 @@ async fn uses_copilot_bearer_vision_headers_and_adaptive_effort() {
     assert_eq!(request.headers["copilot-vision-request"], "true");
     assert!(!request.headers.contains_key("x-api-key"));
     assert!(!request.headers.contains_key("anthropic-beta"));
+    assert!(!request.headers.contains_key("x-app"));
+    assert!(!request.headers.contains_key("x-session-affinity"));
     assert_eq!(request.body["thinking"]["type"], "adaptive");
     assert_eq!(request.body["output_config"]["effort"], "max");
     assert_eq!(
         request.body["messages"][0]["content"][0]["source"]["data"],
         "encoded"
     );
+
+    options.stream.api_key = Some("sk-ant-oat-test".into());
+    let (_, result) = run(&model, transcript, options).await;
+    assert_eq!(wire(&result)["stopReason"], "stop");
+    let request = &fetch.requests()[1];
+    assert_eq!(request.headers["authorization"], "Bearer sk-ant-oat-test");
+    assert!(!request.headers.contains_key("x-app"));
+    assert!(!request.headers.contains_key("anthropic-beta"));
 }
 
 const FEDERATION: &[(&str, &str)] = &[
@@ -318,33 +331,36 @@ async fn exchanges_and_reuses_federated_tokens_with_scoped_resources() {
         ("ANTHROPIC_WORKSPACE_ID", "workspace"),
         ("ANTHROPIC_SERVICE_ACCOUNT_ID", "sa"),
     ]));
-    let (fetch, mut options) = harness();
-    options.stream.api_key = None;
-    options.stream.auth = Some(models(settings));
-    let mut model = model(Value::Null);
-    model.base_url = "https://api.anthropic.com".into();
-    fetch.push(Reply {
-        status: 200,
-        headers: HttpHeaders::new(),
-        text: json!({"access_token":"federated-token","expires_in":3600}).to_string(),
-    });
-    for _ in 0..3 {
-        let (_, result) = run(&model, context(), options.clone()).await;
-        assert_eq!(wire(&result)["stopReason"], "stop", "{}", wire(&result));
-    }
-    let requests = fetch.requests();
-    assert_eq!(requests.len(), 4);
-    assert!(requests[0].url.ends_with("/v1/oauth/token"));
-    assert_eq!(
-        requests[0].body,
-        json!({"grant_type":"urn:ietf:params:oauth:grant-type:jwt-bearer",
-        "assertion":"header.payload.signature","federation_rule_id":"fdrl_test","organization_id":"org-test",
-        "workspace_id":"workspace","service_account_id":"sa"})
-    );
-    for request in &requests[1..] {
-        assert!(request.url.ends_with("/v1/messages?beta=true"));
-        assert_eq!(request.headers["authorization"], "Bearer federated-token");
-        assert_eq!(request.headers["anthropic-beta"], "oauth-2025-04-20");
+    let auth = models(settings);
+    for base_url in ["https://api.anthropic.com", "https://gateway.example.com"] {
+        let (fetch, mut options) = harness();
+        options.stream.api_key = None;
+        options.stream.auth = Some(auth.clone());
+        let mut model = model(Value::Null);
+        model.base_url = base_url.into();
+        fetch.push(Reply {
+            status: 200,
+            headers: HttpHeaders::new(),
+            text: json!({"access_token":"federated-token","expires_in":3600}).to_string(),
+        });
+        for _ in 0..3 {
+            let (_, result) = run(&model, context(), options.clone()).await;
+            assert_eq!(wire(&result)["stopReason"], "stop", "{}", wire(&result));
+        }
+        let requests = fetch.requests();
+        assert_eq!(requests.len(), 4);
+        assert_eq!(requests[0].url, format!("{base_url}/v1/oauth/token"));
+        assert_eq!(
+            requests[0].body,
+            json!({"grant_type":"urn:ietf:params:oauth:grant-type:jwt-bearer",
+            "assertion":"header.payload.signature","federation_rule_id":"fdrl_test","organization_id":"org-test",
+            "workspace_id":"workspace","service_account_id":"sa"})
+        );
+        for request in &requests[1..] {
+            assert_eq!(request.url, format!("{base_url}/v1/messages?beta=true"));
+            assert_eq!(request.headers["authorization"], "Bearer federated-token");
+            assert_eq!(request.headers["anthropic-beta"], "oauth-2025-04-20");
+        }
     }
 }
 
@@ -368,6 +384,7 @@ async fn skips_federation_for_explicit_auth_and_other_providers() {
     let (_, second) = run(&model, context(), options.clone()).await;
     assert_eq!(wire(&second)["stopReason"], "stop");
     assert_eq!(fetch.requests()[1].headers["x-api-key"], "explicit-key");
+    assert!(!fetch.requests()[1].headers.contains_key("authorization"));
     options.stream.api_key = None;
     model.provider = "gateway".into();
     let (_, missing) = run(&model, context(), options).await;

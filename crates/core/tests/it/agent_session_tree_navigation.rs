@@ -186,6 +186,32 @@ async fn should_attach_summary_to_selected_node_when_navigating_to_assistant_mes
 }
 
 #[tokio::test]
+async fn preserves_the_branch_error_when_the_stream_cannot_find_its_provider() {
+    let harness = harness_with(Vec::new()).await;
+    converse(&harness, &["first branch", "abandoned branch"]).await;
+    let target = entries_with_role(&harness, "user").remove(0);
+    let prior_leaf = leaf_id(&harness);
+    let provider = harness.model().provider.clone();
+    harness
+        .session
+        .model_runtime()
+        .lock()
+        .unregister_provider(&provider);
+
+    let error = harness
+        .session
+        .navigate_tree(&id_of(&target), summarize())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        format!("Branch summarization failed: Unknown provider: {provider}")
+    );
+    assert_eq!(leaf_id(&harness), prior_leaf);
+    assert!(!harness.event_names().contains(&"auto_retry_start"));
+}
+
+#[tokio::test]
 async fn should_handle_abort_during_summarization() {
     let harness = harness_with(Vec::new()).await;
     converse(&harness, &["Tell me about something", "Continue"]).await;

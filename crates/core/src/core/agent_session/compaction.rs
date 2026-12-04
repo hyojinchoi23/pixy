@@ -5,8 +5,8 @@ use pixy_agent::types::AgentMessage;
 use pixy_ai::{
     auth::resolve::AuthResolutionOverrides,
     types::{
-        AssistantMessage, Message, Model, ProviderEnv, ProviderHeaders, StopReason, ThinkingLevel,
-        Usage,
+        AssistantMessage, Message, Model, ProviderEnv, ProviderHeaders, RequestAuthErrorKind,
+        StopReason, StreamErrorInfo, ThinkingLevel, Usage,
     },
     utils::{
         overflow::{is_context_overflow, is_recoverable_length},
@@ -18,9 +18,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::core::{
     compaction::{
-        AssistantRetry, CompactionPreparation, CompactionResult, CompactionSettings,
-        SummarizationOptions, calculate_context_tokens, compact, estimate_context_tokens,
-        estimate_projected_context_tokens, estimate_tokens, prepare_compaction, should_compact,
+        AssistantRetry, CompactionError, CompactionPreparation, CompactionResult,
+        CompactionSettings, SummarizationOptions, calculate_context_tokens, compact,
+        estimate_context_tokens, estimate_projected_context_tokens, estimate_tokens,
+        prepare_compaction, should_compact,
     },
     extensions::{
         CompactionReason, ModelRouteReason, SessionBeforeCompactEvent, SessionCompactEvent,
@@ -459,19 +460,36 @@ impl Inner {
         }
     }
 
-    pub(super) fn summarization_failure_message(&self, provider: &str, message: String) -> String {
-        if message.contains("authHeader requires a resolved API key") {
-            return self.no_api_key_message(provider);
-        }
-        if message.contains("Provider is not configured") || message.contains("Unknown provider") {
-            if self.model_runtime.lock().is_using_oauth(provider) {
-                return format!(
-                    "Authentication failed for \"{provider}\". Credentials may have expired or network is unavailable. Run '/login {provider}' to re-authenticate."
-                );
+    pub(super) fn summarization_failure_message(
+        &self,
+        provider: &str,
+        error_info: Option<&StreamErrorInfo>,
+        message: String,
+    ) -> String {
+        match error_info.and_then(|info| info.request_auth_error) {
+            Some(RequestAuthErrorKind::MissingResolvedKey) => {
+                return self.no_api_key_message(provider);
             }
-            return self.no_api_key_message(provider);
+            Some(
+                RequestAuthErrorKind::ProviderNotConfigured | RequestAuthErrorKind::UnknownProvider,
+            ) => {}
+            None => {
+                if message.contains("authHeader requires a resolved API key") {
+                    return self.no_api_key_message(provider);
+                }
+                if !(message.contains("Provider is not configured")
+                    || message.contains("Unknown provider"))
+                {
+                    return message;
+                }
+            }
         }
-        message
+        if self.model_runtime.lock().is_using_oauth(provider) {
+            return format!(
+                "Authentication failed for \"{provider}\". Credentials may have expired or network is unavailable. Run '/login {provider}' to re-authenticate."
+            );
+        }
+        self.no_api_key_message(provider)
     }
 
     async fn run_default_compaction(
@@ -509,9 +527,14 @@ impl Inner {
                 if signal.is_cancelled() {
                     CompactionFailure::Cancelled
                 } else {
-                    CompactionFailure::Failed(
-                        self.summarization_failure_message(&model.provider, error.to_string()),
-                    )
+                    CompactionFailure::Failed(self.summarization_failure_message(
+                        &model.provider,
+                        match &error {
+                            CompactionError::Stream(error) => error.error_info.as_deref(),
+                            CompactionError::Message(_) => None,
+                        },
+                        error.to_string(),
+                    ))
                 }
             })
     }

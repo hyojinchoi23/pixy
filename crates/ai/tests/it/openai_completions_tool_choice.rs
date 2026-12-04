@@ -745,18 +745,34 @@ async fn normalizes_open_code_go_reasoning_deltas_to_reasoning_content_for_repla
     let mut value = model_value(&builtin("opencode-go", "kimi-k3"));
     value["api"] = json!("openai-completions");
     value.as_object_mut().expect("model").remove("compat");
+    let model = model(value);
     let outcome = with_chunks(
-        &model(value),
+        &model,
         with_tools("Use reasoning.", vec![]),
         vec![json!({
             "id": "chatcmpl-opencode-go-reasoning",
-            "choices": [{"delta": {"reasoning": "think"}, "finish_reason": "stop"}],
+            "choices": [{"delta": {"reasoning": "think", "content": "answer"}, "finish_reason": "stop"}],
         })],
     )
     .await;
     assert_eq!(
         outcome.message["content"],
-        json!([{"type": "thinking", "thinking": "think", "thinkingSignature": "reasoning_content"}])
+        json!([
+            {"type": "thinking", "thinking": "think", "thinkingSignature": "reasoning_content"},
+            {"type": "text", "text": "answer"},
+        ])
+    );
+    let replay = context(
+        vec![
+            message(outcome.message),
+            message(json!({"role": "user", "content": "Continue."})),
+        ],
+        vec![],
+    );
+    let follow_up = run_simple(&model, replay, json!({}), ok_script()).await;
+    assert_eq!(
+        follow_up.request().body["messages"][0],
+        json!({"role": "assistant", "content": "answer", "reasoning_content": "think"})
     );
 }
 

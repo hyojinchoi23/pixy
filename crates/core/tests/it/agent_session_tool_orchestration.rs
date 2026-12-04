@@ -104,6 +104,39 @@ pub(crate) fn orchestrator() -> crate::session_support::Factory {
 }
 
 #[tokio::test]
+async fn sends_default_builtin_tools_to_the_model_in_order() {
+    let harness = create_harness(HarnessOptions {
+        uses_default_tools: true,
+        ..Default::default()
+    })
+    .await;
+    let request_tools = Arc::new(Mutex::new(Vec::new()));
+    let sink = request_tools.clone();
+    harness.set_responses(vec![FauxResponseStep::Factory(Arc::new(move |request| {
+        let sink = sink.clone();
+        Box::pin(async move {
+            sink.lock().extend(
+                get_current_tools(request.context.messages.iter())
+                    .iter()
+                    .map(|tool| tool.name.clone()),
+            );
+            Ok(faux_assistant_message(
+                "done",
+                FauxAssistantMessageOptions::default(),
+            ))
+        })
+    }))]);
+
+    harness
+        .session
+        .prompt("go", PromptOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(*request_tools.lock(), ["read", "bash", "edit", "write"]);
+}
+
+#[tokio::test]
 async fn supports_tools_that_call_other_tools_under_any_name_through_the_extension_api() {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let recorded = calls.clone();

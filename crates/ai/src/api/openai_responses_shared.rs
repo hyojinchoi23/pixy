@@ -11,7 +11,7 @@ use crate::{
         constrained_sampling::{resolve_grammar, strict_tool_parameters},
         transform_messages::transform_messages_with,
     },
-    providers::compat_schema::OpenAICompletionsCompat,
+    providers::compat_schema::{HistoryCompat, OpenAICompletionsCompat, ResponsesToolCallIds},
     types::{
         AssistantContent, AssistantMessage, Content, ImageContent, InputContent, InputModality,
         Message, Model, StreamError, Tool, TranscriptContext,
@@ -34,6 +34,7 @@ pub(super) struct ResponsesCompat<'a> {
     pub mid_effort: bool,
     pub long_cache: bool,
     pub explicit_cache: bool,
+    tool_call_ids: ResponsesToolCallIds,
 }
 
 impl<'a> ResponsesCompat<'a> {
@@ -41,6 +42,7 @@ impl<'a> ResponsesCompat<'a> {
         let flags = model.compat.as_ref();
         Self {
             flags,
+            tool_call_ids: HistoryCompat::for_provider(&model.provider).responses_tool_call_ids,
             mid_convo: flags
                 .and_then(|c| c.supports_mid_convo_system_messages)
                 .unwrap_or(false),
@@ -112,7 +114,9 @@ pub(super) fn prepare_responses_prompt(
     let mut declared_additional = false;
     let mut message_index = 0;
     let mut system_index = 0;
-    let messages = transform_messages_with(&context.messages, model, normalize_tool_call_id);
+    let messages = transform_messages_with(&context.messages, model, |id, model, source| {
+        normalize_tool_call_id(id, model, source, compat.tool_call_ids)
+    });
 
     for (source_index, message) in messages.iter().enumerate() {
         let leading = source_index == 0 && matches!(message, Message::System(_));
@@ -303,14 +307,15 @@ fn normalize_id_part(id: &str) -> String {
         .into()
 }
 
-fn normalize_tool_call_id(id: &str, model: &Model, source: &AssistantMessage) -> String {
+fn normalize_tool_call_id(
+    id: &str,
+    model: &Model,
+    source: &AssistantMessage,
+    policy: ResponsesToolCallIds,
+) -> String {
     let mut parts = id.split('|');
     let call = normalize_id_part(parts.next().unwrap_or_default());
-    if !(matches!(
-        model.provider.as_str(),
-        "openai" | "openai-codex" | "opencode"
-    ) || (model.provider == "azure" && model.api == "azure-openai-responses"))
-    {
+    if !policy.uses_separate_item_id(&model.api) {
         return normalize_id_part(id);
     }
     let Some(item) = parts.next() else {

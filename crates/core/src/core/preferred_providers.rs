@@ -1,24 +1,21 @@
 use std::cmp::Ordering;
 
-/// Ids of the preferred partner providers, most preferred first.
-pub const PREFERRED_PROVIDER_IDS: [&str; 1] = ["openrouter"];
+use pixy_ai::providers::registration::builtin_provider;
 
 pub fn is_preferred_provider(provider_id: &str) -> bool {
-    PREFERRED_PROVIDER_IDS.contains(&provider_id)
+    preferred_rank(provider_id).is_some()
 }
 
 /// Orders providers: preferred partners first, in their order, then all others alphabetically by name.
 pub fn compare_providers(a: (&str, &str), b: (&str, &str)) -> Ordering {
     preferred_rank(a.0)
-        .cmp(&preferred_rank(b.0))
+        .unwrap_or(usize::MAX)
+        .cmp(&preferred_rank(b.0).unwrap_or(usize::MAX))
         .then_with(|| locale_compare(a.1, b.1))
 }
 
-fn preferred_rank(provider_id: &str) -> usize {
-    PREFERRED_PROVIDER_IDS
-        .iter()
-        .position(|id| *id == provider_id)
-        .unwrap_or(PREFERRED_PROVIDER_IDS.len())
+fn preferred_rank(provider_id: &str) -> Option<usize> {
+    builtin_provider(provider_id)?.preferred_rank()
 }
 
 fn locale_compare(a: &str, b: &str) -> Ordering {

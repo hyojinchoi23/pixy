@@ -69,7 +69,7 @@ pub struct BranchSummaryResult {
     pub read_files: Option<Vec<String>>,
     pub modified_files: Option<Vec<String>>,
     pub aborted: bool,
-    pub error: Option<String>,
+    pub error: Option<StreamError>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -366,7 +366,9 @@ pub async fn generate_branch_summary(
     }
     if has_tool_call(&response.content) {
         return Ok(BranchSummaryResult {
-            error: Some("Branch summarization attempted to call a tool".to_owned()),
+            error: Some(StreamError::new(
+                "Branch summarization attempted to call a tool",
+            )),
             ..Default::default()
         });
     }

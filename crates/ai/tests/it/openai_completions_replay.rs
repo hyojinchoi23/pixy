@@ -38,6 +38,36 @@ fn gpt_4o_mini(compat: Value) -> pixy_ai::types::Model {
     model(value)
 }
 
+#[tokio::test]
+async fn limits_plain_tool_call_ids_only_when_importing_history_into_openai() {
+    let full = "call_0123456789012345678901234567890123456789";
+    let limited = "call_01234567890123456789012345678901234";
+    let openai = gpt_4o_mini(Value::Null);
+    let mut custom = openai.clone();
+    custom.provider = "custom".into();
+    for (target, source_model, expected) in [
+        (&openai, "source-model", limited),
+        (&openai, openai.id.as_str(), full),
+        (&custom, "source-model", full),
+    ] {
+        let context = transcript(vec![
+            assistant(
+                json!([{"type": "toolCall", "id": full, "name": "lookup", "arguments": {}}]),
+                "openai",
+                source_model,
+                "toolUse",
+                1,
+            ),
+            json!({"role": "toolResult", "toolCallId": full, "toolName": "lookup",
+                "content": [{"type": "text", "text": "found"}], "isError": false, "timestamp": 2}),
+        ]);
+        let outcome = run_stream(target, context, json!({}), ok_script()).await;
+        let messages = &outcome.request().body["messages"];
+        assert_eq!(messages[0]["tool_calls"][0]["id"], expected);
+        assert_eq!(messages[1]["tool_call_id"], expected);
+    }
+}
+
 fn thinking_model() -> pixy_ai::types::Model {
     completions_model(json!({
         "id": "repro-model", "name": "Repro Model", "provider": "repro-provider",

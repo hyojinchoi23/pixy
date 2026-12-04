@@ -219,7 +219,7 @@ fn pixy_uses_product_defaults_with_or_without_a_manifest() {
         r#"{"name":"upstream","version":"1.2.3","piConfig":{"name":"legacy","configDir":".legacy"}}"#,
     )
     .unwrap();
-    assert_eq!(manifest.version(), "1.2.3");
+    let version = built_in.version().to_owned();
     for (config, package) in [
         (built_in, APP_PACKAGE_NAME),
         (manifest, "upstream"),
@@ -232,6 +232,7 @@ fn pixy_uses_product_defaults_with_or_without_a_manifest() {
             "acme-agent",
         ),
     ] {
+        assert_eq!(config.version(), version);
         assert_eq!(config.package_name(), package);
         assert_eq!(config.app_name(), APP_NAME);
         assert_eq!(config.app_title(), APP_DISPLAY_NAME);

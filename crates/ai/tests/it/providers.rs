@@ -15,7 +15,11 @@ use pixy_ai::{
     },
     models::{
         CreateModelsOptions, CreateProviderOptions, ModelsRefreshOptions, ModelsRequestTransforms,
-        ProviderApis, create_models, create_provider, get_supported_thinking_levels,
+        ProviderApis, ProviderStreams, create_models, create_provider,
+        get_supported_thinking_levels,
+    },
+    models_generated::{
+        builtin_catalog, builtin_provider_ids, is_copilot_catalog_key, provider_catalog,
     },
     models_store::{InMemoryModelsStore, ModelsStore},
     providers::{
@@ -30,6 +34,7 @@ use pixy_ai::{
         cloudflare_workers_ai::cloudflare_workers_ai_provider,
         faux::{faux_assistant_message, faux_provider},
         google_vertex::google_vertex_provider,
+        registration::builtin_provider,
     },
     types::{AnyModel, Model, ProviderEnv, SimpleStreamOptions, ThinkingLevel},
 };
@@ -67,6 +72,187 @@ fn interaction(
         },
         notify: move |event| events.lock().expect("events").push(event),
     }
+}
+
+#[test]
+fn builtin_catalog_preserves_provider_order() {
+    let expected = [
+        "amazon-bedrock",
+        "ant-ling",
+        "anthropic",
+        "azure",
+        "baseten",
+        "cerebras",
+        "cloudflare-ai-gateway",
+        "cloudflare-workers-ai",
+        "deepseek",
+        "fireworks",
+        "github-copilot",
+        "google-vertex",
+        "google",
+        "groq",
+        "huggingface",
+        "kimi-coding",
+        "meta",
+        "minimax-cn",
+        "minimax",
+        "mistral",
+        "moonshotai-cn",
+        "moonshotai",
+        "nvidia",
+        "openai-codex",
+        "openai",
+        "opencode-go",
+        "opencode",
+        "openrouter",
+        "qwen-token-plan-cn",
+        "qwen-token-plan-individual-cn",
+        "qwen-token-plan-individual",
+        "qwen-token-plan",
+        "together",
+        "typesafe",
+        "vercel-ai-gateway",
+        "xai",
+        "xiaomi-token-plan-ams",
+        "xiaomi-token-plan-cn",
+        "xiaomi-token-plan-sgp",
+        "xiaomi",
+        "zai-coding-cn",
+        "zai",
+    ];
+    assert_eq!(builtin_provider_ids(), expected);
+    assert_eq!(get_builtin_providers(), expected);
+    assert_eq!(
+        builtin_catalog()
+            .unwrap()
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        expected
+    );
+}
+
+#[test]
+fn builtin_factories_preserve_provider_order_and_display_names() {
+    let expected = [
+        ("amazon-bedrock", "Amazon Bedrock"),
+        ("ant-ling", "Ant Ling"),
+        ("anthropic", "Anthropic"),
+        ("azure", "Azure"),
+        ("baseten", "Baseten"),
+        ("cerebras", "Cerebras"),
+        ("cloudflare-ai-gateway", "Cloudflare AI Gateway"),
+        ("cloudflare-workers-ai", "Cloudflare Workers AI"),
+        ("deepseek", "DeepSeek"),
+        ("fireworks", "Fireworks"),
+        ("github-copilot", "GitHub Copilot"),
+        ("google", "Google"),
+        ("google-vertex", "Google Vertex AI"),
+        ("groq", "Groq"),
+        ("huggingface", "Hugging Face"),
+        ("kimi-coding", "Kimi For Coding"),
+        ("meta", "Meta"),
+        ("minimax", "MiniMax"),
+        ("minimax-cn", "MiniMax CN"),
+        ("mistral", "Mistral"),
+        ("moonshotai", "Moonshot AI"),
+        ("moonshotai-cn", "Moonshot AI CN"),
+        ("nvidia", "NVIDIA"),
+        ("openai", "OpenAI"),
+        ("openai-codex", "OpenAI Codex"),
+        ("opencode", "OpenCode Zen"),
+        ("opencode-go", "OpenCode Go"),
+        ("openrouter", "OpenRouter"),
+        ("qwen-token-plan", "Qwen Token Plan Team"),
+        ("qwen-token-plan-cn", "Qwen Token Plan Team CN"),
+        ("qwen-token-plan-individual", "Qwen Token Plan Individual"),
+        (
+            "qwen-token-plan-individual-cn",
+            "Qwen Token Plan Individual CN",
+        ),
+        ("together", "Together"),
+        ("typesafe", "TypeSafe"),
+        ("vercel-ai-gateway", "Vercel AI Gateway"),
+        ("xai", "xAI"),
+        ("xiaomi", "Xiaomi"),
+        ("xiaomi-token-plan-ams", "Xiaomi Token Plan AMS"),
+        ("xiaomi-token-plan-cn", "Xiaomi Token Plan CN"),
+        ("xiaomi-token-plan-sgp", "Xiaomi Token Plan SGP"),
+        ("zai", "Z.AI"),
+        ("zai-coding-cn", "Z.AI Coding CN"),
+    ];
+    for providers in [
+        builtin_providers(FakeContext::new(&[], &[])),
+        builtin_models(CreateModelsOptions::default()).get_providers(),
+    ] {
+        let actual: Vec<_> = providers
+            .iter()
+            .map(|provider| (provider.id(), provider.name()))
+            .collect();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn copilot_catalog_keys_are_distinct_from_model_ids() {
+    assert!(is_copilot_catalog_key("chat:gpt-6.1-sol"));
+    assert!(!is_copilot_catalog_key("gpt-6.1-sol"));
+    assert!(get_builtin_model("github-copilot", "chat:gpt-6.1-sol").is_none());
+    assert_eq!(builtin("github-copilot", "gpt-6.1-sol").id, "gpt-6.1-sol");
+
+    assert!(is_copilot_catalog_key("classifier:microsoft-decision-1"));
+    assert!(!is_copilot_catalog_key("microsoft-decision-1"));
+    assert!(
+        get_builtin_classifier_model("github-copilot", "classifier:microsoft-decision-1").is_none()
+    );
+    assert_eq!(
+        get_builtin_classifier_model("github-copilot", "microsoft-decision-1")
+            .unwrap()
+            .id,
+        "microsoft-decision-1"
+    );
+}
+
+#[test]
+fn builtin_registration_links_provider_ids_to_their_catalog_and_factory() {
+    let context = FakeContext::new(&[], &[]);
+    for id in builtin_provider_ids() {
+        let registration = builtin_provider(id).unwrap();
+        assert_eq!(registration.id(), id);
+        assert!(std::ptr::eq(
+            registration.catalog().unwrap(),
+            provider_catalog(id).unwrap()
+        ));
+        assert_eq!(registration.create(context.clone()).id(), id);
+    }
+    assert!(builtin_provider("radius").is_none());
+    assert!(builtin_provider("not-a-provider").is_none());
+}
+
+#[test]
+fn builtin_registration_reuses_oauth_and_stream_dispatch() {
+    let registration = builtin_provider("github-copilot").unwrap();
+    let context = FakeContext::new(&[], &[]);
+    let oauth = registration.oauth(context.clone()).unwrap();
+    assert_eq!(oauth.name(), "GitHub Copilot");
+    assert!(oauth.is_subscription());
+    assert!(
+        builtin_provider("google")
+            .unwrap()
+            .oauth(context.clone())
+            .is_none()
+    );
+
+    let model = api_model("unknown-api", "github-copilot", "test-model");
+    let error = registration
+        .streams(context)
+        .stream_simple(model, Default::default(), Default::default())
+        .err()
+        .unwrap();
+    assert_eq!(
+        error.to_string(),
+        "Provider github-copilot has no API implementation for \"unknown-api\""
+    );
 }
 
 #[test]

@@ -55,6 +55,24 @@ fn expect_anthropic_cache_markers(params: &Value) {
 }
 
 #[tokio::test]
+async fn captures_copilot_completions_dynamic_headers_before_request_overrides() {
+    let model = completions_model(json!({
+        "provider": "github-copilot", "headers": {"x-initiator": "model"},
+    }));
+    let outcome = run_stream(
+        &model,
+        context(vec![message(user("Hello"))], vec![]),
+        json!({"headers": {"openai-intent": "override"}}),
+        ok_script(),
+    )
+    .await;
+    assert_eq!(outcome.requests.len(), 1);
+    assert_eq!(outcome.header("x-initiator"), Some("user"));
+    assert_eq!(outcome.header("openai-intent"), Some("override"));
+    assert_eq!(outcome.header("copilot-vision-request"), None);
+}
+
+#[tokio::test]
 async fn applies_anthropic_style_cache_markers_when_model_compat_enables_them() {
     let outcome = run_stream(
         &cache_model(),
@@ -77,6 +95,103 @@ async fn preserves_anthropic_style_cache_markers_for_open_router_anthropic_batch
     )
     .await;
     expect_anthropic_cache_markers(&outcome.payload);
+}
+
+#[tokio::test]
+async fn captures_cache_and_affinity_for_registered_and_custom_completions_targets() {
+    let openrouter_headers = &["x-session-id"][..];
+    let request_id_headers = &["x-client-request-id", "x-session-affinity"][..];
+    for (provider, base_url, id, compat, cache_control, cache_key, headers) in [
+        (
+            "openrouter",
+            "https://proxy.example/v1",
+            "anthropic/claude",
+            json!(null),
+            true,
+            true,
+            openrouter_headers,
+        ),
+        (
+            "openrouter",
+            "https://proxy.example/v1",
+            "other/claude",
+            json!(null),
+            false,
+            true,
+            openrouter_headers,
+        ),
+        (
+            "custom",
+            "https://proxy.example/openrouter.ai/v1",
+            "anthropic/claude",
+            json!(null),
+            false,
+            true,
+            openrouter_headers,
+        ),
+        (
+            "openrouter",
+            "https://proxy.example/v1",
+            "anthropic/claude",
+            json!({
+                "cacheControlFormat": "custom", "promptCacheKeyMode": "disabled",
+                "sessionAffinityFormat": "custom",
+            }),
+            false,
+            false,
+            request_id_headers,
+        ),
+        (
+            "custom",
+            "https://proxy.example/v1",
+            "other/claude",
+            json!({
+                "cacheControlFormat": "anthropic", "sendSessionAffinityHeaders": true,
+                "sessionAffinityFormat": "openrouter",
+            }),
+            true,
+            true,
+            openrouter_headers,
+        ),
+    ] {
+        let model = completions_model(json!({
+            "provider": provider, "baseUrl": base_url, "id": id, "compat": compat,
+        }));
+        let outcome = run_stream(
+            &model,
+            tool_context(vec![user("Hello")]),
+            json!({"cacheRetention": "long", "sessionId": "affinity"}),
+            ok_script(),
+        )
+        .await;
+        let body = &outcome.request().body;
+        let expected = cache_control.then(|| json!({"type": "ephemeral", "ttl": "1h"}));
+        for part in [
+            &body["messages"][0]["content"][0],
+            &body["messages"][1]["content"][0],
+            &body["tools"][0],
+        ] {
+            assert_eq!(part.get("cache_control"), expected.as_ref(), "{model:?}");
+        }
+        assert_eq!(
+            body.get("prompt_cache_key").and_then(Value::as_str),
+            cache_key.then_some("affinity"),
+            "{model:?}"
+        );
+        assert_eq!(body["prompt_cache_retention"], "24h", "{model:?}");
+        for header in [
+            "session_id",
+            "x-session-id",
+            "x-client-request-id",
+            "x-session-affinity",
+        ] {
+            assert_eq!(
+                outcome.header(header),
+                headers.contains(&header).then_some("affinity"),
+                "{model:?}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

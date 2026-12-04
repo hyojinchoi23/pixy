@@ -477,16 +477,62 @@ async fn does_not_store_aborted_incomplete_refused_or_fallback_replies() {
 
 #[tokio::test]
 async fn uses_threads_for_anthropic_endpoints_with_caching_enabled() {
-    for (disable_cache, on_anthropic, expected) in [
-        (false, true, true),
-        (true, true, false),
-        (false, false, false),
+    for (provider, base_url, supports_threads, disable_cache, expected) in [
+        ("anthropic", "https://api.anthropic.com", None, false, true),
+        (
+            "anthropic",
+            "https://api.anthropic.com",
+            Some(false),
+            false,
+            false,
+        ),
+        (
+            "anthropic",
+            "https://gateway.example.com",
+            None,
+            false,
+            false,
+        ),
+        (
+            "anthropic",
+            "https://gateway.example.com",
+            Some(true),
+            false,
+            true,
+        ),
+        (
+            "anthropic-alias",
+            "https://api.anthropic.com",
+            None,
+            false,
+            true,
+        ),
+        (
+            "anthropic-alias",
+            "https://api.anthropic.com",
+            None,
+            true,
+            false,
+        ),
+        (
+            "anthropic-alias",
+            "https://gateway.example.com",
+            None,
+            false,
+            false,
+        ),
+        (
+            "anthropic-alias",
+            "https://gateway.example.com/api.anthropic.com",
+            None,
+            false,
+            true,
+        ),
     ] {
-        let (mut model, fetch, mut options) = threaded(Value::Null);
-        model.provider = "anthropic-alias".into();
-        if !on_anthropic {
-            model.base_url = "https://gateway.example.com".into();
-        }
+        let (mut model, fetch, mut options) =
+            threaded(json!({"supportsMessageThreads": supports_threads}));
+        model.provider = provider.into();
+        model.base_url = base_url.into();
         if disable_cache {
             options.stream.cache_retention = Some(CacheRetention::None);
         }

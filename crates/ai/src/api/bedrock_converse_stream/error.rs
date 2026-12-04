@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::{
-    types::{AssistantMessage, StreamError},
+    types::{AssistantMessage, HttpErrorDisplay, StreamError, StreamErrorInfo, StreamErrorKind},
     utils::{error_body::truncate_error_text, event_stream::now_ms},
 };
 
@@ -19,6 +19,7 @@ pub(super) struct BedrockError {
     pub status: Option<u16>,
     pub request_id: Option<String>,
     pub raw_body: Option<String>,
+    pub(super) error_info: Option<Box<StreamErrorInfo>>,
 }
 
 impl BedrockError {
@@ -41,35 +42,64 @@ impl BedrockError {
 
     pub fn aborted() -> Self {
         Self {
-            name: "AbortError".into(),
-            message: "Request aborted".into(),
-            ..Self::default()
+            error_info: Some(Box::new(StreamErrorInfo {
+                kind: StreamErrorKind::Aborted,
+                ..StreamErrorInfo::default()
+            })),
+            ..Self::plain("Request aborted")
         }
     }
 
-    pub fn format(&self) -> String {
-        let core = match (&self.raw_body, self.status) {
-            (Some(body), Some(status)) => format!("{status}: {body}"),
-            _ => self.message.clone(),
-        };
-        let hint = if core.to_ascii_lowercase().contains("data retention mode") {
+    pub fn into_stream_error(self) -> StreamError {
+        let detail = self.raw_body.as_deref().unwrap_or(&self.message);
+        let hint = if detail.to_ascii_lowercase().contains("data retention mode") {
             format!(" See {DATA_RETENTION_DOCS_URL} for supported data retention modes.")
         } else {
             String::new()
         };
         if self.service {
-            let prefix = match self.name.as_str() {
-                "InternalServerException" => "Internal server error",
-                "ModelStreamErrorException" => "Model stream error",
-                "ValidationException" => "Validation error",
-                "ThrottlingException" => "Throttling error",
-                "ServiceUnavailableException" => "Service unavailable",
-                other => other,
+            let translated = match self.name.as_str() {
+                "InternalServerException" => {
+                    Some(("Internal server error", StreamErrorKind::Retryable))
+                }
+                "ModelStreamErrorException" => Some(("Model stream error", StreamErrorKind::Other)),
+                "ValidationException" => Some(("Validation error", StreamErrorKind::Other)),
+                "ThrottlingException" => Some(("Throttling error", StreamErrorKind::Throttled)),
+                "ServiceUnavailableException" => {
+                    Some(("Service unavailable", StreamErrorKind::Unavailable))
+                }
+                _ => None,
             };
-            format!("{prefix}: {core}{hint}")
-        } else {
-            format!("{core}{hint}")
+            let (prefix, kind) = translated.unwrap_or((&self.name, StreamErrorKind::Other));
+            let message = format!("{prefix}: {detail}{hint}");
+            let detail = if translated.is_some() {
+                detail.to_owned()
+            } else {
+                format!("{prefix}: {detail}")
+            };
+            return StreamError::new(message).with_info(StreamErrorInfo {
+                kind,
+                status: self.status,
+                provider_code: Some(self.name),
+                detail: Some(detail),
+                prefixed: translated.is_some(),
+                ..StreamErrorInfo::default()
+            });
         }
+        if let (Some(body), Some(status)) = (self.raw_body, self.status) {
+            return StreamError::new(format!("{status}: {body}{hint}")).with_info(
+                StreamErrorInfo {
+                    status: Some(status),
+                    status_display: HttpErrorDisplay::Status,
+                    detail: Some(body),
+                    prefixed: true,
+                    ..StreamErrorInfo::default()
+                },
+            );
+        }
+        let mut error = StreamError::new(format!("{}{hint}", self.message));
+        error.error_info = self.error_info;
+        error
     }
 
     pub fn is_retryable(&self) -> bool {
@@ -90,6 +120,12 @@ impl BedrockError {
             "TransactionInProgressException",
         ];
         THROTTLING.contains(&self.name.as_str())
+            || self.error_info.as_ref().is_some_and(|info| {
+                matches!(
+                    info.kind,
+                    StreamErrorKind::Connection | StreamErrorKind::Timeout
+                )
+            })
             || matches!(self.status, Some(429 | 500 | 502 | 503 | 504))
             || matches!(
                 self.name.as_str(),
@@ -147,6 +183,7 @@ impl BedrockError {
             status: Some(status),
             request_id,
             raw_body: None,
+            error_info: None,
         }
     }
 
@@ -182,6 +219,7 @@ impl From<StreamError> for BedrockError {
         Self {
             name: error.name,
             message: error.message,
+            error_info: error.error_info,
             ..Self::default()
         }
     }

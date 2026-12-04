@@ -233,6 +233,54 @@ async fn lists_the_models_with_configured_auth() {
 }
 
 #[tokio::test]
+async fn lists_models_in_provider_then_model_order() {
+    let dir = TempDir::new().unwrap();
+    let agent = dir.path().join("agent");
+    fs::create_dir_all(&agent).unwrap();
+    fs::write(
+        agent.join("models.json"),
+        serde_json::json!({"providers": {
+            "minimax": {"models": [{"id": "order-probe-b", "name": "B"}]},
+            "google": {"models": [
+                {"id": "order-probe-z", "name": "Z"},
+                {"id": "order-probe-a", "name": "A"}
+            ]}
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    let run = run(
+        request_with_env(
+            dir.path(),
+            &["--list-models", "order-probe"],
+            false,
+            &[
+                ("GEMINI_API_KEY", "test-key"),
+                ("MINIMAX_API_KEY", "test-key"),
+            ],
+        ),
+        never_read(),
+    )
+    .await;
+    assert_eq!(run.outcome, EntryOutcome::Exit(0));
+    assert_eq!(run.stderr, "");
+    let rows: Vec<_> = run
+        .stdout
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().take(2).collect::<Vec<_>>())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ["google", "order-probe-a"],
+            ["google", "order-probe-z"],
+            ["minimax", "order-probe-b"],
+        ]
+    );
+}
+
+#[tokio::test]
 async fn reports_no_models_when_none_can_be_chosen() {
     let dir = TempDir::new().unwrap();
     write_models(dir.path(), None);
@@ -242,10 +290,18 @@ async fn reports_no_models_when_none_can_be_chosen() {
     )
     .await;
     assert_eq!(run.outcome, EntryOutcome::Exit(1));
-    assert!(
-        run.stderr.contains("No models available."),
-        "{}",
-        run.stderr
+    assert_eq!(run.stdout, "");
+    let docs = dir.path().join("package").join("docs");
+    let help = format!(
+        "Use /login to log into a provider via OAuth or API key. See:\n  {}\n  {}",
+        docs.join("providers.md").display(),
+        docs.join("models.md").display()
+    );
+    assert_eq!(
+        run.stderr,
+        format!(
+            "Warning: No models available. {help}\nNo API key found for the selected model.\n\n{help}\n"
+        )
     );
 }
 
@@ -922,7 +978,8 @@ async fn reports_a_failing_user_extension_file_and_exits_without_delegating() {
         run.stderr
     );
     assert!(
-        run.stderr.contains("Hint: Start without extensions using"),
+        run.stderr
+            .ends_with("Hint: Start without extensions using \"pixy -ne\".\n"),
         "{}",
         run.stderr
     );

@@ -3,11 +3,11 @@ use pixy_identity::PROVIDER_DEFERRED_TOOL_PLACEHOLDER;
 use serde_json::{Value, json};
 
 use crate::{
-    api::{
-        constrained_sampling::strict_tool_parameters_with,
-        github_copilot_headers::build_copilot_dynamic_headers,
+    api::constrained_sampling::strict_tool_parameters_with,
+    providers::{
+        compat_schema::AnthropicFallbackModel,
+        registration::{builtin_provider, default_anthropic_message_threads},
     },
-    providers::compat_schema::AnthropicFallbackModel,
     types::{
         CacheRetention, ConstrainedSampling, ConstrainedSamplingConfig, Message, Model,
         ProviderHeaders, StreamError, StrictSampling, ThinkingLevel, Tool, TranscriptContext,
@@ -94,7 +94,7 @@ impl<'a> Compat<'a> {
                 .unwrap_or(false),
             threads: compat
                 .and_then(|c| c.supports_message_threads)
-                .unwrap_or_else(|| model.base_url.contains("api.anthropic.com")),
+                .unwrap_or_else(|| default_anthropic_message_threads(&model.base_url)),
             fallbacks: compat.map_or(&[], |c| &c.allowed_fallback_models),
         }
     }
@@ -431,8 +431,8 @@ impl RequestTemplate {
                 get_identity_headers(model, &options.stream.identity),
             )?;
         }
-        let copilot = model.provider == "github-copilot";
-        if !copilot
+        let provider = builtin_provider(&model.provider);
+        if provider.is_none_or(|entry| entry.anthropic_session_affinity)
             && !auth.oauth()
             && let Some((format, session)) = compat.affinity.zip(session)
         {
@@ -444,11 +444,8 @@ impl RequestTemplate {
             headers.insert(header.into(), session.into());
         }
         apply_headers(&mut headers, model.headers.clone())?;
-        if copilot {
-            apply_headers(
-                &mut headers,
-                build_copilot_dynamic_headers(&context.messages),
-            )?;
+        if let Some(hook) = provider.and_then(|entry| entry.dynamic_request_headers) {
+            apply_headers(&mut headers, hook(&context.messages))?;
         }
         apply_headers(&mut headers, options.stream.headers.clone())?;
         headers.insert("content-type".into(), "application/json".into());

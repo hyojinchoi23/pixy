@@ -6,9 +6,12 @@ use pixy_ai::{
 };
 use pixy_codemode::ScriptEvaluator;
 use pixy_core::core::{
-    export_html::{ExportOptions, ExportTheme, export_from_file},
+    export_html::{
+        ExportOptions, ExportTheme, RenderedResultHtml, ToolHtmlRenderer, export_from_file,
+        export_session_to_html,
+    },
     session_environment::SessionEnvironment,
-    session_manager::CURRENT_SESSION_VERSION,
+    session_manager::{CURRENT_SESSION_VERSION, SessionManager},
 };
 use regex::Regex;
 use serde_json::{Value, json};
@@ -162,6 +165,112 @@ fn load_viewer(
         &format!("var __api = (0, eval)({});", js(&patched)),
     );
     evaluator
+}
+
+struct ExtensionToolHtml;
+
+impl ToolHtmlRenderer for ExtensionToolHtml {
+    fn render_call(&mut self, _id: &str, name: &str, _args: &Value) -> Option<String> {
+        Some(format!("<b>Extension call: {name}</b>"))
+    }
+
+    fn render_result(
+        &mut self,
+        _id: &str,
+        name: &str,
+        _content: &[Value],
+        _details: &Value,
+        _is_error: bool,
+    ) -> Option<RenderedResultHtml> {
+        Some(RenderedResultHtml {
+            collapsed: None,
+            expanded: Some(format!("<b>Extension result: {name}</b>")),
+        })
+    }
+}
+
+#[tokio::test]
+async fn export_uses_template_renderers_before_same_named_extension_renderers() {
+    let directory = tempfile::tempdir().unwrap();
+    let environment = SessionEnvironment::new(directory.path(), directory.path(), |_| None);
+    let cases = [
+        ("bash", json!({"command": "echo hello"}), "$ echo hello"),
+        (
+            "read",
+            json!({"path": "input"}),
+            "<span class=\"tool-name\">read</span>",
+        ),
+        (
+            "write",
+            json!({"path": "output", "content": "written text"}),
+            "written text",
+        ),
+        ("edit", json!({"path": "input"}), "<pre>tool result</pre>"),
+        ("ls", json!({"path": ".", "limit": 3}), "(limit 3)"),
+        ("custom", json!({}), "<b>Extension call: custom</b>"),
+    ];
+    let calls: Vec<Value> = cases.iter().map(|(name, args, _)| {
+        json!({"type": "toolCall", "id": name, "name": name, "arguments": args})
+    }).collect();
+    let mut lines = vec![
+        header("tool-renderers-test", directory.path()),
+        json!({
+            "type": "message", "id": "assistant", "parentId": null, "timestamp": "1970-01-01T00:00:00.000Z",
+            "message": {"role": "assistant", "content": calls, "api": "anthropic-messages",
+                "provider": "anthropic", "model": "test-model", "stopReason": "toolUse", "timestamp": 0},
+        }),
+    ];
+    let mut parent = "assistant".to_owned();
+    for (name, _, _) in &cases {
+        let id = format!("result-{name}");
+        lines.push(json!({
+            "type": "message", "id": id, "parentId": parent, "timestamp": "1970-01-01T00:00:00.000Z",
+            "message": {"role": "toolResult", "toolCallId": name, "toolName": name,
+                "content": [{"type": "text", "text": "tool result"}], "isError": false, "timestamp": 0},
+        }));
+        parent = id;
+    }
+    let session_path = directory.path().join("session.jsonl");
+    fs::write(
+        &session_path,
+        lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>(),
+    )
+    .unwrap();
+    let session = SessionManager::open(&environment, &session_path, None, None).unwrap();
+    let theme = theme();
+    let mut renderer = ExtensionToolHtml;
+    let mut options = ExportOptions::new(&theme);
+    options.tool_renderer = Some(&mut renderer);
+    let output = export_session_to_html(&environment, &session, None, options)
+        .await
+        .unwrap();
+    let html = fs::read_to_string(output).unwrap();
+    let evaluator = load_viewer(
+        &html,
+        "marked.use({",
+        "return { renderToolCall, renderedTools }; marked.use({",
+        false,
+    );
+
+    let rendered = run(&evaluator, "JSON.stringify(__api.renderedTools)");
+    assert_eq!(
+        rendered,
+        r#"{"custom":{"callHtml":"<b>Extension call: custom</b>","resultHtmlExpanded":"<b>Extension result: custom</b>"}}"#
+    );
+    for ((name, _, expected), call) in cases.iter().zip(&calls) {
+        let rendered = run(&evaluator, &format!("__api.renderToolCall({})", js(call)));
+        assert!(rendered.contains(expected), "{name}: {rendered}");
+    }
+    assert!(
+        run(
+            &evaluator,
+            &format!("__api.renderToolCall({})", js(calls.last().unwrap()))
+        )
+        .contains("<b>Extension result: custom</b>")
+    );
 }
 
 #[tokio::test]
@@ -536,4 +645,21 @@ fn resolves_export_colors_from_the_named_theme_and_falls_back_to_the_system_them
     assert!(theme_exists("light", &environment));
     assert!(!theme_exists("missing-theme", &environment));
     assert!(get_export_theme(Some("missing-theme"), &environment).is_err());
+}
+
+#[test]
+fn template_rendered_tools_match_the_template_tool_switch() {
+    let template = template_js();
+    let start = template.find("function renderToolCall(").unwrap();
+    let body = &template[start..];
+    let end = body.find("\n      }\n").unwrap();
+    let mut cases: Vec<&str> = Regex::new(r"case '([a-z_]+)':")
+        .unwrap()
+        .captures_iter(&body[..end])
+        .map(|capture| capture.get(1).unwrap().as_str())
+        .collect();
+    let mut expected = pixy_core::core::export_html::TEMPLATE_RENDERED_TOOLS.to_vec();
+    cases.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(cases, expected);
 }

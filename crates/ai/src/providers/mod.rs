@@ -39,6 +39,7 @@ pub mod qwen_token_plan;
 pub mod qwen_token_plan_cn;
 pub mod qwen_token_plan_individual;
 pub mod qwen_token_plan_individual_cn;
+pub mod registration;
 pub mod together;
 pub mod typesafe;
 pub mod vercel_ai_gateway;

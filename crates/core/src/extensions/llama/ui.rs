@@ -6,11 +6,11 @@ use regex::Regex;
 use tokio_util::sync::CancellationToken;
 
 use crate::core::extensions::{
-    DialogOptions, ExtensionUIContext, NotificationLevel, UiRequest, UiResponse,
+    DialogOptions, ExtensionResult, ExtensionUIContext, NotificationLevel, UiRequest, UiResponse,
 };
 
 use super::{
-    client::{CANCELLED_MESSAGE, LlamaModelInfo, LlamaProgress, LlamaResult, ProgressCallback},
+    client::{LlamaModelInfo, LlamaProgress, LlamaResult, ProgressCallback},
     huggingface::HuggingFaceModel,
 };
 
@@ -63,7 +63,7 @@ pub trait LlamaUi: Send + Sync {
         server_url: &'a str,
         models: &'a [LlamaModelInfo],
     ) -> BoxFuture<'a, LlamaManagerAction>;
-    fn select<'a>(&'a self, title: &'a str, options: Vec<String>) -> BoxFuture<'a, Option<String>>;
+    fn select<'a>(&'a self, title: &'a str, options: Vec<String>) -> BoxFuture<'a, Option<usize>>;
     fn confirm<'a>(&'a self, title: &'a str, message: &'a str) -> BoxFuture<'a, bool>;
     fn connection_error<'a>(
         &'a self,
@@ -238,7 +238,7 @@ fn finish<T>(
     match result {
         Ok(Ok(value)) => Ok(ProgressOutcome::Done(value)),
         Ok(Err(error)) => Err(error),
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(error.to_string().into()),
     }
 }
 
@@ -255,20 +255,24 @@ impl PromptLlamaUi {
         }
     }
 
-    async fn pick(&self, title: &str, options: Vec<String>) -> Option<usize> {
+    async fn pick(
+        &self,
+        title: String,
+        options: Vec<String>,
+        dialog: DialogOptions,
+    ) -> ExtensionResult<Option<usize>> {
         let response = self
             .ui
             .prompt(UiRequest::Select {
-                title: title.to_owned(),
+                title,
                 options: options.clone(),
-                dialog: DialogOptions::default(),
+                dialog,
             })
-            .await
-            .ok()?;
-        match response {
+            .await?;
+        Ok(match response {
             UiResponse::Text(text) => options.iter().position(|option| *option == text),
             _ => None,
-        }
+        })
     }
 }
 
@@ -293,7 +297,7 @@ impl LlamaUi for PromptLlamaUi {
                 .collect();
             options.push(DOWNLOAD_LABEL.to_owned());
             match self
-                .pick(&format!("llama.cpp models\n{server_url}"), options)
+                .select(&format!("llama.cpp models\n{server_url}"), options)
                 .await
             {
                 Some(index) if index < sorted.len() => {
@@ -305,10 +309,12 @@ impl LlamaUi for PromptLlamaUi {
         })
     }
 
-    fn select<'a>(&'a self, title: &'a str, options: Vec<String>) -> BoxFuture<'a, Option<String>> {
+    fn select<'a>(&'a self, title: &'a str, options: Vec<String>) -> BoxFuture<'a, Option<usize>> {
         Box::pin(async move {
-            let index = self.pick(title, options.clone()).await?;
-            options.get(index).cloned()
+            self.pick(title.to_owned(), options, DialogOptions::default())
+                .await
+                .ok()
+                .flatten()
         })
     }
 
@@ -319,8 +325,7 @@ impl LlamaUi for PromptLlamaUi {
                 vec!["Yes".into(), "No".into()],
             )
             .await
-            .as_deref()
-                == Some("Yes")
+                == Some(0)
         })
     }
 
@@ -336,7 +341,7 @@ impl LlamaUi for PromptLlamaUi {
                     vec!["Retry".into(), "Close".into()],
                 )
                 .await;
-            if choice.as_deref() == Some("Retry") {
+            if choice == Some(0) {
                 ConnectionChoice::Retry
             } else {
                 ConnectionChoice::Close
@@ -389,12 +394,14 @@ impl LlamaUi for PromptLlamaUi {
                                 )
                             })
                             .collect();
-                        if let Some(index) = self.pick("Download model", options).await {
+                        if let Some(index) = self.select("Download model", options).await {
                             return Some(results[index].id.clone());
                         }
                         return None;
                     }
-                    Err(error) => self.ui.notify(&error, Some(NotificationLevel::Warning)),
+                    Err(error) => self
+                        .ui
+                        .notify(&error.to_string(), Some(NotificationLevel::Warning)),
                 }
             }
         })
@@ -413,18 +420,17 @@ impl LlamaUi for PromptLlamaUi {
             let _close_dialog = dismissed.clone().drop_guard();
             loop {
                 let response = self
-                    .ui
-                    .prompt(UiRequest::Select {
-                        title: format!("{}\n{}\n{}", state.title, state.model, state.message),
-                        options: vec![STOP_LABEL.to_owned()],
-                        dialog: DialogOptions {
+                    .pick(
+                        format!("{}\n{}\n{}", state.title, state.model, state.message),
+                        vec![STOP_LABEL.to_owned()],
+                        DialogOptions {
                             timeout: None,
                             signal: Some(dismissed.clone()),
                         },
-                    })
+                    )
                     .await;
                 match response {
-                    Ok(UiResponse::Text(text)) if text == STOP_LABEL => return,
+                    Ok(Some(0)) => return,
                     Ok(_) => tokio::time::sleep(std::time::Duration::from_millis(250)).await,
                     Err(_) => futures::future::pending::<()>().await,
                 }
@@ -453,8 +459,4 @@ impl LlamaUi for PromptLlamaUi {
             *last = Some(line);
         }
     }
-}
-
-pub fn is_cancelled(message: &str) -> bool {
-    message == CANCELLED_MESSAGE
 }

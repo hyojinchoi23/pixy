@@ -11,14 +11,13 @@ use crate::{
     providers::{api_streams::openai_completions_api, builtin},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["KIMI_API_KEY"];
+
 pub fn kimi_coding_provider(auth_context: Arc<dyn AuthContext>) -> Arc<dyn Provider> {
     let mut options = CreateProviderOptions::new(
         "kimi-coding",
         ProviderAuth {
-            api_key: Some(Arc::new(env_api_key_auth(
-                "Kimi API key",
-                &["KIMI_API_KEY"],
-            ))),
+            api_key: Some(Arc::new(env_api_key_auth("Kimi API key", API_KEY_ENV_VARS))),
             oauth: Some(Arc::new(LazyOAuth::new(
                 "Kimi Code (subscription)",
                 true,

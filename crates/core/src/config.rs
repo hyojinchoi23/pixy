@@ -5,7 +5,7 @@ use std::{
 
 use pixy_identity::{
     APP_DISPLAY_NAME, APP_ENVIRONMENT_PREFIX, APP_FALLBACK_CONFIG_DIR, APP_FALLBACK_DISPLAY_NAME,
-    APP_FALLBACK_EXECUTABLE, APP_PACKAGE_CONFIG, APP_PACKAGE_NAME, EnvKey,
+    APP_FALLBACK_EXECUTABLE, APP_PACKAGE_CONFIG, APP_PACKAGE_NAME, APP_VERSION, EnvKey,
 };
 use serde_json::Value;
 
@@ -28,7 +28,6 @@ pub struct AppConfig {
     app_name: String,
     app_title: String,
     config_dir_name: String,
-    version: String,
     directory_env: [(EnvKey, String); 2],
 }
 
@@ -40,7 +39,6 @@ impl Default for AppConfig {
             APP_NAME,
             APP_DISPLAY_NAME,
             CONFIG_DIR_NAME,
-            env!("CARGO_PKG_VERSION"),
         )
     }
 }
@@ -52,7 +50,6 @@ impl AppConfig {
         fallback_name: &str,
         fallback_title: &str,
         config_dir_name: &str,
-        version: &str,
     ) -> Self {
         let prefix = app_name.map(str::to_uppercase);
         let directory_env = [EnvKey::CodingAgentDir, EnvKey::CodingAgentSessionDir].map(|key| {
@@ -71,7 +68,6 @@ impl AppConfig {
             app_name: app_name.unwrap_or(fallback_name).to_owned(),
             app_title: app_name.unwrap_or(fallback_title).to_owned(),
             config_dir_name: config_dir_name.to_owned(),
-            version: version.to_owned(),
             directory_env,
         }
     }
@@ -99,7 +95,6 @@ impl AppConfig {
             APP_FALLBACK_EXECUTABLE,
             APP_FALLBACK_DISPLAY_NAME,
             config_dir.as_deref().unwrap_or(APP_FALLBACK_CONFIG_DIR),
-            field(&package["version"]).as_deref().unwrap_or("0.0.0"),
         ))
     }
 
@@ -116,7 +111,7 @@ impl AppConfig {
         &self.config_dir_name
     }
     pub fn version(&self) -> &str {
-        &self.version
+        APP_VERSION
     }
     pub fn env_agent_dir(&self) -> &str {
         self.env_key_name(EnvKey::CodingAgentDir)

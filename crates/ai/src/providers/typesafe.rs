@@ -10,6 +10,8 @@ use crate::{
     types::AnyModel,
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["TYPESAFE_API_KEY"];
+
 pub fn typesafe_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("typesafe");
     let mut options = CreateProviderOptions::new(
@@ -17,7 +19,7 @@ pub fn typesafe_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "TypeSafe API key",
-                &["TYPESAFE_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

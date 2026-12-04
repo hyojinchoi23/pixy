@@ -206,7 +206,10 @@ async fn negotiates_the_catalog_for_its_version_and_reaches_the_open_router_api(
         );
         assert!(requests[0].headers.contains(&(
             "User-Agent".into(),
-            format!("{PROVIDER_USER_AGENT_VERSION_PREFIX}{VERSION}")
+            format!(
+                "{PROVIDER_USER_AGENT_VERSION_PREFIX}{}",
+                AppConfig::default().version()
+            )
         )));
     }
 

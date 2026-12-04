@@ -9,7 +9,7 @@ use futures::future::BoxFuture;
 use pixy_core::{
     cli::{
         auth_login::{AuthLoginOptions, run_auth_login},
-        auth_terminal::{AuthOutput, LoginTerminal},
+        auth_terminal::{AuthOutput, LoginTerminal, LoginTerminalError},
     },
     core::{
         model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath},
@@ -40,13 +40,13 @@ impl Scripted {
         })
     }
 
-    fn next(&self, message: &str) -> Result<String, String> {
+    fn next(&self, message: &str) -> Result<String, LoginTerminalError> {
         self.prompts.lock().unwrap().push(message.to_owned());
         self.answers
             .lock()
             .unwrap()
             .pop_front()
-            .ok_or_else(|| "Login cancelled".to_owned())
+            .ok_or(LoginTerminalError::Cancelled)
     }
 }
 
@@ -69,7 +69,7 @@ impl LoginTerminal for Scripted {
         &'a self,
         message: &'a str,
         _signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
         Box::pin(async move { self.next(message) })
     }
 
@@ -77,7 +77,7 @@ impl LoginTerminal for Scripted {
         &'a self,
         message: &'a str,
         _signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
         Box::pin(async move { self.next(message) })
     }
 
@@ -241,10 +241,10 @@ impl LoginTerminal for Blocking {
         &'a self,
         _message: &'a str,
         signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
         Box::pin(async move {
             signal.cancelled().await;
-            Err("Login cancelled".to_owned())
+            Err(LoginTerminalError::Cancelled)
         })
     }
 
@@ -252,7 +252,7 @@ impl LoginTerminal for Blocking {
         &'a self,
         message: &'a str,
         signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
         self.question(message, signal)
     }
 
@@ -320,7 +320,7 @@ impl LoginTerminal for Gated {
         &'a self,
         message: &'a str,
         signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
         self.secret(message, signal)
     }
 
@@ -328,7 +328,7 @@ impl LoginTerminal for Gated {
         &'a self,
         _message: &'a str,
         _signal: &'a CancellationToken,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
         Box::pin(async move {
             self.started.notify_one();
             self.release.notified().await;
@@ -593,7 +593,7 @@ mod scripted_providers {
     use pixy_core::{
         cli::{
             auth_login::{AuthLoginOptions, run_auth_login},
-            auth_terminal::{AuthOutput, LoginTerminal},
+            auth_terminal::{AuthOutput, LoginTerminal, LoginTerminalError},
         },
         core::{
             model_runtime::{CreateModelRuntimeOptions, ModelRuntime, ModelsPath},
@@ -654,20 +654,22 @@ mod scripted_providers {
             &self,
             message: &str,
             signal: &CancellationToken,
-        ) -> Result<String, String> {
+        ) -> Result<String, LoginTerminalError> {
             self.questions.lock().unwrap().push(message.to_owned());
             if self.block_questions {
                 signal.cancelled().await;
-                return Err("The operation was aborted".to_owned());
+                return Err(LoginTerminalError::Failed(
+                    "The operation was aborted".to_owned(),
+                ));
             }
             if signal.is_cancelled() {
-                return Err("Login cancelled".to_owned());
+                return Err(LoginTerminalError::Cancelled);
             }
             self.answers
                 .lock()
                 .unwrap()
                 .pop_front()
-                .ok_or_else(|| format!("Unexpected prompt: {message}"))
+                .ok_or_else(|| LoginTerminalError::Failed(format!("Unexpected prompt: {message}")))
         }
     }
 
@@ -695,7 +697,7 @@ mod scripted_providers {
             &'a self,
             message: &'a str,
             signal: &'a CancellationToken,
-        ) -> BoxFuture<'a, Result<String, String>> {
+        ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
             Box::pin(self.answer(message, signal))
         }
 
@@ -703,7 +705,7 @@ mod scripted_providers {
             &'a self,
             message: &'a str,
             signal: &'a CancellationToken,
-        ) -> BoxFuture<'a, Result<String, String>> {
+        ) -> BoxFuture<'a, Result<String, LoginTerminalError>> {
             Box::pin(self.answer(message, signal))
         }
 

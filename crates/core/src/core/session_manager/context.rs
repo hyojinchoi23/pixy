@@ -18,6 +18,19 @@ pub struct SessionModel {
     pub model_id: String,
 }
 
+impl SessionModel {
+    fn from_values(provider: &Value, model_id: &Value) -> Self {
+        Self {
+            provider: provider.as_str().unwrap_or_default().into(),
+            model_id: model_id.as_str().unwrap_or_default().into(),
+        }
+    }
+
+    pub(crate) fn from_assistant_message(message: &Value) -> Self {
+        Self::from_values(&message["provider"], &message["model"])
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionContext {
     pub messages: Vec<AgentMessage>,
@@ -254,22 +267,20 @@ pub(super) fn project_path(path: Vec<SessionEntry>) -> SessionProjection {
     let mut thinking_level = "off".to_owned();
     let mut model = None;
     for entry in &path {
-        let model_info = match entry["type"].as_str() {
+        match entry["type"].as_str() {
             Some("thinking_level_change") => {
                 thinking_level = entry["thinkingLevel"].as_str().unwrap_or_default().into();
-                None
             }
-            Some("model_change") => Some((&entry["provider"], &entry["modelId"])),
+            Some("model_change") => {
+                model = Some(SessionModel::from_values(
+                    &entry["provider"],
+                    &entry["modelId"],
+                ));
+            }
             Some("message") if entry["message"]["role"] == "assistant" => {
-                Some((&entry["message"]["provider"], &entry["message"]["model"]))
+                model = Some(SessionModel::from_assistant_message(&entry["message"]));
             }
-            _ => None,
-        };
-        if let Some((provider, model_id)) = model_info {
-            model = Some(SessionModel {
-                provider: provider.as_str().unwrap_or_default().into(),
-                model_id: model_id.as_str().unwrap_or_default().into(),
-            });
+            _ => {}
         }
     }
     let path = compact_path(path);

@@ -28,10 +28,11 @@ use super::{
     http_dispatcher::{DEFAULT_HTTP_IDLE_TIMEOUT_MS, parse_http_idle_timeout_ms},
     session_environment::SessionEnvironment,
     settings_defaults as defaults,
+    tools::DEFAULT_ACTIVE_TOOL_NAMES,
 };
 
 pub const CACHE_WARMING_MODES: &[&str] = &["off", "streaming", "idle"];
-pub const DEFAULT_TOOL_NAMES: &[&str] = &["read", "bash", "edit", "write"];
+pub const DEFAULT_TOOL_NAMES: &[&str] = &DEFAULT_ACTIVE_TOOL_NAMES;
 
 pub fn is_tool_modifier(entry: &str) -> bool {
     entry.starts_with(['+', '-'])

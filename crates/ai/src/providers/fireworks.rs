@@ -12,6 +12,8 @@ use crate::{
     },
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["FIREWORKS_API_KEY"];
+
 pub fn fireworks_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("fireworks");
     let mut options = CreateProviderOptions::new(
@@ -19,7 +21,7 @@ pub fn fireworks_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Fireworks API key",
-                &["FIREWORKS_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

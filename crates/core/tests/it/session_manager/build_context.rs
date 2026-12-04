@@ -136,6 +136,29 @@ fn tracks_model_from_model_change_entry() {
 }
 
 #[test]
+fn tracks_an_unknown_assistant_model_after_a_model_change() {
+    let mut assistant = assistant("failed", "unknown", 1).into_value();
+    assistant["api"] = json!("unknown");
+    assistant["provider"] = json!("unknown");
+    let ctx = context(&[
+        entry(
+            "model_change",
+            "1",
+            None,
+            json!({"provider": "openai", "modelId": "gpt-4"}),
+        ),
+        entry("message", "2", Some("1"), json!({"message": assistant})),
+    ]);
+    assert_eq!(
+        ctx.model,
+        Some(SessionModel {
+            provider: "unknown".into(),
+            model_id: "unknown".into(),
+        })
+    );
+}
+
+#[test]
 fn includes_summary_before_kept_messages() {
     let ctx = context(&[
         msg("1", None, "user", "first"),

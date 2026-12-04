@@ -4,9 +4,12 @@ use pixy_identity::{
 };
 use serde::Deserialize;
 
-use crate::types::{Model, ProviderHeaders};
+use crate::{
+    providers::compat_schema::{AttributionTarget, RequestTarget},
+    types::{Model, ProviderHeaders},
+};
 
-use super::{openrouter_cost::is_openrouter_target, version::PIXY_AI_VERSION};
+use super::version::PIXY_AI_VERSION;
 
 #[derive(Clone, Debug, Default)]
 pub struct ClientIdentity {
@@ -123,25 +126,28 @@ pub(crate) fn get_identity_headers_for(
     let agent = product_user_agent(identity, UserAgentStyle::PlatformDetails);
     let mut headers = ProviderHeaders::from([("user-agent".into(), Some(agent))]);
     if let Some(attribution) = &identity.attribution {
-        let url = reqwest::Url::parse(base_url).ok();
-        let host = url.as_ref().and_then(reqwest::Url::host_str);
-        if is_openrouter_target(provider, base_url) {
-            headers.insert("http-referer".into(), Some(attribution.url.clone()));
-            headers.insert("x-openrouter-title".into(), Some(attribution.name.clone()));
-            if !attribution.categories.is_empty() {
-                headers.insert(
-                    "x-openrouter-categories".into(),
-                    Some(attribution.categories.join(",")),
-                );
+        match RequestTarget::new(provider, base_url).attribution() {
+            Some(AttributionTarget::OpenRouter) => {
+                headers.insert("http-referer".into(), Some(attribution.url.clone()));
+                headers.insert("x-openrouter-title".into(), Some(attribution.name.clone()));
+                if !attribution.categories.is_empty() {
+                    headers.insert(
+                        "x-openrouter-categories".into(),
+                        Some(attribution.categories.join(",")),
+                    );
+                }
             }
-        } else if provider == "nvidia" || host == Some("integrate.api.nvidia.com") {
-            let mut chars = attribution.name.chars();
-            let name = chars.next().map_or_else(String::new, |first| {
-                first.to_uppercase().to_string() + chars.as_str()
-            });
-            headers.insert("x-billing-invoke-origin".into(), Some(name));
-        } else if matches!(provider, "opencode" | "opencode-go") || host == Some("opencode.ai") {
-            headers.insert("x-opencode-client".into(), Some(attribution.name.clone()));
+            Some(AttributionTarget::Nvidia) => {
+                let mut chars = attribution.name.chars();
+                let name = chars.next().map_or_else(String::new, |first| {
+                    first.to_uppercase().to_string() + chars.as_str()
+                });
+                headers.insert("x-billing-invoke-origin".into(), Some(name));
+            }
+            Some(AttributionTarget::OpenCode) => {
+                headers.insert("x-opencode-client".into(), Some(attribution.name.clone()));
+            }
+            None => {}
         }
     }
     headers
@@ -180,10 +186,7 @@ pub fn get_open_code_session_headers_for(
     let Some(session_id) = session_id.filter(|id| !id.is_empty()) else {
         return headers;
     };
-    let host = reqwest::Url::parse(base_url).ok();
-    let is_opencode = matches!(provider, "opencode" | "opencode-go")
-        || host.as_ref().and_then(reqwest::Url::host_str) == Some("opencode.ai");
-    if is_opencode {
+    if RequestTarget::new(provider, base_url).has_open_code_session_headers() {
         headers.insert("x-opencode-session".into(), Some(session_id.into()));
     }
     headers

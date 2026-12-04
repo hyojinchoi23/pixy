@@ -15,8 +15,8 @@ use crate::core::extensions::{
 };
 
 use client::{
-    FetchSource, LlamaClient, LlamaModelInfo, LlamaResult, ProgressCallback, format_bytes,
-    normalize_llama_server_url,
+    FetchSource, LlamaClient, LlamaFailure, LlamaModelInfo, LlamaResult, ProgressCallback,
+    format_bytes, normalize_llama_server_url,
 };
 use huggingface::{HuggingFaceClient, HuggingFaceGate, find_hugging_face_token};
 use provider::{EnvLookup, LLAMA_PROVIDER_ID, LlamaProviderController, create_llama_provider};
@@ -40,19 +40,6 @@ pub struct LlamaExtensionOptions {
 
 fn model_is_loaded(model: &LlamaModelInfo) -> bool {
     model.status.value == "loaded" || model.status.value == "sleeping"
-}
-
-fn is_connection_error(message: &str) -> bool {
-    let message = message.to_lowercase();
-    message.contains("fetch failed") || message.contains("timeout") || message.contains("network")
-}
-
-fn connection_error_message(message: &str) -> String {
-    if is_connection_error(message) {
-        "Could not connect to the server.".to_owned()
-    } else {
-        message.to_owned()
-    }
 }
 
 pub fn parse_hugging_face_model(value: &str) -> (String, Option<String>) {
@@ -100,7 +87,11 @@ async fn configured_client(
     let server_url = normalize_llama_server_url(
         &configured.unwrap_or_else(|| result.auth.base_url.clone().unwrap_or_default()),
     )?;
-    LlamaClient::new(&server_url, result.auth.api_key.clone(), fetch.clone()).map(Some)
+    Ok(Some(LlamaClient::new(
+        &server_url,
+        result.auth.api_key.clone(),
+        fetch.clone(),
+    )?))
 }
 
 struct Manager {
@@ -123,7 +114,7 @@ impl Manager {
             Some(catalog) => catalog,
             None => tokio::time::timeout(CATALOG_TIMEOUT, self.client.list(Some(&signal)))
                 .await
-                .unwrap_or_else(|_| Err(client::TIMEOUT_MESSAGE.to_owned()))?,
+                .unwrap_or(Err(LlamaFailure::Timeout))?,
         };
         tokio::time::timeout(
             CATALOG_TIMEOUT,
@@ -131,9 +122,10 @@ impl Manager {
                 .update_catalog(&self.client, &current, &signal),
         )
         .await
-        .unwrap_or_else(|_| Err(client::TIMEOUT_MESSAGE.to_owned()))?;
+        .unwrap_or(Err(LlamaFailure::Timeout))?;
         self.extension_api
-            .register_native_provider(self.controller.provider())?;
+            .register_native_provider(self.controller.provider())
+            .map_err(LlamaFailure::External)?;
         Ok(current)
     }
 
@@ -179,9 +171,10 @@ impl Manager {
                     ],
                 )
                 .await;
-            match choice.as_deref() {
-                None | Some("Cancel") => return Ok(()),
-                Some(choice) => replace = choice == "Unload all and load",
+            match choice {
+                Some(0) => replace = true,
+                Some(1) => {}
+                _ => return Ok(()),
             }
         }
         if replace {
@@ -226,7 +219,7 @@ impl Manager {
         &self,
         replace: bool,
         loaded: &[LlamaModelInfo],
-        error: String,
+        error: LlamaFailure,
     ) -> LlamaResult<()> {
         if replace {
             let _ = self.restore_loaded(loaded).await;
@@ -281,7 +274,11 @@ impl Manager {
     }
 
     async fn download_model(&self) -> LlamaResult<()> {
-        let environment = self.ctx.session.environment()?;
+        let environment = self
+            .ctx
+            .session
+            .environment()
+            .map_err(LlamaFailure::External)?;
         let env_lookup = environment.clone();
         let token = find_hugging_face_token(
             &move |name| env_lookup.env(name),
@@ -317,7 +314,7 @@ impl Manager {
                     vec!["Continue".into(), "Back".into()],
                 )
                 .await;
-            if choice.as_deref() != Some("Continue") {
+            if choice != Some(0) {
                 return Ok(());
             }
         }
@@ -343,19 +340,12 @@ impl Manager {
                 .collect();
             let Some(choice) = self
                 .ui
-                .select(
-                    &format!("Select quantization\n{}", details.id),
-                    options.clone(),
-                )
+                .select(&format!("Select quantization\n{}", details.id), options)
                 .await
             else {
                 return Ok(());
             };
-            let Some(entry) = options
-                .iter()
-                .position(|option| *option == choice)
-                .and_then(|index| details.quantizations.get(index))
-            else {
+            let Some(entry) = details.quantizations.get(choice) else {
                 return Ok(());
             };
             quantization = Some(entry.name.clone());
@@ -407,12 +397,14 @@ impl Manager {
             match self.sync_catalog(None).await {
                 Ok(catalog) => return Some(catalog),
                 Err(error) => {
+                    let message = if error.uses_connection_recovery() {
+                        "Could not connect to the server.".to_owned()
+                    } else {
+                        error.to_string()
+                    };
                     let choice = self
                         .ui
-                        .connection_error(
-                            self.client.server_url(),
-                            &connection_error_message(&error),
-                        )
+                        .connection_error(self.client.server_url(), &message)
                         .await;
                     if choice == ConnectionChoice::Close {
                         return None;
@@ -454,9 +446,9 @@ impl Manager {
             };
             catalog = refreshed;
             if let Err(error) = outcome
-                && !is_connection_error(&error)
+                && !error.uses_connection_recovery()
             {
-                notify(&self.ctx, &error, NotificationLevel::Error);
+                notify(&self.ctx, &error.to_string(), NotificationLevel::Error);
             }
         }
     }
@@ -515,7 +507,7 @@ pub fn create_llama_extension(
                             client,
                         };
                         if let Err(error) = manager.run().await {
-                            notify(&ctx, &error, NotificationLevel::Error);
+                            notify(&ctx, &error.to_string(), NotificationLevel::Error);
                         }
                         Ok(())
                     }

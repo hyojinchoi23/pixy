@@ -7,15 +7,14 @@ use crate::{
     providers::{api_streams::openai_completions_api, builtin},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["GROQ_API_KEY"];
+
 pub fn groq_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("groq");
     let mut options = CreateProviderOptions::new(
         "groq",
         ProviderAuth {
-            api_key: Some(Arc::new(env_api_key_auth(
-                "Groq API key",
-                &["GROQ_API_KEY"],
-            ))),
+            api_key: Some(Arc::new(env_api_key_auth("Groq API key", API_KEY_ENV_VARS))),
             oauth: None,
         },
     );

@@ -8,8 +8,12 @@ use bytes::Bytes;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream};
 use pixy_ai::{
     api::openai_codex_responses::{self, OpenAICodexResponsesOptions},
-    types::{AssistantMessageEvent, StreamError, StreamHooks},
-    utils::http::{Fetch, HttpHeaders, HttpRequest, HttpResponse, HttpResponseInfo},
+    types::{AssistantMessageEvent, StopReason, StreamError, StreamHooks},
+    utils::{
+        event_stream::now_ms,
+        http::{Fetch, HttpHeaders, HttpRequest, HttpResponse, HttpResponseInfo},
+        retry::is_retryable_assistant_error,
+    },
 };
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -1097,4 +1101,97 @@ async fn uses_exponential_backoff_across_repeated_sse_retries_without_retry_head
             Duration::from_secs(4)
         ]
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn reports_a_terminal_usage_limit_without_retrying() {
+    let outcome = run(&default_model(), hello(), json!({"maxRetries": 2}), || {
+        Reply::with_status(
+            429,
+            json!({"error": {
+                "code": "GoUsageLimitError",
+                "plan_type": "PLUS",
+                "message": "Monthly usage limit reached"
+            }})
+            .to_string(),
+        )
+    })
+    .await;
+    assert_eq!(outcome.requests.len(), 1);
+    assert_eq!(outcome.message["stopReason"], "error");
+    assert_eq!(
+        outcome.message["errorMessage"],
+        "You have hit your ChatGPT usage limit (plus plan)."
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn usage_limit_reset_minutes_preserve_agent_retry_classification() {
+    for (minutes, retry) in [
+        (429, true),
+        (500, true),
+        (501, false),
+        (502, true),
+        (503, true),
+        (504, true),
+        (520, true),
+        (524, true),
+        (525, true),
+    ] {
+        let resets_at = now_ms() / 1000 + minutes * 60;
+        let script = Script::constant(move || {
+            Reply::with_status(
+                429,
+                json!({"error": {
+                    "code": "GoUsageLimitError",
+                    "message": "Monthly usage limit reached",
+                    "resets_at": resets_at
+                }})
+                .to_string(),
+            )
+        });
+        let mut options: OpenAICodexResponsesOptions = serde_json::from_value(json!({
+            "apiKey": token("acc_test"), "transport": "sse", "maxRetries": 2
+        }))
+        .unwrap();
+        options.stream.fetch = Some(script.clone());
+        let (_, result) = collect(openai_codex_responses::stream(
+            Arc::new(default_model()),
+            hello(),
+            options,
+        ))
+        .await;
+
+        assert_eq!(script.requests().len(), 1);
+        result.read(|message| {
+            assert_eq!(message.stop_reason, StopReason::Error);
+            assert_eq!(
+                message.error_message.as_deref(),
+                Some(
+                    format!("You have hit your ChatGPT usage limit. Try again in ~{minutes} min.")
+                        .as_str()
+                )
+            );
+            assert_eq!(is_retryable_assistant_error(message), retry, "{minutes}");
+        });
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn keeps_terminal_external_sse_error_text_and_request_count() {
+    for (detail, expected) in [
+        ("account usage limit reached", "account usage limit reached"),
+        ("Request was aborted", "Request was aborted"),
+    ] {
+        let outcome = run(
+            &default_model(),
+            hello(),
+            json!({"maxRetries": 2}),
+            move || Reply::with_status(400, json!({"error": {"message": detail}}).to_string()),
+        )
+        .await;
+        assert_eq!(outcome.requests.len(), 1);
+        assert_eq!(outcome.message["stopReason"], "error");
+        assert_eq!(outcome.message["errorMessage"], expected);
+    }
 }

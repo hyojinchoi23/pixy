@@ -14,7 +14,7 @@ use pixy_ai::{
     },
     env_api_keys::get_env_api_key,
     models::{ModelsPublication, PublishFn, RefreshModelsContext},
-    providers::openrouter::personalize_openrouter_catalog,
+    providers::registration::{CatalogPersonalizer, catalog_personalizer},
     types::AnyModel,
     utils::http::{Fetch, ReqwestFetch},
 };
@@ -58,16 +58,39 @@ enum Update {
     Unchanged,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CatalogErrorScope {
+    Global,
+    Provider(String),
+}
+
+impl std::fmt::Display for CatalogErrorScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Global => "models",
+            Self::Provider(id) => id,
+        })
+    }
+}
+
 pub struct CatalogOutcome {
     pub aborted: bool,
-    pub errors: Vec<(String, AuthError)>,
+    pub errors: Vec<(CatalogErrorScope, AuthError)>,
     updates: Vec<(String, u64, Update)>,
 }
 
 struct Job {
     provider: ModelProvider,
     base_url: Option<String>,
-    mode: CatalogMode,
+    personalizer: Option<CatalogPersonalizer>,
+}
+
+pub(super) fn catalog_mode(id: &str) -> CatalogMode {
+    if catalog_personalizer(id).is_some() {
+        CatalogMode::Personalized
+    } else {
+        CatalogMode::Overlay
+    }
 }
 
 pub struct CatalogRefresher {
@@ -108,7 +131,7 @@ impl ModelRuntime {
             .values()
             .map(|provider| Job {
                 base_url: self.config_base_url(&provider.id),
-                mode: super::catalog_mode(&provider.id),
+                personalizer: catalog_personalizer(&provider.id),
                 provider: provider.clone(),
             })
             .collect()
@@ -140,7 +163,7 @@ impl ModelRuntime {
                 .get(&id)
                 .map(|provider| (provider.models.clone(), provider.other_models.clone()))
                 .unwrap_or_default();
-            let mode = super::catalog_mode(&id);
+            let mode = catalog_mode(&id);
             match restore_catalog(&id, mode, &baseline, &baseline_other, entry) {
                 Ok(Some(restored)) => {
                     self.local_catalogs.insert(id, restored);
@@ -175,7 +198,7 @@ impl ModelRuntime {
                 errors: if signal.is_cancelled() {
                     Vec::new()
                 } else {
-                    vec![("models".to_owned(), error)]
+                    vec![(CatalogErrorScope::Global, error)]
                 },
             };
         }
@@ -232,7 +255,7 @@ pub(super) async fn read_local_catalog(
             runtime.models_store.clone(),
             builtin.models.clone(),
             builtin.other_models.clone(),
-            super::catalog_mode(id),
+            catalog_mode(id),
             runtime
                 .catalog_generations
                 .lock()
@@ -261,7 +284,7 @@ pub(super) async fn read_local_catalog(
 
 pub struct CatalogOutcomeSummary {
     pub aborted: bool,
-    pub errors: Vec<(String, AuthError)>,
+    pub errors: Vec<(CatalogErrorScope, AuthError)>,
 }
 
 /// Refreshes a runtime shared behind a lock without holding the lock across the network.
@@ -618,15 +641,16 @@ impl CatalogRefresher {
         Ok(Update::Entry(entry))
     }
 
-    async fn refresh_openrouter(
+    async fn refresh_personalized(
         &self,
-        provider: &ModelProvider,
+        job: &Job,
         options: &CatalogRefreshOptions,
         fetcher: &dyn Fetcher,
         provider_fetch: &dyn Fetch,
         base: &str,
-        provider_base_url: Option<String>,
+        personalize: CatalogPersonalizer,
     ) -> AuthResultValue<Update> {
+        let provider = &job.provider;
         let id = provider.id.as_str();
         let signal = &options.signal;
         let Some(credential) = self.refresh_credential(provider, signal).await? else {
@@ -665,8 +689,8 @@ impl CatalogRefresher {
             .collect();
         let mut context = RefreshModelsContext::new(signal.clone(), no_publisher());
         context.credential = Some(credential);
-        context.base_url = provider_base_url;
-        let personalized = personalize_openrouter_catalog(merged, &context, provider_fetch).await?;
+        context.base_url.clone_from(&job.base_url);
+        let personalized = personalize(merged, &context, provider_fetch).await?;
         if signal.is_cancelled() {
             return Ok(Update::Unchanged);
         }
@@ -701,7 +725,7 @@ impl CatalogRefresher {
                 Err(error) => {
                     return CatalogOutcome {
                         aborted: false,
-                        errors: vec![("models".to_owned(), io_error(error))],
+                        errors: vec![(CatalogErrorScope::Global, io_error(error))],
                         updates: Vec::new(),
                     };
                 }
@@ -722,7 +746,7 @@ impl CatalogRefresher {
                 Err(error) => {
                     return CatalogOutcome {
                         aborted: false,
-                        errors: vec![("models".to_owned(), source_error(error.message))],
+                        errors: vec![(CatalogErrorScope::Global, source_error(error.message))],
                         updates: Vec::new(),
                     };
                 }
@@ -778,20 +802,22 @@ impl CatalogRefresher {
             {
                 Ok(stored) => stored,
                 Err(error) => {
-                    outcome.errors.push((provider.id.clone(), error));
+                    outcome
+                        .errors
+                        .push((CatalogErrorScope::Provider(provider.id.clone()), error));
                     continue;
                 }
             };
             let result = async {
-                if job.mode == CatalogMode::Personalized {
+                if let Some(personalize) = job.personalizer {
                     return self
-                        .refresh_openrouter(
-                            provider,
+                        .refresh_personalized(
+                            job,
                             &options,
                             fetcher,
                             provider_fetch,
                             &base,
-                            job.base_url.clone(),
+                            personalize,
                         )
                         .await;
                 }
@@ -817,7 +843,9 @@ impl CatalogRefresher {
                 Ok(update) => outcome
                     .updates
                     .push((provider.id.clone(), generation, update)),
-                Err(error) => outcome.errors.push((provider.id.clone(), error)),
+                Err(error) => outcome
+                    .errors
+                    .push((CatalogErrorScope::Provider(provider.id.clone()), error)),
             }
         }
         outcome

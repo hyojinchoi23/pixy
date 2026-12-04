@@ -100,41 +100,154 @@ pub(crate) fn strict_sampling() -> ConstrainedSamplingConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum ToolName {
+#[derive(Clone, Copy)]
+pub(crate) enum FileOperation {
     Read,
-    Bash,
-    Powershell,
-    Edit,
     Write,
-    Grep,
-    Find,
-    Ls,
+    Edit,
 }
 
-pub const ALL_TOOL_NAMES: [ToolName; 8] = [
-    ToolName::Read,
-    ToolName::Bash,
-    ToolName::Powershell,
-    ToolName::Edit,
-    ToolName::Write,
-    ToolName::Grep,
-    ToolName::Find,
-    ToolName::Ls,
-];
+struct ToolRegistration {
+    name: &'static str,
+    default_active_order: Option<usize>,
+    read_only_order: Option<usize>,
+    default_prompt_order: Option<usize>,
+    file_operation: Option<FileOperation>,
+}
+
+macro_rules! register_tools {
+    ($($variant:ident => $entry:tt),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+        pub enum ToolName {
+            $($variant),+
+        }
+
+        const TOOL_REGISTRATIONS: &[ToolRegistration] = &[$(ToolRegistration $entry),+];
+        pub const ALL_TOOL_NAMES: [ToolName; TOOL_REGISTRATIONS.len()] = [$(ToolName::$variant),+];
+    };
+}
+
+register_tools! {
+    Read => {
+        name: "read",
+        default_active_order: Some(0),
+        read_only_order: Some(0),
+        default_prompt_order: Some(0),
+        file_operation: Some(FileOperation::Read),
+    },
+    Bash => {
+        name: "bash",
+        default_active_order: Some(1),
+        read_only_order: None,
+        default_prompt_order: Some(1),
+        file_operation: None,
+    },
+    Powershell => {
+        name: "powershell",
+        default_active_order: None,
+        read_only_order: None,
+        default_prompt_order: None,
+        file_operation: None,
+    },
+    Edit => {
+        name: "edit",
+        default_active_order: Some(2),
+        read_only_order: None,
+        default_prompt_order: Some(2),
+        file_operation: Some(FileOperation::Edit),
+    },
+    Write => {
+        name: "write",
+        default_active_order: Some(3),
+        read_only_order: None,
+        default_prompt_order: Some(3),
+        file_operation: Some(FileOperation::Write),
+    },
+    Grep => {
+        name: "grep",
+        default_active_order: None,
+        read_only_order: Some(1),
+        default_prompt_order: None,
+        file_operation: None,
+    },
+    Find => {
+        name: "find",
+        default_active_order: None,
+        read_only_order: Some(2),
+        default_prompt_order: None,
+        file_operation: None,
+    },
+    Ls => {
+        name: "ls",
+        default_active_order: None,
+        read_only_order: Some(3),
+        default_prompt_order: None,
+        file_operation: None,
+    },
+}
+
+enum ToolList {
+    DefaultActive,
+    ReadOnly,
+    DefaultPrompt,
+}
+
+const fn ordered_tools<const N: usize>(list: ToolList) -> [ToolName; N] {
+    let mut tools = [ALL_TOOL_NAMES[0]; N];
+    let mut assigned = [false; N];
+    let mut count = 0;
+    let mut index = 0;
+    while index < ALL_TOOL_NAMES.len() {
+        let tool = ALL_TOOL_NAMES[index];
+        let registration = tool.registration();
+        let position = match list {
+            ToolList::DefaultActive => registration.default_active_order,
+            ToolList::ReadOnly => registration.read_only_order,
+            ToolList::DefaultPrompt => registration.default_prompt_order,
+        };
+        if let Some(position) = position {
+            assert!(!assigned[position]);
+            assigned[position] = true;
+            tools[position] = tool;
+            count += 1;
+        }
+        index += 1;
+    }
+    assert!(count == N);
+    tools
+}
+
+const fn tool_name_strings<const N: usize>(tools: [ToolName; N]) -> [&'static str; N] {
+    let mut names = [""; N];
+    let mut index = 0;
+    while index < N {
+        names[index] = tools[index].as_str();
+        index += 1;
+    }
+    names
+}
+
+const DEFAULT_ACTIVE_TOOLS: [ToolName; 4] = ordered_tools(ToolList::DefaultActive);
+const READ_ONLY_TOOLS: [ToolName; 4] = ordered_tools(ToolList::ReadOnly);
+pub(crate) const DEFAULT_ACTIVE_TOOL_NAMES: [&str; 4] = tool_name_strings(DEFAULT_ACTIVE_TOOLS);
+pub(crate) const DEFAULT_PROMPT_TOOL_NAMES: [&str; 4] =
+    tool_name_strings(ordered_tools(ToolList::DefaultPrompt));
 
 impl ToolName {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::Bash => "bash",
-            Self::Powershell => "powershell",
-            Self::Edit => "edit",
-            Self::Write => "write",
-            Self::Grep => "grep",
-            Self::Find => "find",
-            Self::Ls => "ls",
-        }
+    const fn registration(self) -> &'static ToolRegistration {
+        &TOOL_REGISTRATIONS[self as usize]
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        self.registration().name
+    }
+
+    pub const fn is_read_only(self) -> bool {
+        self.registration().read_only_order.is_some()
+    }
+
+    pub(crate) const fn file_operation(self) -> Option<FileOperation> {
+        self.registration().file_operation
     }
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -182,19 +295,14 @@ pub fn create_tool_definition(name: ToolName, options: &ToolsOptions) -> ToolDef
 }
 
 pub fn create_coding_tool_definitions(options: &ToolsOptions) -> Vec<ToolDefinition> {
-    [
-        ToolName::Read,
-        ToolName::Bash,
-        ToolName::Edit,
-        ToolName::Write,
-    ]
-    .into_iter()
-    .map(|name| create_tool_definition(name, options))
-    .collect()
+    DEFAULT_ACTIVE_TOOLS
+        .into_iter()
+        .map(|name| create_tool_definition(name, options))
+        .collect()
 }
 
 pub fn create_read_only_tool_definitions(options: &ToolsOptions) -> Vec<ToolDefinition> {
-    [ToolName::Read, ToolName::Grep, ToolName::Find, ToolName::Ls]
+    READ_ONLY_TOOLS
         .into_iter()
         .map(|name| create_tool_definition(name, options))
         .collect()

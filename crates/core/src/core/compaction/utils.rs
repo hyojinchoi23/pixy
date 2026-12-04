@@ -4,7 +4,7 @@ use serde_json::Value;
 use crate::{
     core::{
         messages::{AgentMessage, content_text},
-        tools::truncate::slice_head,
+        tools::{FileOperation, ToolName, truncate::slice_head},
     },
     utils::json::{ordered, stringify_compact},
 };
@@ -70,12 +70,13 @@ fn add_file_op(tool_name: &str, arguments: &Value, file_ops: &mut FileOperations
     let Some(path) = arguments["path"].as_str().filter(|path| !path.is_empty()) else {
         return;
     };
-    match tool_name {
-        "read" => file_ops.read.insert(path.to_owned()),
-        "write" => file_ops.written.insert(path.to_owned()),
-        "edit" => file_ops.edited.insert(path.to_owned()),
-        _ => false,
+    let paths = match ToolName::parse(tool_name).and_then(ToolName::file_operation) {
+        Some(FileOperation::Read) => &mut file_ops.read,
+        Some(FileOperation::Write) => &mut file_ops.written,
+        Some(FileOperation::Edit) => &mut file_ops.edited,
+        None => return,
     };
+    paths.insert(path.to_owned());
 }
 
 fn js_sorted(mut values: Vec<String>) -> Vec<String> {

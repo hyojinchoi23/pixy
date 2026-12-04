@@ -433,12 +433,16 @@ async fn summarizes_union_and_multi_line_output_types_instead_of_inlining_them()
                 }, "required": ["id", "size"] } }),
             ),
             output_tool("count", json!({ "type": "number" })),
+            output_tool(
+                "title",
+                json!({ "allOf": [true, { "type": ["string", "string"] }] }),
+            ),
         ]
     })])
     .await;
-    harness
-        .session
-        .set_active_tools_by_name(&names(&["process", "entries", "count", "codemode"]));
+    harness.session.set_active_tools_by_name(&names(&[
+        "process", "entries", "count", "title", "codemode",
+    ]));
     assert_eq!(
         description(&harness, "process"),
         "process tool\n\nCodemode: `tools.process(args)` resolves to `{ action: \"start\", process } | { action: \"list\", processes, truncated? }`."
@@ -450,6 +454,10 @@ async fn summarizes_union_and_multi_line_output_types_instead_of_inlining_them()
     assert_eq!(
         description(&harness, "count"),
         "count tool\n\nCodemode: `tools.count(args)` resolves to `number`."
+    );
+    assert_eq!(
+        description(&harness, "title"),
+        "title tool\n\nCodemode: `tools.title(args)` resolves to a string."
     );
 }
 

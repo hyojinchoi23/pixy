@@ -8,6 +8,7 @@ use crate::{
         AuthInfoLink, AuthInteraction, AuthPrompt, AuthPromptOption, AuthResult, ModelAuth,
         ProviderAuth, check_cancelled,
     },
+    env_api_keys::provider_env_value,
     models::{CreateProviderOptions, Provider, ProviderApis},
     models_generated::provider_catalog,
     providers::{api_streams::bedrock_converse_stream_api, builtin},
@@ -18,17 +19,25 @@ struct BedrockAuth;
 
 const REGION_ENV: [&str; 2] = ["AWS_REGION", "AWS_DEFAULT_REGION"];
 
+const AWS_BEARER_TOKEN_BEDROCK: &str = "AWS_BEARER_TOKEN_BEDROCK";
+const AWS_PROFILE: &str = "AWS_PROFILE";
+const AWS_ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
+const AWS_SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
+const AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: &str = "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI";
+const AWS_CONTAINER_CREDENTIALS_FULL_URI: &str = "AWS_CONTAINER_CREDENTIALS_FULL_URI";
+const AWS_WEB_IDENTITY_TOKEN_FILE: &str = "AWS_WEB_IDENTITY_TOKEN_FILE";
+
 const AMBIENT_ENV: [&str; 26] = [
-    "AWS_BEARER_TOKEN_BEDROCK",
-    "AWS_PROFILE",
-    "AWS_ACCESS_KEY_ID",
-    "AWS_SECRET_ACCESS_KEY",
+    AWS_BEARER_TOKEN_BEDROCK,
+    AWS_PROFILE,
+    AWS_ACCESS_KEY_ID,
+    AWS_SECRET_ACCESS_KEY,
     "AWS_SESSION_TOKEN",
-    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
-    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+    AWS_CONTAINER_CREDENTIALS_RELATIVE_URI,
+    AWS_CONTAINER_CREDENTIALS_FULL_URI,
     "AWS_CONTAINER_AUTHORIZATION_TOKEN",
     "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
-    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    AWS_WEB_IDENTITY_TOKEN_FILE,
     "AWS_ROLE_ARN",
     "AWS_ROLE_SESSION_NAME",
     "AWS_ENDPOINT_URL",
@@ -46,6 +55,16 @@ const AMBIENT_ENV: [&str; 26] = [
     "HOME",
     "USERPROFILE",
 ];
+
+pub(super) fn has_ambient_auth(ctx: &dyn AuthContext, env: &ProviderEnv) -> bool {
+    let value = |name| provider_env_value(ctx, env, name);
+    value(AWS_PROFILE).is_some()
+        || (value(AWS_ACCESS_KEY_ID).is_some() && value(AWS_SECRET_ACCESS_KEY).is_some())
+        || value(AWS_BEARER_TOKEN_BEDROCK).is_some()
+        || value(AWS_CONTAINER_CREDENTIALS_RELATIVE_URI).is_some()
+        || value(AWS_CONTAINER_CREDENTIALS_FULL_URI).is_some()
+        || value(AWS_WEB_IDENTITY_TOKEN_FILE).is_some()
+}
 
 fn option(id: &str, label: &str) -> AuthPromptOption {
     AuthPromptOption {
@@ -121,7 +140,7 @@ impl ApiKeyAuth for BedrockAuth {
                     .await?;
                 return Ok(ApiKeyCredential {
                     key: None,
-                    env: Some(ProviderEnv::from([("AWS_PROFILE".into(), profile)])),
+                    env: Some(ProviderEnv::from([(AWS_PROFILE.into(), profile)])),
                 });
             }
             if method != "credential-chain" {
@@ -192,37 +211,37 @@ impl ApiKeyAuth for BedrockAuth {
                     source: Some("stored credential".into()),
                 }));
             }
-            if env("AWS_BEARER_TOKEN_BEDROCK")?.is_some() {
-                return Ok(Some(ambient("AWS_BEARER_TOKEN_BEDROCK", None)));
+            if env(AWS_BEARER_TOKEN_BEDROCK)?.is_some() {
+                return Ok(Some(ambient(AWS_BEARER_TOKEN_BEDROCK, None)));
             }
             let stored_profile = credential
                 .and_then(|credential| credential.env.as_ref())
-                .and_then(|env| env.get("AWS_PROFILE"))
+                .and_then(|env| env.get(AWS_PROFILE))
                 .cloned();
             let profile = match &stored_profile {
                 Some(profile) => Some(profile.clone()),
-                None => env("AWS_PROFILE")?,
+                None => env(AWS_PROFILE)?,
             };
             if profile.is_some_and(|profile| !profile.is_empty()) {
                 let source = if stored_profile.is_some_and(|profile| !profile.is_empty()) {
                     "stored credential"
                 } else {
-                    "AWS_PROFILE"
+                    AWS_PROFILE
                 };
                 return Ok(Some(ambient(
                     source,
                     credential.and_then(|credential| credential.env.as_ref()),
                 )));
             }
-            if env("AWS_ACCESS_KEY_ID")?.is_some() && env("AWS_SECRET_ACCESS_KEY")?.is_some() {
+            if env(AWS_ACCESS_KEY_ID)?.is_some() && env(AWS_SECRET_ACCESS_KEY)?.is_some() {
                 return Ok(Some(ambient("AWS access keys", None)));
             }
-            if env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")?.is_some()
-                || env("AWS_CONTAINER_CREDENTIALS_FULL_URI")?.is_some()
+            if env(AWS_CONTAINER_CREDENTIALS_RELATIVE_URI)?.is_some()
+                || env(AWS_CONTAINER_CREDENTIALS_FULL_URI)?.is_some()
             {
                 return Ok(Some(ambient("ECS task role", None)));
             }
-            if env("AWS_WEB_IDENTITY_TOKEN_FILE")?.is_some() {
+            if env(AWS_WEB_IDENTITY_TOKEN_FILE)?.is_some() {
                 return Ok(Some(ambient("web identity token", None)));
             }
             if (env("AWS_EC2_INSTANCE_PROFILE_NAME")?.is_some()

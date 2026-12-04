@@ -1161,3 +1161,38 @@ impl CodemodeSandboxBase {
         futures::future::join_all(results).await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RESERVED_GLOBALS;
+    use crate::runtime::engine::ScriptEvaluator;
+    use crate::runtime::prelude_source::PRELUDE_SOURCE;
+    use crate::runtime::vm::MAX_STACK_SIZE;
+
+    #[test]
+    fn reserved_globals_match_the_prelude_installation() {
+        let vm = ScriptEvaluator::new(None, MAX_STACK_SIZE).expect("create QuickJS context");
+        let script = format!(
+            r#"(() => {{
+                const before = new Map(
+                    Object.getOwnPropertyNames(globalThis).map((name) => [name, globalThis[name]])
+                );
+                ({PRELUDE_SOURCE})(() => {{}}, "[]", "[]", "{{}}", () => []);
+                const installed = Object.getOwnPropertyNames(globalThis).filter((name) => {{
+                    const value = globalThis[name];
+                    return value === globalThis || !before.has(name) || !Object.is(before.get(name), value);
+                }});
+                return JSON.stringify(installed);
+            }})()"#
+        );
+        let names_json = vm
+            .eval(&script, "codemode-prelude.js")
+            .expect("run prelude");
+        let mut installed: Vec<String> =
+            serde_json::from_str(&names_json).expect("read global names");
+        installed.sort_unstable();
+        let mut reserved = RESERVED_GLOBALS;
+        reserved.sort_unstable();
+        assert_eq!(installed, reserved);
+    }
+}

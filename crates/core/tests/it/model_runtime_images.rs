@@ -188,6 +188,66 @@ async fn lists_custom_copilot_models_without_account_model_ids() {
 }
 
 #[tokio::test]
+async fn lists_builtin_providers_in_runtime_order_with_their_display_names() {
+    let fixture = create_runtime(None).await;
+    let providers: Vec<_> = fixture
+        .runtime
+        .get_providers()
+        .map(|provider| (provider.id.as_str(), provider.name.as_str()))
+        .collect();
+    assert_eq!(
+        providers,
+        [
+            ("amazon-bedrock", "Amazon Bedrock"),
+            ("ant-ling", "Ant Ling"),
+            ("anthropic", "Anthropic"),
+            ("azure", "Azure"),
+            ("baseten", "Baseten"),
+            ("cerebras", "Cerebras"),
+            ("cloudflare-ai-gateway", "Cloudflare AI Gateway"),
+            ("cloudflare-workers-ai", "Cloudflare Workers AI"),
+            ("deepseek", "DeepSeek"),
+            ("fireworks", "Fireworks"),
+            ("github-copilot", "GitHub Copilot"),
+            ("google", "Google"),
+            ("google-vertex", "Google Vertex AI"),
+            ("groq", "Groq"),
+            ("huggingface", "Hugging Face"),
+            ("kimi-coding", "Kimi For Coding"),
+            ("meta", "Meta"),
+            ("minimax", "MiniMax"),
+            ("minimax-cn", "MiniMax CN"),
+            ("mistral", "Mistral"),
+            ("moonshotai", "Moonshot AI"),
+            ("moonshotai-cn", "Moonshot AI CN"),
+            ("nvidia", "NVIDIA"),
+            ("openai", "OpenAI"),
+            ("openai-codex", "OpenAI Codex"),
+            ("opencode", "OpenCode Zen"),
+            ("opencode-go", "OpenCode Go"),
+            ("openrouter", "OpenRouter"),
+            ("qwen-token-plan", "Qwen Token Plan Team"),
+            ("qwen-token-plan-cn", "Qwen Token Plan Team CN"),
+            ("qwen-token-plan-individual", "Qwen Token Plan Individual"),
+            (
+                "qwen-token-plan-individual-cn",
+                "Qwen Token Plan Individual CN",
+            ),
+            ("together", "Together"),
+            ("typesafe", "TypeSafe"),
+            ("vercel-ai-gateway", "Vercel AI Gateway"),
+            ("xai", "xAI"),
+            ("xiaomi", "Xiaomi"),
+            ("xiaomi-token-plan-ams", "Xiaomi Token Plan AMS"),
+            ("xiaomi-token-plan-cn", "Xiaomi Token Plan CN"),
+            ("xiaomi-token-plan-sgp", "Xiaomi Token Plan SGP"),
+            ("zai", "Z.AI"),
+            ("zai-coding-cn", "Z.AI Coding CN"),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn exposes_native_model_capabilities_for_each_builtin_provider() {
     let fixture = create_runtime(None).await;
     for native in builtin_providers(Arc::new(EmptyAuthContext)) {

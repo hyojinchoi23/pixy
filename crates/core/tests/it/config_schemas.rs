@@ -3,7 +3,9 @@ use std::fs;
 use pixy_core::{
     config::AppConfig,
     core::{
-        model_config::ModelConfig, session_environment::SessionEnvironment,
+        agent_session::{parse_thinking_level, thinking_level_name},
+        model_config::ModelConfig,
+        session_environment::SessionEnvironment,
         settings_manager::SettingsManager,
     },
 };
@@ -147,6 +149,70 @@ async fn validates_representative_models_json_documents() {
             .get_error()
             .is_some_and(|error| error.contains("Invalid models.json schema"))
     );
+}
+
+#[tokio::test]
+async fn model_enum_validation_preserves_error_text_and_property_order() {
+    let dir = TempDir::new().expect("dir");
+    let path = dir.path().join("models.json");
+    let cases = [
+        ("input", json!(["Image"])),
+        ("thinkingLevelMap", json!({"off": false})),
+        ("samplingParamsByThinkingLevel", json!({"max": []})),
+        ("promptCache", json!({"long": 0})),
+    ];
+    for (field, value) in cases {
+        let config = load(
+            &dir,
+            json!({"providers": {"local": {
+                "models": [{"id": "model", field: &value, "contextWindow": 0}],
+            }}}),
+        )
+        .await;
+        let expected = format!(
+            "Invalid models.json schema: providers.local.models.0.{field}: Invalid model property\n\nFile: {}",
+            path.display()
+        );
+        assert_eq!(config.get_error(), Some(expected.as_str()));
+
+        let config = load(
+            &dir,
+            json!({"providers": {"local": {
+                "modelOverrides": {"model": {field: value, "contextWindow": 0}},
+            }}}),
+        )
+        .await;
+        let expected = format!(
+            "Invalid models.json schema: providers.local.modelOverrides.model.{field}: Invalid model property\n\nFile: {}",
+            path.display()
+        );
+        assert_eq!(config.get_error(), Some(expected.as_str()));
+    }
+
+    let config = load(
+        &dir,
+        json!({"providers": {"local": {"models": [{
+            "id": "model",
+            "input": ["text", "image"],
+            "thinkingLevelMap": {"off": null, "unknown": false},
+            "samplingParamsByThinkingLevel": {"off": {}, "unknown": false},
+            "promptCache": {"short": 30, "long": 60, "none": false},
+        }]}}}),
+    )
+    .await;
+    assert_eq!(config.get_error(), None);
+}
+
+#[test]
+fn model_enum_session_conversion_uses_exact_wire_names() {
+    for name in ["off", "minimal", "low", "medium", "high", "xhigh", "max"] {
+        let level = parse_thinking_level(name).expect("thinking level");
+        assert_eq!(thinking_level_name(level), name);
+        assert_eq!(json!(level), json!(name));
+    }
+    for name in ["High", "none", " high", "\"high\""] {
+        assert_eq!(parse_thinking_level(name), None);
+    }
 }
 
 #[tokio::test]

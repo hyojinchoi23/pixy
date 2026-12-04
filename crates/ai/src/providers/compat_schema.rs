@@ -1,7 +1,206 @@
 use serde::{Deserialize, Serialize};
 
 use crate::types::{JsonObject, Model, ModelCost};
-use crate::utils::openrouter_cost::is_openrouter_model;
+
+use super::registration::builtin_provider;
+
+const NVIDIA_HOST: &str = "integrate.api.nvidia.com";
+const OPENCODE_HOST: &str = "opencode.ai";
+
+pub(crate) struct ReasoningFieldAlias {
+    pub from: &'static str,
+    pub to: &'static str,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ResponsesToolCallIds {
+    Flatten,
+    Split,
+    SplitForApi(&'static str),
+}
+
+impl ResponsesToolCallIds {
+    pub(crate) fn uses_separate_item_id(self, api: &str) -> bool {
+        match self {
+            Self::Flatten => false,
+            Self::Split => true,
+            Self::SplitForApi(expected) => api == expected,
+        }
+    }
+}
+
+pub(crate) struct HistoryCompat {
+    pub reasoning_field_alias: Option<ReasoningFieldAlias>,
+    pub completions_tool_call_id_limit: Option<usize>,
+    pub responses_tool_call_ids: ResponsesToolCallIds,
+}
+
+impl HistoryCompat {
+    pub(crate) const DEFAULT: Self = Self {
+        reasoning_field_alias: None,
+        completions_tool_call_id_limit: None,
+        responses_tool_call_ids: ResponsesToolCallIds::Flatten,
+    };
+
+    pub(crate) fn for_provider(provider: &str) -> &'static Self {
+        builtin_provider(provider).map_or(&Self::DEFAULT, |entry| &entry.history_compat)
+    }
+
+    pub(crate) fn reasoning_field<'a>(&self, field: &'a str) -> &'a str {
+        self.reasoning_field_alias
+            .as_ref()
+            .filter(|alias| field == alias.from)
+            .map_or(field, |alias| alias.to)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RequestCompat {
+    AntLing,
+    Cerebras,
+    Chutes,
+    CloudflareGateway,
+    CloudflareWorkers,
+    DeepSeek,
+    Moonshot,
+    Nvidia,
+    OpenAi,
+    OpenCode,
+    OpenCodeHeaders,
+    OpenRouter,
+    Together,
+    Xai,
+    Zai,
+}
+
+impl RequestCompat {
+    fn matches_url_fragment(self, url: &str) -> bool {
+        let fragments: &[&str] = match self {
+            Self::AntLing => &["api.ant-ling.com"],
+            Self::Cerebras => &["cerebras.ai"],
+            Self::Chutes => &["chutes.ai"],
+            Self::CloudflareGateway => &["gateway.ai.cloudflare.com"],
+            Self::CloudflareWorkers => &["api.cloudflare.com"],
+            Self::DeepSeek => &["deepseek.com"],
+            Self::Moonshot => &["api.moonshot."],
+            Self::Nvidia => &[NVIDIA_HOST],
+            Self::OpenAi => &["api.openai.com"],
+            Self::OpenCode => &[OPENCODE_HOST],
+            Self::OpenCodeHeaders => &[],
+            Self::OpenRouter => &["openrouter.ai"],
+            Self::Together => &["api.together.ai", "api.together.xyz"],
+            Self::Xai => &["api.x.ai"],
+            Self::Zai => &["api.z.ai", "open.bigmodel.cn"],
+        };
+        let folded = (self == Self::DeepSeek).then(|| url.to_ascii_lowercase());
+        let url = folded.as_deref().unwrap_or(url);
+        fragments.iter().any(|&fragment| url.contains(fragment))
+    }
+
+    fn anthropic_cache_prefix(self) -> Option<&'static str> {
+        (self == Self::OpenRouter).then_some("anthropic/")
+    }
+}
+
+pub(crate) enum AttributionTarget {
+    Nvidia,
+    OpenCode,
+    OpenRouter,
+}
+
+pub(crate) struct RequestTarget<'a> {
+    registered: Option<RequestCompat>,
+    base_url: &'a str,
+}
+
+impl<'a> RequestTarget<'a> {
+    pub(crate) fn new(provider: &str, base_url: &'a str) -> Self {
+        Self {
+            registered: builtin_provider(provider).and_then(|entry| entry.request_compat),
+            base_url,
+        }
+    }
+
+    fn matches(&self, compat: RequestCompat) -> bool {
+        self.registered == Some(compat) || compat.matches_url_fragment(self.base_url)
+    }
+
+    fn parsed_host_compat(&self) -> Option<RequestCompat> {
+        let url = reqwest::Url::parse(self.base_url).ok()?;
+        let host = url.host_str()?;
+        [
+            (NVIDIA_HOST, RequestCompat::Nvidia),
+            (OPENCODE_HOST, RequestCompat::OpenCode),
+        ]
+        .into_iter()
+        .find_map(|(alias, compat)| (alias == host).then_some(compat))
+    }
+
+    pub(crate) fn is_openrouter(&self) -> bool {
+        self.matches(RequestCompat::OpenRouter)
+    }
+
+    fn has_registered_open_code_headers(&self) -> bool {
+        matches!(
+            self.registered,
+            Some(RequestCompat::OpenCode | RequestCompat::OpenCodeHeaders)
+        )
+    }
+
+    pub(crate) fn has_open_code_session_headers(&self) -> bool {
+        self.has_registered_open_code_headers()
+            || self.parsed_host_compat() == Some(RequestCompat::OpenCode)
+    }
+
+    pub(crate) fn attribution(&self) -> Option<AttributionTarget> {
+        if self.is_openrouter() {
+            return Some(AttributionTarget::OpenRouter);
+        }
+        let host = self.parsed_host_compat();
+        if self.registered == Some(RequestCompat::Nvidia) || host == Some(RequestCompat::Nvidia) {
+            Some(AttributionTarget::Nvidia)
+        } else if self.has_registered_open_code_headers() || host == Some(RequestCompat::OpenCode) {
+            Some(AttributionTarget::OpenCode)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SessionAffinityFormat {
+    OpenAi,
+    WithoutSessionId,
+    OpenRouter,
+}
+
+impl SessionAffinityFormat {
+    pub(crate) fn resolve(overrides: Option<&OpenAICompletionsCompat>, openrouter: bool) -> Self {
+        match overrides.and_then(|compat| compat.session_affinity_format.as_deref()) {
+            Some("openai") => Self::OpenAi,
+            Some("openrouter") => Self::OpenRouter,
+            Some(_) => Self::WithoutSessionId,
+            None if openrouter => Self::OpenRouter,
+            None => Self::OpenAi,
+        }
+    }
+}
+
+pub(crate) fn prompt_cache_key_override(compat: Option<&OpenAICompletionsCompat>) -> Option<bool> {
+    match compat.and_then(|compat| compat.prompt_cache_key_mode.as_deref()) {
+        Some("enabled") => Some(true),
+        Some("disabled") => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether to use a cache key when Completions caching is active.
+/// Long retention must be both requested and supported for `long_cache` to be true.
+pub fn completions_prompt_cache_key_enabled(model: &Model, long_cache: bool) -> bool {
+    prompt_cache_key_override(model.compat.as_ref()).unwrap_or_else(|| {
+        RequestCompat::OpenAi.matches_url_fragment(&model.base_url) || long_cache
+    })
+}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +309,7 @@ pub struct AnthropicFallbackModel {
 }
 
 pub(crate) struct ResolvedCompat<'a> {
+    pub history: &'static HistoryCompat,
     pub overrides: Option<&'a OpenAICompletionsCompat>,
     pub supports_store: bool,
     pub supports_developer_role: bool,
@@ -132,58 +332,45 @@ pub(crate) struct ResolvedCompat<'a> {
     pub supports_openai_grammar_tools: bool,
     pub max_tokens_field: &'a str,
     pub thinking_format: &'a str,
-    pub cache_control_format: Option<&'a str>,
-    pub session_affinity_format: &'a str,
+    pub anthropic_cache_control: bool,
+    pub session_affinity_format: SessionAffinityFormat,
 }
 
 impl<'a> ResolvedCompat<'a> {
     pub(crate) fn for_model(model: &'a Model) -> Self {
-        let provider = model.provider.as_str();
-        let url = model.base_url.as_str();
-        let zai = matches!(provider, "zai" | "zai-coding-cn")
-            || url.contains("api.z.ai")
-            || url.contains("open.bigmodel.cn");
-        let together = provider == "together"
-            || url.contains("api.together.ai")
-            || url.contains("api.together.xyz");
-        let moonshot =
-            matches!(provider, "moonshotai" | "moonshotai-cn") || url.contains("api.moonshot.");
-        let openrouter = is_openrouter_model(model);
-        let workers = provider == "cloudflare-workers-ai" || url.contains("api.cloudflare.com");
-        let gateway =
-            provider == "cloudflare-ai-gateway" || url.contains("gateway.ai.cloudflare.com");
-        let nvidia = provider == "nvidia" || url.contains("integrate.api.nvidia.com");
-        let ant_ling = provider == "ant-ling" || url.contains("api.ant-ling.com");
-        let cerebras = provider == "cerebras" || url.contains("cerebras.ai");
-        let deepseek = provider == "deepseek" || url.to_ascii_lowercase().contains("deepseek.com");
-        let grok = provider == "xai" || url.contains("api.x.ai");
-        let openai = provider == "openai" || url.contains("api.openai.com");
+        let target = RequestTarget::new(&model.provider, &model.base_url);
+        let zai = target.matches(RequestCompat::Zai);
+        let together = target.matches(RequestCompat::Together);
+        let moonshot = target.matches(RequestCompat::Moonshot);
+        let openrouter = target.is_openrouter();
+        let workers = target.matches(RequestCompat::CloudflareWorkers);
+        let gateway = target.matches(RequestCompat::CloudflareGateway);
+        let nvidia = target.matches(RequestCompat::Nvidia);
+        let ant_ling = target.matches(RequestCompat::AntLing);
+        let cerebras = target.matches(RequestCompat::Cerebras);
+        let deepseek = target.matches(RequestCompat::DeepSeek);
+        let grok = target.matches(RequestCompat::Xai);
+        let openai = target.matches(RequestCompat::OpenAi);
+        let chutes = target.matches(RequestCompat::Chutes);
+        let opencode = target.matches(RequestCompat::OpenCode);
         let nonstandard = nvidia
             || cerebras
             || grok
             || together
-            || url.contains("chutes.ai")
+            || chutes
             || deepseek
             || zai
             || moonshot
-            || provider == "opencode"
-            || url.contains("opencode.ai")
+            || opencode
             || workers
             || gateway
             || ant_ling;
-        let max_tokens_field = if url.contains("chutes.ai")
-            || deepseek
-            || moonshot
-            || gateway
-            || together
-            || nvidia
-            || ant_ling
-            || zai
-        {
-            "max_tokens"
-        } else {
-            "max_completion_tokens"
-        };
+        let max_tokens_field =
+            if chutes || deepseek || moonshot || gateway || together || nvidia || ant_ling || zai {
+                "max_tokens"
+            } else {
+                "max_completion_tokens"
+            };
         let detected_thinking_format = if deepseek || ant_ling {
             "deepseek"
         } else if zai {
@@ -195,28 +382,30 @@ impl<'a> ResolvedCompat<'a> {
         } else {
             "openai"
         };
-        let anthropic_cache =
-            (provider == "openrouter" && model.id.starts_with("anthropic/")).then_some("anthropic");
+        let anthropic_cache_control = target
+            .registered
+            .and_then(RequestCompat::anthropic_cache_prefix)
+            .is_some_and(|prefix| model.id.starts_with(prefix));
 
         let overrides = model.compat.as_ref();
-        let session_affinity_format = if openrouter { "openrouter" } else { "openai" };
         let thinking_format = match overrides.and_then(|compat| compat.thinking_format.as_deref()) {
             Some("ant-ling") => "deepseek",
             Some(format) => format,
             None => detected_thinking_format,
         };
         Self {
+            history: HistoryCompat::for_provider(&model.provider),
             overrides,
             thinking_format,
             max_tokens_field: overrides
                 .and_then(|compat| compat.max_tokens_field.as_deref())
                 .unwrap_or(max_tokens_field),
-            cache_control_format: overrides
+            anthropic_cache_control: overrides
                 .and_then(|compat| compat.cache_control_format.as_deref())
-                .or(anthropic_cache),
-            session_affinity_format: overrides
-                .and_then(|compat| compat.session_affinity_format.as_deref())
-                .unwrap_or(session_affinity_format),
+                .map_or(anthropic_cache_control, |format| {
+                    matches!(format, "anthropic")
+                }),
+            session_affinity_format: SessionAffinityFormat::resolve(overrides, openrouter),
             supports_store: overrides
                 .and_then(|compat| compat.supports_store)
                 .unwrap_or(!nonstandard),

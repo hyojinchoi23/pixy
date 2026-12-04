@@ -4,11 +4,15 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     api::{
-        github_copilot_headers::build_copilot_dynamic_headers,
         openai_prompt_cache::{cache_retention, clamp_openai_prompt_cache_key},
         simple_options::{effort_name, resolve_sampling_params, thinking_budget},
     },
-    providers::compat_schema::ResolvedCompat,
+    providers::{
+        compat_schema::{
+            ResolvedCompat, SessionAffinityFormat, completions_prompt_cache_key_enabled,
+        },
+        registration::builtin_provider,
+    },
     types::{CacheRetention, JsonObject, Model, StreamError, ThinkingLevel, TranscriptContext},
     utils::{
         http::{DEFAULT_TIMEOUT_MS, HttpRequest, apply_headers, build_sdk_url, sdk_headers},
@@ -51,8 +55,10 @@ pub(super) fn build_request(
 
     let mut defaults = get_identity_headers(model, &options.stream.identity);
     defaults.extend(model.headers.clone());
-    if model.provider == "github-copilot" {
-        defaults.extend(build_copilot_dynamic_headers(&context.messages));
+    if let Some(hook) =
+        builtin_provider(&model.provider).and_then(|entry| entry.dynamic_request_headers)
+    {
+        defaults.extend(hook(&context.messages));
     }
     if let Some(session_id) = options
         .stream
@@ -62,10 +68,10 @@ pub(super) fn build_request(
         && retention != CacheRetention::None
         && compat.send_session_affinity_headers
     {
-        if compat.session_affinity_format == "openrouter" {
+        if compat.session_affinity_format == SessionAffinityFormat::OpenRouter {
             defaults.insert("x-session-id".into(), Some(session_id.clone()));
         } else {
-            if compat.session_affinity_format == "openai" {
+            if compat.session_affinity_format == SessionAffinityFormat::OpenAi {
                 defaults.insert("session_id".into(), Some(session_id.clone()));
             }
             defaults.insert("x-client-request-id".into(), Some(session_id.clone()));
@@ -113,7 +119,7 @@ fn build_params(
         None
     };
     let long = retention == CacheRetention::Long && compat.supports_long_cache_retention;
-    if compat.cache_control_format == Some("anthropic") && retention != CacheRetention::None {
+    if compat.anthropic_cache_control && retention != CacheRetention::None {
         apply_cache_control(&mut messages, tools.as_deref_mut(), long);
     }
     let mut params = Map::from_iter([
@@ -121,14 +127,8 @@ fn build_params(
         ("messages".into(), json!(messages)),
         ("stream".into(), json!(true)),
     ]);
-    let prompt_cache_key =
-        match overrides.and_then(|compat| compat.prompt_cache_key_mode.as_deref()) {
-            Some("enabled") => true,
-            Some("disabled") => false,
-            _ => model.base_url.contains("api.openai.com") || long,
-        };
-    if prompt_cache_key
-        && retention != CacheRetention::None
+    if retention != CacheRetention::None
+        && completions_prompt_cache_key_enabled(model, long)
         && let Some(session_id) = options.stream.session_id.as_deref()
     {
         params.insert(

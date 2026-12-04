@@ -552,16 +552,11 @@ async fn allows_a_queued_prompt_to_start_when_manual_compaction_ends() {
 
 #[tokio::test]
 async fn throws_when_compacting_without_a_model() {
-    let harness = create_harness(HarnessOptions::default()).await;
-    harness.session.agent().set_model(Arc::new(
-        serde_json::from_value(json!({
-            "id": "unknown", "name": "unknown", "api": "unknown", "provider": "unknown",
-            "baseUrl": "", "reasoning": false, "input": ["text"],
-            "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-            "contextWindow": 0, "maxTokens": 0
-        }))
-        .unwrap(),
-    ));
+    let harness = create_harness(HarnessOptions {
+        without_initial_model: true,
+        ..Default::default()
+    })
+    .await;
 
     let error = harness.session.compact(None).await.unwrap_err();
     assert!(error.contains("No model selected"), "{error}");
@@ -577,7 +572,8 @@ async fn throws_when_compacting_without_configured_auth() {
     seed_compactable_session(&harness);
 
     let error = harness.session.compact(None).await.unwrap_err();
-    assert!(error.contains("No API key found for faux."), "{error}");
+    assert!(error.starts_with("No API key found for faux.\n\nUse /login to log into a provider via OAuth or API key. See:\n"), "{error}");
+    assert!(!harness.event_names().contains(&"auto_retry_start"));
 }
 
 #[tokio::test]

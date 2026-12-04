@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    extensions::VirtualModelDefinition, messages::AgentMessage, session_manager::SessionEntry,
+    extensions::VirtualModelDefinition,
+    messages::AgentMessage,
+    session_manager::{SessionEntry, SessionModel},
 };
 
 pub use pixy_identity::{
@@ -68,17 +70,16 @@ pub fn get_branch_selection(
             && message["role"] == "assistant"
             && !message["api"].as_str().is_some_and(is_virtual_model)
         {
-            let response = (
-                message["provider"].as_str().unwrap_or_default().to_owned(),
-                message["model"].as_str().unwrap_or_default().to_owned(),
-            );
             let change = find_last_model_change(branch, index);
             let model = change
                 .as_ref()
                 .and_then(|(provider, model_id)| get_model(provider, model_id));
             return Some(match (change, model) {
                 (Some(change), Some(model)) if is_virtual_model(&model.api) => change,
-                _ => response,
+                _ => {
+                    let response = SessionModel::from_assistant_message(message);
+                    (response.provider, response.model_id)
+                }
             });
         }
     }

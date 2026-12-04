@@ -15,9 +15,9 @@ use crate::{
     auth::helpers::require_api_key,
     models::{apply_stream_auth, clamp_thinking_level},
     types::{
-        AssistantMessageEvent, AssistantMessageEventStream, Model, SharedAssistantMessage,
-        SimpleStreamOptions, StopReason, StreamError, StreamOptions, ThinkingLevel,
-        TranscriptContext,
+        AssistantMessageEvent, AssistantMessageEventStream, HttpErrorDisplay, Model,
+        SharedAssistantMessage, SimpleStreamOptions, StopReason, StreamError, StreamErrorInfo,
+        StreamErrorKind, StreamOptions, ThinkingLevel, TranscriptContext,
     },
     utils::{
         error_body::truncate_error_text,
@@ -130,22 +130,25 @@ pub fn stream_simple(
 
 fn http_error(status: u16, body: &str) -> StreamError {
     let body = body.trim();
-    if body.is_empty() {
-        let status_text = reqwest::StatusCode::from_u16(status)
+    let detail = if body.is_empty() {
+        reqwest::StatusCode::from_u16(status)
             .ok()
             .and_then(|status| status.canonical_reason())
             .filter(|text| !text.is_empty())
             .map_or_else(
                 || format!("Request failed with status {status}"),
                 str::to_owned,
-            );
-        StreamError::new(format!("Mistral API error ({status}): {status_text}"))
+            )
     } else {
-        StreamError::new(format!(
-            "Mistral API error ({status}): {}",
-            truncate_error_text(body, MAX_ERROR_BODY_CHARS)
-        ))
-    }
+        truncate_error_text(body, MAX_ERROR_BODY_CHARS)
+    };
+    StreamError::new(format!("Mistral API error ({status}): {detail}")).with_info(StreamErrorInfo {
+        status: Some(status),
+        status_display: HttpErrorDisplay::ApiPrefix,
+        detail: Some(detail),
+        prefixed: true,
+        ..StreamErrorInfo::default()
+    })
 }
 
 async fn run(
@@ -182,7 +185,8 @@ async fn run(
         Err(_) => {
             return Err(StreamError::new(format!(
                 "Mistral response headers timed out after {timeout_ms}ms"
-            )));
+            ))
+            .with_kind(StreamErrorKind::Timeout));
         }
     };
     if let Some(hooks) = &base.hooks {
@@ -204,19 +208,14 @@ async fn run(
     if signal.is_some_and(|signal| signal.is_cancelled()) {
         return Err(StreamError::new("Request was aborted"));
     }
-    let (stop_reason, error_message) =
-        output.read(|output| (output.stop_reason, output.error_message.clone()));
-    if stop_reason == StopReason::Pending {
-        return Err(StreamError::new(
+    output.read(|output| match output.stop_reason {
+        StopReason::Pending => Err(StreamError::new(
             "Mistral stream ended without a finish reason",
-        ));
-    }
-    if matches!(stop_reason, StopReason::Aborted | StopReason::Error) {
-        return Err(StreamError::new(
-            error_message
-                .filter(|message| !message.is_empty())
-                .unwrap_or_else(|| "An unknown error occurred".to_owned()),
-        ));
-    }
-    Ok(())
+        )
+        .with_kind(StreamErrorKind::Interrupted)),
+        StopReason::Aborted | StopReason::Error => {
+            Err(output.stream_error("An unknown error occurred"))
+        }
+        _ => Ok(()),
+    })
 }

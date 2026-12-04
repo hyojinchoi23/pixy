@@ -64,6 +64,7 @@ impl WeakAgent {
 
 struct Inner {
     state: AgentState,
+    model_selected: bool,
     options: AgentOptions,
     stream: StreamFn,
     listeners: BTreeMap<u64, AgentListener>,
@@ -186,6 +187,7 @@ impl Agent {
         };
         Ok(Self(Arc::new(Mutex::new(Inner {
             state,
+            model_selected: initial.model.is_some(),
             stream,
             steering: Queue {
                 mode: options.steering_mode,
@@ -216,8 +218,15 @@ impl Agent {
         self.inner().state.clone()
     }
 
+    pub fn selected_model(&self) -> Option<Arc<Model>> {
+        let inner = self.inner();
+        inner.model_selected.then(|| inner.state.model.clone())
+    }
+
     pub fn set_model(&self, model: Arc<Model>) {
-        self.inner().state.model = model;
+        let mut inner = self.inner();
+        inner.state.model = model;
+        inner.model_selected = true;
     }
 
     pub fn set_thinking_level(&self, level: ThinkingLevel) {
@@ -568,6 +577,7 @@ impl Agent {
             response_id: None,
             raw_stop_reason: None,
             error_message: Some(error.message),
+            error_info: error.error_info,
             duration_ms: None,
             metadata: Default::default(),
         }));

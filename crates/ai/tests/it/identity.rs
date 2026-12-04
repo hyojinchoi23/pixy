@@ -1,7 +1,7 @@
 use pixy_ai::utils::identity::product_attribution;
 use pixy_identity::{
-    PROVIDER_ATTRIBUTION_CATEGORY, PROVIDER_ATTRIBUTION_NAME, PROVIDER_ATTRIBUTION_URL,
-    PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX,
+    APP_VERSION, PROVIDER_ATTRIBUTION_CATEGORY, PROVIDER_ATTRIBUTION_NAME,
+    PROVIDER_ATTRIBUTION_URL, PROVIDER_USER_AGENT_SHORT, PROVIDER_USER_AGENT_VERSION_PREFIX,
 };
 use serde_json::json;
 
@@ -12,7 +12,7 @@ async fn sends_the_product_user_agent_and_preserves_override_priority() {
     let default_model = completions_model(json!({}));
     let model_override = completions_model(json!({"headers": {"User-Agent": "model-agent"}}));
     let default = format!(
-        "{PROVIDER_USER_AGENT_VERSION_PREFIX}1.7.0 ({}; rust; {})",
+        "{PROVIDER_USER_AGENT_VERSION_PREFIX}{APP_VERSION} ({}; rust; {})",
         std::env::consts::OS,
         std::env::consts::ARCH
     );

@@ -107,8 +107,6 @@ pub enum EntryOutcome {
     Original,
 }
 
-const EXTENSION_LOAD_FAILURE_FRAGMENT: &str = "Failed to load extension";
-
 fn non_empty(value: Option<&str>) -> Option<&str> {
     value.filter(|value| !value.is_empty())
 }
@@ -351,11 +349,14 @@ async fn load_services(
     diagnostics.extend(collect_settings_diagnostics(&services.settings_manager));
     let loaded = services.resource_loader.get_extensions();
     diagnostics.extend(loaded.errors.iter().map(|load_error| {
-        error(format!(
-            "{EXTENSION_LOAD_FAILURE_FRAGMENT} \"{}\": {}",
-            load_error.path.display(),
-            load_error.error
-        ))
+        diagnostic(
+            RuntimeDiagnosticKind::ExtensionLoadFailure,
+            format!(
+                "Failed to load extension \"{}\": {}",
+                load_error.path.display(),
+                load_error.error
+            ),
+        )
     }));
     diagnostics.extend(loaded.warnings.iter().map(|extension_warning| {
         warning(format!(
@@ -1113,7 +1114,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
     let has_runtime_errors = runtime
         .diagnostics()
         .iter()
-        .any(|diagnostic| diagnostic.kind == RuntimeDiagnosticKind::Error);
+        .any(|diagnostic| diagnostic.kind.is_error());
 
     let stdin_content = if app_mode == AppMode::Rpc {
         None
@@ -1162,7 +1163,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
         if runtime
             .diagnostics()
             .iter()
-            .any(|diagnostic| diagnostic.message.contains(EXTENSION_LOAD_FAILURE_FRAGMENT))
+            .any(|diagnostic| diagnostic.kind == RuntimeDiagnosticKind::ExtensionLoadFailure)
         {
             console.error_line(
                 Style::Yellow,
@@ -1188,7 +1189,7 @@ async fn run_entry_inner(request: EntryRequest, io: EntryIo) -> EntryOutcome {
             return exit(0);
         }
         console.error(&format_no_api_key_found_message(
-            "unknown",
+            None,
             Path::new(&docs.docs),
         ));
         return exit(1);
@@ -1392,9 +1393,11 @@ pub async fn create_serve_runtime(
             return Err(error.to_string());
         }
     };
-    let problem = if let Some(error) = runtime.diagnostics().into_iter().find(|diagnostic| {
-        diagnostic.kind == crate::core::agent_session_services::RuntimeDiagnosticKind::Error
-    }) {
+    let problem = if let Some(error) = runtime
+        .diagnostics()
+        .into_iter()
+        .find(|diagnostic| diagnostic.kind.is_error())
+    {
         Some(error.message)
     } else if runtime.session().model().is_none() {
         Some("No model is available for the session".to_owned())

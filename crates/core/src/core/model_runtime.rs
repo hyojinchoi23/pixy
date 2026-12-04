@@ -9,37 +9,29 @@ use std::{
 use futures::future::BoxFuture;
 use indexmap::IndexMap;
 use pixy_ai::{
-    api::{
-        anthropic_messages, azure_openai_responses, bedrock_converse_stream, google_generative_ai,
-        google_vertex, mistral_conversations, openai_codex_responses, openai_completions,
-        openai_responses,
-    },
     auth::{
         context::EnvContext,
-        helpers::{LazyOAuth, env_api_key_auth},
-        oauth::{load::OAuthFlowLoaders, openai_codex::OpenAICodexOAuth},
+        helpers::env_api_key_auth,
         resolve::{AuthResolutionOverrides, resolve_provider_auth},
         types::{
             ApiKeyAuth, ApiKeyCredential, AuthCheck, AuthContext, AuthError, AuthErrorKind,
-            AuthFuture, AuthInteraction, AuthOperationOptions, AuthResult, AuthResultValue,
-            AuthType, Credential, CredentialInfo, CredentialStore, ModelAuth, OAuthAuth,
-            OAuthCredential, ProviderAuth,
+            AuthFuture, AuthOperationOptions, AuthResult, AuthResultValue, AuthType, Credential,
+            CredentialInfo, CredentialStore, ModelAuth, OAuthCredential, ProviderAuth,
         },
     },
-    env_api_keys::{find_env_keys, get_env_api_key},
-    models::{ApiStreamOptions, Provider, classifier_error_result, image_error_result},
-    models_generated::{builtin_catalog, is_copilot_catalog_key},
-    providers::{
-        all::builtin_providers, amazon_bedrock, anthropic, api_streams, cloudflare_auth,
-        google_vertex::provider_auth as vertex_provider_auth,
+    models::{
+        ApiStreamOptions, Provider, ProviderStreams, classifier_error_result, image_error_result,
     },
+    models_generated::builtin_catalog,
+    providers::{all::builtin_providers, api_streams, registration::builtin_provider},
     session_resources::SessionResources,
     types::{
         AnyModel, AssistantImages, AssistantMessage, AssistantMessageEvent,
         AssistantMessageEventStream, ClassifierContext, ClassifierModel, ClassifierOptions,
         ClassifierResult, ImageModel, ImagesContext, ImagesOptions, InputModality, JsonObject,
-        Model, ModelType, ProviderHeaders, SharedAssistantMessage, SimpleStreamOptions, StopReason,
-        StreamError, StreamOptions, ThinkingLevel, TranscriptContext,
+        Model, ModelType, ProviderHeaders, RequestAuthErrorKind, SharedAssistantMessage,
+        SimpleStreamOptions, StopReason, StreamError, StreamOptions, ThinkingLevel,
+        TranscriptContext,
     },
     utils::{event_stream::now_ms, identity::get_open_code_session_headers_for},
 };
@@ -69,7 +61,7 @@ use super::{
         ProviderConfigInput, ProviderStream, RefreshModelsRequest, RequestConfigValues,
         compose_model_provider, configured_request_auth_status, merge_headers,
     },
-    remote_catalog_provider::{CatalogMode, RestoredCatalog, restore_catalog},
+    remote_catalog_provider::{RestoredCatalog, restore_catalog},
     resolve_config_value::ConfigValues,
     runtime_credentials::RuntimeCredentials,
     session_environment::SessionEnvironment,
@@ -112,43 +104,28 @@ pub type TransformHeaders = dyn Fn(ProviderHeaders) -> BoxFuture<'static, Result
     + Send
     + Sync;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum StreamApi {
-    AnthropicMessages,
-    OpenAICompletions,
-    OpenAIResponses,
-    OpenAICodexResponses,
-    GoogleGenerativeAi,
-    GoogleVertex,
-    MistralConversations,
-    AzureOpenAIResponses,
-    BedrockConverseStream,
-    Extension,
-}
+struct ExtensionStreams(Arc<ProviderStream>);
 
-impl StreamApi {
-    fn for_provider(provider: &ModelProvider, model: &Model) -> Result<Self, StreamError> {
-        if provider.stream_simple.is_some() && provider.api.as_deref() == Some(model.api.as_str()) {
-            return Ok(Self::Extension);
-        }
-        Self::for_api(model.api.as_str())
+impl ProviderStreams for ExtensionStreams {
+    fn stream(
+        &self,
+        model: Arc<Model>,
+        context: TranscriptContext,
+        options: ApiStreamOptions,
+    ) -> Result<AssistantMessageEventStream, StreamError> {
+        let mut simple = serde_json::from_value::<SimpleStreamOptions>(Value::Object(options.api))
+            .map_err(|error| StreamError::new(error.to_string()))?;
+        simple.stream = options.stream;
+        self.stream_simple(model, context, simple)
     }
 
-    fn for_api(api: &str) -> Result<Self, StreamError> {
-        match api {
-            "anthropic-messages" => Ok(Self::AnthropicMessages),
-            "openai-completions" => Ok(Self::OpenAICompletions),
-            "openai-responses" => Ok(Self::OpenAIResponses),
-            "openai-codex-responses" => Ok(Self::OpenAICodexResponses),
-            "google-generative-ai" => Ok(Self::GoogleGenerativeAi),
-            "google-vertex" => Ok(Self::GoogleVertex),
-            "mistral-conversations" => Ok(Self::MistralConversations),
-            "azure-openai-responses" => Ok(Self::AzureOpenAIResponses),
-            "bedrock-converse-stream" => Ok(Self::BedrockConverseStream),
-            api => Err(StreamError::new(format!(
-                "No API provider registered for api: {api}"
-            ))),
-        }
+    fn stream_simple(
+        &self,
+        model: Arc<Model>,
+        context: TranscriptContext,
+        options: SimpleStreamOptions,
+    ) -> Result<AssistantMessageEventStream, StreamError> {
+        (self.0)(model, context, options)
     }
 }
 
@@ -157,23 +134,37 @@ pub fn stream_simple_by_api(
     context: TranscriptContext,
     options: SimpleStreamOptions,
 ) -> Result<AssistantMessageEventStream, StreamError> {
-    PreparedRequest {
-        api: StreamApi::for_api(model.api.as_str())?,
-        model,
-        options,
-        extension_stream: None,
-    }
-    .start(context)
+    PreparedRequest::new(model, options, None)?.start(context)
 }
 
 pub struct PreparedRequest {
-    pub api: StreamApi,
     pub model: Arc<Model>,
     pub options: SimpleStreamOptions,
-    extension_stream: Option<Arc<ProviderStream>>,
+    streams: Arc<dyn ProviderStreams>,
 }
 
 impl PreparedRequest {
+    fn new(
+        model: Arc<Model>,
+        options: SimpleStreamOptions,
+        extension: Option<Arc<ProviderStream>>,
+    ) -> Result<Self, StreamError> {
+        let mut streams: Arc<dyn ProviderStreams> = match extension {
+            Some(extension) => Arc::new(ExtensionStreams(extension)),
+            None => api_streams::chat_streams(&model.api)?,
+        };
+        if let Some(wrap) =
+            builtin_provider(&model.provider).and_then(|entry| entry.stream_wrapper())
+        {
+            streams = wrap(streams);
+        }
+        Ok(Self {
+            model,
+            options,
+            streams,
+        })
+    }
+
     pub async fn transform_headers(
         &mut self,
         transform: Option<&TransformHeaders>,
@@ -197,41 +188,8 @@ impl PreparedRequest {
         self,
         context: TranscriptContext,
     ) -> Result<AssistantMessageEventStream, StreamError> {
-        let Self {
-            api,
-            model,
-            options,
-            extension_stream,
-        } = self;
-        let model = resolve_stream_model(model, &options.stream);
-        match api {
-            StreamApi::AnthropicMessages => {
-                anthropic_messages::stream_simple(model, context, options)
-            }
-            StreamApi::OpenAICompletions => {
-                openai_completions::stream_simple(model, context, options)
-            }
-            StreamApi::OpenAIResponses => openai_responses::stream_simple(model, context, options),
-            StreamApi::OpenAICodexResponses => {
-                openai_codex_responses::stream_simple(model, context, options)
-            }
-            StreamApi::GoogleGenerativeAi => {
-                google_generative_ai::stream_simple(model, context, options)
-            }
-            StreamApi::GoogleVertex => google_vertex::stream_simple(model, context, options),
-            StreamApi::MistralConversations => {
-                mistral_conversations::stream_simple(model, context, options)
-            }
-            StreamApi::AzureOpenAIResponses => {
-                azure_openai_responses::stream_simple(model, context, options)
-            }
-            StreamApi::BedrockConverseStream => {
-                bedrock_converse_stream::stream_simple(model, context, options)
-            }
-            StreamApi::Extension => extension_stream
-                .ok_or_else(|| StreamError::new("Extension stream is unavailable"))
-                .and_then(|stream| stream(model, context, options)),
-        }
+        self.streams
+            .stream_simple(self.model, context, self.options)
     }
 
     pub(crate) fn start_raw(
@@ -239,53 +197,14 @@ impl PreparedRequest {
         context: TranscriptContext,
         raw_options: JsonObject,
     ) -> Result<AssistantMessageEventStream, StreamError> {
-        let Self {
-            api,
-            model,
-            options,
-            extension_stream,
-        } = self;
-        let stream = options.stream;
-        let model = resolve_stream_model(model, &stream);
-        let provider = match api {
-            StreamApi::AnthropicMessages => api_streams::anthropic_messages_api(),
-            StreamApi::OpenAICompletions => api_streams::openai_completions_api(),
-            StreamApi::OpenAIResponses => api_streams::openai_responses_api(),
-            StreamApi::OpenAICodexResponses => api_streams::openai_codex_responses_api(),
-            StreamApi::GoogleGenerativeAi => api_streams::google_generative_ai_api(),
-            StreamApi::GoogleVertex => api_streams::google_vertex_api(),
-            StreamApi::MistralConversations => api_streams::mistral_conversations_api(),
-            StreamApi::AzureOpenAIResponses => api_streams::azure_openai_responses_api(),
-            StreamApi::BedrockConverseStream => api_streams::bedrock_converse_stream_api(),
-            StreamApi::Extension => {
-                let mut options: SimpleStreamOptions =
-                    serde_json::from_value(Value::Object(raw_options))
-                        .map_err(|error| StreamError::new(error.to_string()))?;
-                options.stream = stream;
-                let extension_stream = extension_stream
-                    .ok_or_else(|| StreamError::new("Extension stream is unavailable"))?;
-                return extension_stream(model, context, options);
-            }
-        };
-        provider.stream(
-            model,
+        self.streams.stream(
+            self.model,
             context,
             ApiStreamOptions {
-                stream,
+                stream: self.options.stream,
                 api: raw_options,
             },
         )
-    }
-}
-
-fn resolve_stream_model(model: Arc<Model>, options: &StreamOptions) -> Arc<Model> {
-    if matches!(
-        model.provider.as_str(),
-        "cloudflare-ai-gateway" | "cloudflare-workers-ai"
-    ) {
-        pixy_ai::providers::cloudflare_stream::resolve_cloudflare_model(model, &options.env)
-    } else {
-        model
     }
 }
 
@@ -372,8 +291,8 @@ struct ProviderAvailability {
 mod catalog_refresh;
 mod credential_sync;
 pub use catalog_refresh::{
-    CatalogOutcome, CatalogOutcomeSummary, CatalogRefreshOptions, CatalogRefresher,
-    DEFAULT_CATALOG_BASE_URL, refresh_shared_catalogs,
+    CatalogErrorScope, CatalogOutcome, CatalogOutcomeSummary, CatalogRefreshOptions,
+    CatalogRefresher, DEFAULT_CATALOG_BASE_URL, refresh_shared_catalogs,
 };
 pub use credential_sync::{
     CredentialOperation, CredentialOperationError, CredentialSynchronizationError,
@@ -680,7 +599,7 @@ impl ModelRuntime {
             let catalog = match entry {
                 Some(entry) => restore_catalog(
                     id,
-                    catalog_mode(id),
+                    catalog_refresh::catalog_mode(id),
                     &provider.models,
                     &provider.other_models,
                     entry,
@@ -1764,7 +1683,9 @@ async fn resolve_request_auth(
                     .api_key
                     .as_deref()
                     .filter(|key| !key.is_empty())
-                    .ok_or_else(|| auth_error("authHeader requires a resolved API key"))?;
+                    .ok_or_else(|| {
+                        request_auth_error(RequestAuthErrorKind::MissingResolvedKey, id)
+                    })?;
                 merge_headers(
                     &mut result.auth.headers,
                     IndexMap::from([("Authorization".into(), Some(format!("Bearer {key}")))]),
@@ -1835,16 +1756,7 @@ impl OneShotAccess {
                 model.provider, model.id
             )));
         }
-        let provider = self
-            .provider
-            .as_ref()
-            .ok_or_else(|| StreamError::new(format!("Unknown provider: {}", model.provider)))?;
-        if provider.id != model.provider {
-            return Err(StreamError::new(format!(
-                "Model provider {} does not match authenticated provider {}",
-                model.provider, provider.id
-            )));
-        }
+        let provider = self.provider_for(&model.provider)?;
         if options.stream.http.is_none() {
             options.stream.http = Some(self.auth_context.http_config()?);
         }
@@ -1862,9 +1774,12 @@ impl OneShotAccess {
             },
         )
         .await
-        .map_err(|error| StreamError::new(request_error_message(&error)))?
+        .map_err(request_stream_error)?
         .ok_or_else(|| {
-            StreamError::new(format!("Provider is not configured: {}", model.provider))
+            request_stream_error(request_auth_error(
+                RequestAuthErrorKind::ProviderNotConfigured,
+                &model.provider,
+            ))
         })?;
         let mut model = model.model.clone();
         if let Some(base_url) = auth.auth.base_url.filter(|url| !url.is_empty()) {
@@ -1905,13 +1820,12 @@ impl OneShotAccess {
             .stream
             .session_resources
             .get_or_insert_with(|| self.session_resources.clone());
-        let api = StreamApi::for_provider(provider, &model)?;
-        Ok(PreparedRequest {
-            api,
-            model,
-            options,
-            extension_stream: provider.stream_simple.clone(),
-        })
+        let extension = provider
+            .stream_simple
+            .as_ref()
+            .filter(|_| provider.api.as_deref() == Some(model.api.as_str()))
+            .cloned();
+        PreparedRequest::new(model, options, extension)
     }
 
     async fn apply_request_auth(
@@ -1941,7 +1855,12 @@ impl OneShotAccess {
             },
         )
         .await?
-        .ok_or_else(|| auth_error(format!("Provider is not configured: {}", model.provider())))?;
+        .ok_or_else(|| {
+            request_auth_error(
+                RequestAuthErrorKind::ProviderNotConfigured,
+                model.provider(),
+            )
+        })?;
         let AuthResult {
             auth,
             env,
@@ -1983,17 +1902,18 @@ impl OneShotAccess {
         Ok(request_model)
     }
 
-    fn provider_for(&self, model: &AnyModel) -> Result<&ModelProvider, String> {
-        let provider = self
-            .provider
-            .as_ref()
-            .ok_or_else(|| format!("Unknown provider: {}", model.provider()))?;
-        if provider.id != model.provider() {
-            return Err(format!(
+    fn provider_for(&self, model_provider: &str) -> Result<&ModelProvider, StreamError> {
+        let provider = self.provider.as_ref().ok_or_else(|| {
+            request_stream_error(request_auth_error(
+                RequestAuthErrorKind::UnknownProvider,
+                model_provider,
+            ))
+        })?;
+        if provider.id != model_provider {
+            return Err(StreamError::new(format!(
                 "Model provider {} does not match authenticated provider {}",
-                model.provider(),
-                provider.id
-            ));
+                model_provider, provider.id
+            )));
         }
         Ok(provider)
     }
@@ -2006,7 +1926,7 @@ impl OneShotAccess {
         transform: Option<&TransformHeaders>,
     ) -> Result<AssistantMessageEventStream, StreamError> {
         let any = AnyModel::Chat(model.clone());
-        let provider = self.provider_for(&any).map_err(StreamError::new)?;
+        let provider = self.provider_for(&model.provider)?;
         let fetch = provider.fetch_deferred.clone().ok_or_else(|| {
             StreamError::new(format!(
                 "Provider {} does not support deferred responses",
@@ -2016,7 +1936,7 @@ impl OneShotAccess {
         let request = self
             .apply_request_auth(provider, &any, &mut options.stream)
             .await
-            .map_err(|error| StreamError::new(request_error_message(&error)))?;
+            .map_err(request_stream_error)?;
         self.transform_stream_headers(&mut options.stream, transform)
             .await?;
         let AnyModel::Chat(request_model) = request else {
@@ -2033,7 +1953,7 @@ impl OneShotAccess {
         transform: Option<&TransformHeaders>,
     ) -> Result<(), StreamError> {
         let any = AnyModel::Chat(model.clone());
-        let provider = self.provider_for(&any).map_err(StreamError::new)?;
+        let provider = self.provider_for(&model.provider)?;
         let cancel = provider.cancel_deferred.clone().ok_or_else(|| {
             StreamError::new(format!(
                 "Provider {} does not support deferred responses",
@@ -2043,7 +1963,7 @@ impl OneShotAccess {
         let request = self
             .apply_request_auth(provider, &any, &mut options)
             .await
-            .map_err(|error| StreamError::new(request_error_message(&error)))?;
+            .map_err(request_stream_error)?;
         self.transform_stream_headers(&mut options, transform)
             .await?;
         let AnyModel::Chat(request_model) = request else {
@@ -2084,7 +2004,9 @@ impl OneShotAccess {
                     model.provider, model.id
                 ));
             }
-            let provider = self.provider_for(&any)?;
+            let provider = self
+                .provider_for(any.provider())
+                .map_err(|error| error.message)?;
             let classifier = provider.classifier.clone().ok_or_else(|| {
                 format!(
                     "Provider {} does not support classification",
@@ -2115,7 +2037,9 @@ impl OneShotAccess {
     ) -> AssistantImages {
         let any = AnyModel::Image(model.clone());
         let prepared = async {
-            let provider = self.provider_for(&any)?;
+            let provider = self
+                .provider_for(any.provider())
+                .map_err(|error| error.message)?;
             let images = provider.images.clone().ok_or_else(|| {
                 format!(
                     "Provider {} does not support image generation",
@@ -2169,6 +2093,30 @@ pub(crate) fn request_error_message(error: &AuthError) -> String {
         .map_or_else(|| error.message.clone(), ToString::to_string)
 }
 
+fn request_auth_error(kind: RequestAuthErrorKind, provider: &str) -> AuthError {
+    let message = match kind {
+        RequestAuthErrorKind::MissingResolvedKey => {
+            "authHeader requires a resolved API key".to_owned()
+        }
+        RequestAuthErrorKind::ProviderNotConfigured => {
+            format!("Provider is not configured: {provider}")
+        }
+        RequestAuthErrorKind::UnknownProvider => format!("Unknown provider: {provider}"),
+    };
+    AuthError::new(AuthErrorKind::Request(kind), message)
+}
+
+fn request_stream_error(error: AuthError) -> StreamError {
+    let mut stream_error = StreamError::new(request_error_message(&error));
+    if let AuthErrorKind::Request(kind) = error.kind {
+        stream_error
+            .error_info
+            .get_or_insert_with(Box::default)
+            .request_auth_error = Some(kind);
+    }
+    stream_error
+}
+
 fn auth_error(message: impl Into<String>) -> AuthError {
     AuthError::new(AuthErrorKind::Auth, message)
 }
@@ -2195,6 +2143,7 @@ pub(crate) fn failed_stream(
         response_id: None,
         raw_stop_reason: None,
         error_message: Some(error.message),
+        error_info: error.error_info,
         duration_ms: None,
         metadata: Default::default(),
     });
@@ -2210,24 +2159,19 @@ pub(crate) fn failed_stream(
 }
 
 struct SharedProvider {
-    id: &'static str,
-    name: &'static str,
     base_url: Option<String>,
     models: Vec<Arc<ConfiguredModel>>,
     other_models: Vec<AnyModel>,
 }
 
-static SHARED_CATALOG: LazyLock<Result<Vec<SharedProvider>, String>> =
-    LazyLock::new(load_shared_catalog);
+type SharedCatalog = IndexMap<&'static str, SharedProvider>;
 
-fn load_shared_catalog() -> Result<Vec<SharedProvider>, String> {
-    let catalog = builtin_catalog()?;
-    BUILTIN_PROVIDERS
+static SHARED_CATALOG: LazyLock<Result<SharedCatalog, String>> = LazyLock::new(load_shared_catalog);
+
+fn load_shared_catalog() -> Result<SharedCatalog, String> {
+    Ok(builtin_catalog()?
         .iter()
-        .map(|&(id, name)| {
-            let catalog = catalog
-                .get(id)
-                .ok_or_else(|| format!("Missing {id} catalog"))?;
+        .map(|(&id, catalog)| {
             let models: Vec<_> = catalog
                 .chat_with_metadata()
                 .map(|(model, metadata)| {
@@ -2239,15 +2183,16 @@ fn load_shared_catalog() -> Result<Vec<SharedProvider>, String> {
                     })
                 })
                 .collect();
-            Ok(SharedProvider {
+            (
                 id,
-                name,
-                base_url: models.first().map(|model| model.base_url.clone()),
-                models,
-                other_models: catalog.other_models().to_vec(),
-            })
+                SharedProvider {
+                    base_url: models.first().map(|model| model.base_url.clone()),
+                    models,
+                    other_models: catalog.other_models().to_vec(),
+                },
+            )
         })
-        .collect()
+        .collect())
 }
 
 fn models_of_type(
@@ -2319,102 +2264,11 @@ fn builtins(
     context: &Arc<dyn AuthContext>,
     native: &IndexMap<String, Arc<dyn Provider>>,
 ) -> AuthResultValue<IndexMap<String, ModelProvider>> {
-    let loaders = OAuthFlowLoaders::system(context.clone(), Arc::new(is_copilot_catalog_key));
-    let subscription = |id: &str, name: &str| {
-        let (label_name, is_subscription, label, load): (_, _, _, fn(&OAuthFlowLoaders) -> _) =
-            match id {
-                "anthropic" => (
-                    "Anthropic (Claude Pro/Max)",
-                    true,
-                    None,
-                    OAuthFlowLoaders::load_anthropic_oauth,
-                ),
-                "openai" => (
-                    "OpenAI (ChatGPT subscription)",
-                    true,
-                    Some("Sign in with ChatGPT"),
-                    OAuthFlowLoaders::load_openai_chatgpt_oauth,
-                ),
-                "github-copilot" => (
-                    "GitHub Copilot",
-                    true,
-                    None,
-                    OAuthFlowLoaders::load_github_copilot_oauth,
-                ),
-                "openrouter" => (
-                    "OpenRouter OAuth",
-                    false,
-                    Some("Sign in with OpenRouter"),
-                    OAuthFlowLoaders::load_openrouter_oauth,
-                ),
-                "kimi-coding" => (
-                    "Kimi Code (subscription)",
-                    true,
-                    Some("Sign in with Kimi Code"),
-                    OAuthFlowLoaders::load_kimi_coding_oauth,
-                ),
-                "meta" => (
-                    "Meta (Muse subscription)",
-                    true,
-                    Some("Sign in with Meta"),
-                    OAuthFlowLoaders::load_meta_oauth,
-                ),
-                "xai" => (
-                    "xAI (Grok/X subscription)",
-                    true,
-                    Some("Sign in with SuperGrok or X Premium"),
-                    OAuthFlowLoaders::load_xai_oauth,
-                ),
-                _ => return None,
-            };
-        let loaders = loaders.clone();
-        let _ = name;
-        Some(Arc::new(LazyOAuth::new(
-            label_name,
-            is_subscription,
-            label.map(str::to_owned),
-            move || load(&loaders),
-        )) as Arc<dyn OAuthAuth>)
-    };
-    let auth = |id: &str, name: &str| match id {
-        "anthropic" => ProviderAuth {
-            api_key: anthropic::provider_auth().api_key,
-            oauth: subscription(id, name),
-        },
-        "cloudflare-ai-gateway" => ProviderAuth {
-            api_key: Some(Arc::new(cloudflare_auth::cloudflare_ai_gateway_auth())),
+    let auth = |id: &str, name: &str, native: Option<&dyn Provider>| match builtin_provider(id) {
+        Some(registration) => registration.catalog_auth(name, native, context),
+        None => ProviderAuth {
+            api_key: Some(Arc::new(env_api_key_auth(format!("{name} API key"), &[]))),
             oauth: None,
-        },
-        "cloudflare-workers-ai" => ProviderAuth {
-            api_key: Some(Arc::new(cloudflare_auth::cloudflare_workers_ai_auth())),
-            oauth: None,
-        },
-        "amazon-bedrock" => amazon_bedrock::provider_auth(),
-        "google-vertex" => vertex_provider_auth(),
-        "openai-codex" => {
-            let context = context.clone();
-            ProviderAuth {
-                api_key: None,
-                oauth: Some(Arc::new(LazyOAuth::new(
-                    "OpenAI (ChatGPT Plus/Pro)",
-                    true,
-                    None,
-                    move || {
-                        let context = context.clone();
-                        Box::pin(async move {
-                            OpenAICodexOAuth::system(context)
-                                .map(|auth| Arc::new(auth) as Arc<dyn OAuthAuth>)
-                        })
-                    },
-                ))),
-            }
-        }
-        _ => ProviderAuth {
-            api_key: Some(Arc::new(CatalogApiKey {
-                id: id.to_owned(),
-                name: format!("{name} API key"),
-            })),
-            oauth: subscription(id, name),
         },
     };
     if let Some(models) = supplied {
@@ -2423,7 +2277,7 @@ fn builtins(
             let id = model.provider.clone();
             let provider = providers
                 .entry(id.clone())
-                .or_insert_with(|| ModelProvider::new(&id, &id, auth(&id, &id)));
+                .or_insert_with(|| ModelProvider::new(&id, &id, auth(&id, &id, None)));
             provider
                 .base_url
                 .get_or_insert_with(|| model.base_url.clone());
@@ -2431,128 +2285,24 @@ fn builtins(
         }
         return Ok(providers);
     }
+    let catalog = SHARED_CATALOG.as_ref().map_err(auth_error)?;
     let mut providers = IndexMap::new();
-    for shared in SHARED_CATALOG.as_ref().map_err(auth_error)? {
-        let mut provider = ModelProvider::new(shared.id, shared.name, auth(shared.id, shared.name));
+    for native in native.values() {
+        let id = native.id();
+        let name = native.name();
+        let shared = catalog
+            .get(id)
+            .ok_or_else(|| auth_error(format!("Missing {id} catalog")))?;
+        let mut provider = ModelProvider::new(id, name, auth(id, name, Some(native.as_ref())));
         provider.base_url.clone_from(&shared.base_url);
         provider.models.clone_from(&shared.models);
         provider.other_models.clone_from(&shared.other_models);
-        if let Some(native) = native.get(shared.id) {
-            provider.images = native.images();
-            provider.classifier = native.classifier();
-        }
-        providers.insert(shared.id.to_owned(), provider);
+        provider.images = native.images();
+        provider.classifier = native.classifier();
+        providers.insert(id.to_owned(), provider);
     }
     Ok(providers)
 }
-
-struct CatalogApiKey {
-    id: String,
-    name: String,
-}
-
-impl ApiKeyAuth for CatalogApiKey {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn has_login(&self) -> bool {
-        true
-    }
-
-    fn login<'a>(
-        &'a self,
-        interaction: &'a dyn AuthInteraction,
-        signal: &'a CancellationToken,
-    ) -> AuthFuture<'a, ApiKeyCredential> {
-        Box::pin(async move {
-            env_api_key_auth(&self.name, &[])
-                .login(interaction, signal)
-                .await
-        })
-    }
-
-    fn resolve<'a>(
-        &'a self,
-        context: &'a dyn AuthContext,
-        credential: Option<&'a ApiKeyCredential>,
-        signal: &'a CancellationToken,
-    ) -> AuthFuture<'a, Option<AuthResult>> {
-        Box::pin(async move {
-            let auth = env_api_key_auth(&self.name, &[]);
-            let stored = auth.resolve(context, credential, signal).await?;
-            Ok(stored.or_else(|| {
-                let api_key = get_env_api_key(&self.id, context, &Default::default())?;
-                Some(AuthResult {
-                    session_env: None,
-                    auth: ModelAuth {
-                        api_key: Some(api_key),
-                        ..Default::default()
-                    },
-                    source: find_env_keys(&self.id, context, &Default::default())
-                        .and_then(|names| names.first().map(|name| (*name).to_owned())),
-                    env: None,
-                })
-            }))
-        })
-    }
-}
-
-pub(crate) fn catalog_mode(id: &str) -> CatalogMode {
-    if id == "openrouter" {
-        CatalogMode::Personalized
-    } else {
-        CatalogMode::Overlay
-    }
-}
-
-const BUILTIN_PROVIDERS: &[(&str, &str)] = &[
-    ("amazon-bedrock", "Amazon Bedrock"),
-    ("ant-ling", "Ant Ling"),
-    ("anthropic", "Anthropic"),
-    ("azure", "Azure"),
-    ("baseten", "Baseten"),
-    ("cerebras", "Cerebras"),
-    ("cloudflare-ai-gateway", "Cloudflare AI Gateway"),
-    ("cloudflare-workers-ai", "Cloudflare Workers AI"),
-    ("deepseek", "DeepSeek"),
-    ("fireworks", "Fireworks"),
-    ("github-copilot", "GitHub Copilot"),
-    ("google", "Google"),
-    ("google-vertex", "Google Vertex AI"),
-    ("groq", "Groq"),
-    ("huggingface", "Hugging Face"),
-    ("kimi-coding", "Kimi For Coding"),
-    ("meta", "Meta"),
-    ("minimax", "MiniMax"),
-    ("minimax-cn", "MiniMax CN"),
-    ("mistral", "Mistral"),
-    ("moonshotai", "Moonshot AI"),
-    ("moonshotai-cn", "Moonshot AI CN"),
-    ("nvidia", "NVIDIA"),
-    ("openai", "OpenAI"),
-    ("openai-codex", "OpenAI Codex"),
-    ("opencode", "OpenCode Zen"),
-    ("opencode-go", "OpenCode Go"),
-    ("openrouter", "OpenRouter"),
-    ("qwen-token-plan", "Qwen Token Plan Team"),
-    ("qwen-token-plan-cn", "Qwen Token Plan Team CN"),
-    ("qwen-token-plan-individual", "Qwen Token Plan Individual"),
-    (
-        "qwen-token-plan-individual-cn",
-        "Qwen Token Plan Individual CN",
-    ),
-    ("together", "Together"),
-    ("typesafe", "TypeSafe"),
-    ("vercel-ai-gateway", "Vercel AI Gateway"),
-    ("xai", "xAI"),
-    ("xiaomi", "Xiaomi"),
-    ("xiaomi-token-plan-ams", "Xiaomi Token Plan AMS"),
-    ("xiaomi-token-plan-cn", "Xiaomi Token Plan CN"),
-    ("xiaomi-token-plan-sgp", "Xiaomi Token Plan SGP"),
-    ("zai", "Z.AI"),
-    ("zai-coding-cn", "Z.AI Coding CN"),
-];
 
 async fn probe_availability(
     credentials: &RuntimeCredentials,
@@ -2654,6 +2404,9 @@ pub fn spawn_pending_modifications(
 }
 
 #[cfg(test)]
+mod auth_tests;
+
+#[cfg(test)]
 mod tests {
     use pixy_ai::utils::http::{Fetch, HttpRequest, HttpResponse, HttpResponseInfo};
     use serde_json::json;
@@ -2661,14 +2414,14 @@ mod tests {
     use super::*;
 
     #[derive(Default)]
-    struct Capture(parking_lot::Mutex<Option<Value>>);
+    struct Capture(parking_lot::Mutex<Vec<HttpRequest>>);
 
     impl Fetch for Capture {
         fn fetch<'a>(
             &'a self,
             request: &'a HttpRequest,
         ) -> BoxFuture<'a, Result<HttpResponse, StreamError>> {
-            *self.0.lock() = Some(request.body.clone());
+            self.0.lock().push(request.clone());
             Box::pin(async {
                 Ok(HttpResponse {
                     info: HttpResponseInfo {
@@ -2682,6 +2435,169 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn raw_and_simple_streams_preserve_dispatch_and_request_options() {
+        let folder = tempfile::tempdir().unwrap();
+        let environment = SessionEnvironment::new(folder.path(), folder.path(), |_| None);
+        let cloudflare = "cloudflare-ai-gateway";
+        let api = "openai-completions";
+        let gateway_template = "https://gateway.ai.cloudflare.com/v1/{CLOUDFLARE_ACCOUNT_ID}/{CLOUDFLARE_GATEWAY_ID}/compat";
+        let gateway_url = "https://gateway.ai.cloudflare.com/v1/account/gateway/compat";
+        let custom_url = "https://custom.example.test/v1";
+        let model = |provider, api, url| {
+            serde_json::from_value::<ConfiguredModel>(json!({
+                "id": "test-model", "name": "Test Model", "api": api,
+                "provider": provider, "baseUrl": url, "input": ["text"],
+                "reasoning": true, "contextWindow": 16000, "maxTokens": 8000,
+                "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+            }))
+            .unwrap()
+        };
+        std::fs::write(
+            folder.path().join("models.json"),
+            json!({"providers": {"custom": {
+                "api": api, "baseUrl": custom_url, "apiKey": "test-key",
+                "models": [{"id": "test-model"}]
+            }}})
+            .to_string(),
+        )
+        .unwrap();
+        let mut runtime = ModelRuntime::create(
+            &environment,
+            CreateModelRuntimeOptions {
+                models_path: ModelsPath::File("models.json".into()),
+                models_store: Some(Arc::new(InMemoryCodingAgentModelsStore::default())),
+                credentials: Some(Arc::new(
+                    AuthStorage::in_memory([], AuthStorageContext::empty()).unwrap(),
+                )),
+                builtin_models: Some(vec![model(cloudflare, api, gateway_template)]),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let capture = Arc::new(Capture::default());
+        let options = SimpleStreamOptions {
+            stream: StreamOptions {
+                api_key: Some("test-key".into()),
+                max_tokens: Some(123),
+                temperature: Some(0.25),
+                headers: IndexMap::from([("x-test-header".into(), Some("test-value".into()))]),
+                env: IndexMap::from([
+                    ("CLOUDFLARE_ACCOUNT_ID".into(), "account".into()),
+                    ("CLOUDFLARE_GATEWAY_ID".into(), "gateway".into()),
+                ]),
+                fetch: Some(capture.clone()),
+                ..Default::default()
+            },
+            tool_choice: Some(json!("none")),
+            ..Default::default()
+        };
+        let context: TranscriptContext = serde_json::from_value(json!({
+            "messages": [{"role": "user", "content": "hello", "timestamp": 1}]
+        }))
+        .unwrap();
+        let raw_options = json!({"toolChoice": "auto", "temperature": 1.0})
+            .as_object()
+            .unwrap()
+            .clone();
+        for (provider, base_url, max_tokens_field, gateway_auth) in [
+            (
+                cloudflare,
+                gateway_url,
+                "max_tokens",
+                Some("Bearer test-key"),
+            ),
+            ("custom", custom_url, "max_completion_tokens", None),
+        ] {
+            let model = runtime.get_model(provider, "test-model").unwrap();
+            for (api_options, tool_choice) in [(None, "none"), (Some(&raw_options), "auto")] {
+                let request = runtime
+                    .prepare_request(model.clone(), options.clone(), None, None)
+                    .await
+                    .unwrap();
+                let stream = match api_options {
+                    None => request.start(context.clone()),
+                    Some(api_options) => request.start_raw(context.clone(), api_options.clone()),
+                }
+                .unwrap();
+                stream.result().await.unwrap();
+                let requests = std::mem::take(&mut *capture.0.lock());
+                let [request] = requests.as_slice() else {
+                    panic!("expected exactly one request for {provider}, got {requests:?}");
+                };
+                assert_eq!(request.url, format!("{base_url}/chat/completions"));
+                assert_eq!(request.method, "POST");
+                assert_eq!(request.headers["x-test-header"], "test-value");
+                assert_eq!(
+                    request
+                        .headers
+                        .get("cf-aig-authorization")
+                        .map(String::as_str),
+                    gateway_auth
+                );
+                assert_eq!(request.body["model"], "test-model");
+                assert_eq!(request.body["messages"][0]["content"], "hello");
+                assert_eq!(request.body[max_tokens_field], 123);
+                assert_eq!(request.body["temperature"], 0.25);
+                assert_eq!(request.body["tool_choice"], tool_choice);
+            }
+        }
+
+        let calls = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let observed = calls.clone();
+        runtime
+            .register_provider(
+                cloudflare,
+                ProviderConfigInput {
+                    api: Some(api.into()),
+                    stream_simple: Some(Arc::new(move |model, context, options| {
+                        observed.lock().push((model, context, options));
+                        Err(StreamError::new("Extension handled the request"))
+                    })),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let cf_model = runtime.get_model(cloudflare, "test-model").unwrap();
+        let simple = runtime
+            .prepare_request(cf_model.clone(), options.clone(), None, None)
+            .await
+            .unwrap()
+            .start(context.clone());
+        let raw = runtime
+            .prepare_request(cf_model, options.clone(), None, None)
+            .await
+            .unwrap()
+            .start_raw(context.clone(), raw_options);
+        for result in [simple, raw] {
+            assert_eq!(
+                result.err().unwrap().message,
+                "Extension handled the request"
+            );
+        }
+        assert!(capture.0.lock().is_empty());
+        let calls = std::mem::take(&mut *calls.lock());
+        let [simple, raw] = calls.as_slice() else {
+            panic!("expected exactly two extension calls, got {}", calls.len());
+        };
+        for ((model, context, options), tool_choice) in [(simple, "none"), (raw, "auto")] {
+            assert_eq!(model.base_url, gateway_url);
+            assert_eq!(context.messages.len(), 1);
+            assert_eq!(options.stream.api_key.as_deref(), Some("test-key"));
+            assert_eq!(options.stream.max_tokens, Some(123));
+            assert_eq!(options.stream.temperature, Some(0.25));
+            assert_eq!(options.tool_choice, Some(json!(tool_choice)));
+        }
+
+        let unknown = Arc::new(model("custom", "unregistered-api", custom_url));
+        let standalone = stream_simple_by_api(unknown.model.clone(), context, options.clone());
+        let prepared = runtime.prepare_request(unknown, options, None, None).await;
+        let expected = "No API provider registered for api: unregistered-api";
+        assert_eq!(standalone.err().unwrap().message, expected);
+        assert_eq!(prepared.err().unwrap().message, expected);
+    }
+
+    #[tokio::test]
     async fn raw_anthropic_stream_keeps_provider_thinking_options() {
         let model: Model = serde_json::from_value(json!({
             "id": "claude-test", "name": "Claude Test", "api": "anthropic-messages",
@@ -2691,10 +2607,9 @@ mod tests {
         }))
         .unwrap();
         let capture = Arc::new(Capture::default());
-        let request = PreparedRequest {
-            api: StreamApi::AnthropicMessages,
-            model: Arc::new(model),
-            options: SimpleStreamOptions {
+        let request = PreparedRequest::new(
+            Arc::new(model),
+            SimpleStreamOptions {
                 stream: StreamOptions {
                     api_key: Some("test-key".to_owned()),
                     max_tokens: Some(4096),
@@ -2703,8 +2618,9 @@ mod tests {
                 },
                 ..Default::default()
             },
-            extension_stream: None,
-        };
+            None,
+        )
+        .unwrap();
         let transcript = serde_json::from_value(json!({
             "messages": [{"role": "user", "content": "hello", "timestamp": 1}]
         }))
@@ -2720,7 +2636,10 @@ mod tests {
             .unwrap();
         stream.result().await.unwrap();
         let captured = capture.0.lock();
-        let body = captured.as_ref().expect("Anthropic request");
+        let [captured] = captured.as_slice() else {
+            panic!("expected exactly one Anthropic request");
+        };
+        let body = &captured.body;
         assert_eq!(
             body["thinking"],
             json!({"type": "enabled", "display": "summarized", "budget_tokens": 2048})

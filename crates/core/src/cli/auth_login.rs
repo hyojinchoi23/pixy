@@ -8,15 +8,13 @@ use pixy_ai::auth::types::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    cli::auth_terminal::LoginTerminal,
+    cli::auth_terminal::{LoginTerminal, LoginTerminalError},
     core::model_runtime::{
         CatalogRefreshOptions, CredentialOperationError, ModelRuntime, SharedRefreshOptions,
         login_shared, refresh_shared, refresh_shared_catalogs,
     },
     utils::web_url::{display_url, web_url},
 };
-
-const LOGIN_CANCELLED: &str = "Login cancelled";
 
 pub struct AuthLoginOptions<'a> {
     pub runtime: &'a parking_lot::Mutex<ModelRuntime>,
@@ -147,11 +145,12 @@ struct LoginInteraction {
     skipped: Mutex<Vec<String>>,
 }
 
-fn terminal_error(message: String) -> AuthError {
-    if message == LOGIN_CANCELLED {
-        AuthError::new(AuthErrorKind::Cancelled, LOGIN_CANCELLED)
-    } else {
-        AuthError::new(AuthErrorKind::Auth, message)
+fn terminal_error(error: LoginTerminalError) -> AuthError {
+    match error {
+        LoginTerminalError::Cancelled => {
+            AuthError::new(AuthErrorKind::Cancelled, "Login cancelled")
+        }
+        LoginTerminalError::Failed(message) => AuthError::new(AuthErrorKind::Auth, message),
     }
 }
 
@@ -532,10 +531,7 @@ async fn login_flow(args: &[String], mut options: AuthLoginOptions<'_>) -> i32 {
             return 1;
         }
         Err(CredentialOperationError::Auth(error)) => {
-            if signal.is_cancelled()
-                || error.kind == AuthErrorKind::Cancelled
-                || error.message == LOGIN_CANCELLED
-            {
+            if signal.is_cancelled() || error.kind == AuthErrorKind::Cancelled {
                 terminal.error("Login cancelled.");
             } else {
                 terminal.error(&format!(

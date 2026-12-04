@@ -172,6 +172,15 @@ async fn is_written_to_stderr_once_by_list_models() {
 
 #[tokio::test]
 async fn model_fallback_message_is_written_to_stderr_in_rpc_mode_when_switch_session_falls_back() {
+    assert_model_fallback_in_rpc("openai-completions", "gone", "missing-model").await;
+}
+
+#[tokio::test]
+async fn restores_the_default_model_and_warns_for_an_unknown_assistant_record() {
+    assert_model_fallback_in_rpc("unknown", "unknown", "unknown").await;
+}
+
+async fn assert_model_fallback_in_rpc(api: &str, provider: &str, model: &str) {
     let dir = TempDir::new().unwrap();
     fake_model_agent(
         dir.path(),
@@ -190,7 +199,7 @@ async fn model_fallback_message_is_written_to_stderr_in_rpc_mode_when_switch_ses
         json!({"type": "message", "id": "aaaaaaa2", "parentId": "aaaaaaa1",
             "timestamp": "2026-01-01T00:00:02.000Z",
             "message": {"role": "assistant", "content": [{"type": "text", "text": "hi"}],
-                "api": "openai-completions", "provider": "gone", "model": "missing-model",
+                "api": api, "provider": provider, "model": model,
                 "usage": usage, "stopReason": "stop", "timestamp": 2}}),
     ];
     let mut text = session_header(&project);
@@ -201,17 +210,29 @@ async fn model_fallback_message_is_written_to_stderr_in_rpc_mode_when_switch_ses
 
     let (stdout, stderr) = rpc_run(
         request(dir.path(), &["--mode", "rpc", "--no-session"], false),
-        vec![json!({"id": "1", "type": "switch_session", "sessionPath": session})],
+        vec![
+            json!({"id": "1", "type": "switch_session", "sessionPath": session}),
+            json!({"id": "2", "type": "get_state"}),
+        ],
         "\"command\":\"switch_session\"",
     )
     .await;
 
     assert!(
-        stderr
-            .contains("Warning: Could not restore model gone/missing-model. Using fake/fake-model"),
+        stderr.lines().any(|line| line
+            == format!(
+                "Warning: Could not restore model {provider}/{model}. Using fake/fake-model"
+            )),
         "{stderr}"
     );
     assert!(!stdout.contains("Could not restore model"));
+    let state = stdout
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|line| line["command"] == "get_state")
+        .expect("get_state response");
+    assert_eq!(state["data"]["model"]["provider"], "fake");
+    assert_eq!(state["data"]["model"]["id"], "fake-model");
 }
 
 #[tokio::test]

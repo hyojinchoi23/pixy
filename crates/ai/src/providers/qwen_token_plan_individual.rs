@@ -7,6 +7,11 @@ use crate::{
     providers::{api_streams::openai_completions_api, builtin},
 };
 
+use super::qwen_token_plan::SHARED_API_KEY_ENV_VAR;
+
+pub(super) const API_KEY_ENV_VARS: &[&str] =
+    &["QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY", SHARED_API_KEY_ENV_VAR];
+
 pub fn qwen_token_plan_individual_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("qwen-token-plan-individual");
     let mut options = CreateProviderOptions::new(
@@ -14,10 +19,7 @@ pub fn qwen_token_plan_individual_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Qwen Token Plan Individual API key",
-                &[
-                    "QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY",
-                    "QWEN_TOKEN_PLAN_API_KEY",
-                ],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

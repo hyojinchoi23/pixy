@@ -8,17 +8,24 @@ use crate::{
         AuthInfoLink, AuthInteraction, AuthPrompt, AuthPromptOption, AuthResult, ModelAuth,
         ProviderAuth, check_cancelled,
     },
+    env_api_keys::provider_env_value,
     models::{CreateProviderOptions, Provider, ProviderApis},
     models_generated::provider_catalog,
     providers::{api_streams::google_vertex_api, builtin},
     types::ProviderEnv,
 };
 
+const GOOGLE_APPLICATION_CREDENTIALS: &str = "GOOGLE_APPLICATION_CREDENTIALS";
+const GOOGLE_CLOUD_PROJECT: &str = "GOOGLE_CLOUD_PROJECT";
+const GCLOUD_PROJECT: &str = "GCLOUD_PROJECT";
+const GOOGLE_CLOUD_LOCATION: &str = "GOOGLE_CLOUD_LOCATION";
+pub(super) const GOOGLE_CLOUD_API_KEY: &str = "GOOGLE_CLOUD_API_KEY";
+
 const AMBIENT_ENV: [&str; 16] = [
-    "GOOGLE_APPLICATION_CREDENTIALS",
-    "GOOGLE_CLOUD_PROJECT",
-    "GCLOUD_PROJECT",
-    "GOOGLE_CLOUD_LOCATION",
+    GOOGLE_APPLICATION_CREDENTIALS,
+    GOOGLE_CLOUD_PROJECT,
+    GCLOUD_PROJECT,
+    GOOGLE_CLOUD_LOCATION,
     "GOOGLE_CLOUD_QUOTA_PROJECT",
     "GCE_METADATA_HOST",
     "GCE_METADATA_IP",
@@ -34,6 +41,17 @@ const AMBIENT_ENV: [&str; 16] = [
 ];
 
 struct VertexAuth;
+
+pub(super) fn has_ambient_auth(ctx: &dyn AuthContext, env: &ProviderEnv) -> bool {
+    let value = |name| provider_env_value(ctx, env, name);
+    let credentials = value(GOOGLE_APPLICATION_CREDENTIALS);
+    ctx.file_exists(
+        credentials
+            .as_deref()
+            .unwrap_or("~/.config/gcloud/application_default_credentials.json"),
+    ) && (value(GOOGLE_CLOUD_PROJECT).is_some() || value(GCLOUD_PROJECT).is_some())
+        && value(GOOGLE_CLOUD_LOCATION).is_some()
+}
 
 fn option(id: &str, label: &str) -> AuthPromptOption {
     AuthPromptOption {
@@ -138,11 +156,11 @@ impl ApiKeyAuth for VertexAuth {
                 None
             };
             let mut env = ProviderEnv::from([
-                ("GOOGLE_CLOUD_PROJECT".into(), project),
-                ("GOOGLE_CLOUD_LOCATION".into(), location),
+                (GOOGLE_CLOUD_PROJECT.into(), project),
+                (GOOGLE_CLOUD_LOCATION.into(), location),
             ]);
             if let Some(path) = credentials_path.filter(|path| !path.is_empty()) {
-                env.insert("GOOGLE_APPLICATION_CREDENTIALS".into(), path);
+                env.insert(GOOGLE_APPLICATION_CREDENTIALS.into(), path);
             }
             Ok(ApiKeyCredential {
                 key: None,
@@ -173,13 +191,13 @@ impl ApiKeyAuth for VertexAuth {
             let stored_key = credential.and_then(|credential| credential.key.clone());
             let key = match &stored_key {
                 Some(key) => Some(key.clone()),
-                None => env("GOOGLE_CLOUD_API_KEY")?,
+                None => env(GOOGLE_CLOUD_API_KEY)?,
             };
             if let Some(key) = key.filter(|key| !key.is_empty()) {
                 let source = if stored_key.is_some_and(|key| !key.is_empty()) {
                     "stored credential"
                 } else {
-                    "GOOGLE_CLOUD_API_KEY"
+                    GOOGLE_CLOUD_API_KEY
                 };
                 return Ok(Some(AuthResult {
                     session_env: None,
@@ -192,16 +210,16 @@ impl ApiKeyAuth for VertexAuth {
                 }));
             }
             check_cancelled(signal)?;
-            let project = match stored_env("GOOGLE_CLOUD_PROJECT") {
+            let project = match stored_env(GOOGLE_CLOUD_PROJECT) {
                 Some(project) => Some(project),
-                None => match env("GOOGLE_CLOUD_PROJECT")? {
+                None => match env(GOOGLE_CLOUD_PROJECT)? {
                     Some(project) => Some(project),
-                    None => env("GCLOUD_PROJECT")?,
+                    None => env(GCLOUD_PROJECT)?,
                 },
             };
-            let location = match stored_env("GOOGLE_CLOUD_LOCATION") {
+            let location = match stored_env(GOOGLE_CLOUD_LOCATION) {
                 Some(location) => Some(location),
-                None => env("GOOGLE_CLOUD_LOCATION")?,
+                None => env(GOOGLE_CLOUD_LOCATION)?,
             };
             if project.is_some_and(|project| !project.is_empty())
                 && location.is_some_and(|location| !location.is_empty())

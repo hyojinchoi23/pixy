@@ -152,9 +152,10 @@ pub(crate) async fn send(
     timeout: Option<Duration>,
 ) -> AuthResultValue<HttpReply> {
     let operation = async {
-        let mut response = fetch.fetch(request).await.map_err(|error| {
-            AuthError::with_cause(AuthErrorKind::OAuth, error.message.clone(), error)
-        })?;
+        let mut response = fetch
+            .fetch(request)
+            .await
+            .map_err(|error| AuthError::from_cause(AuthErrorKind::OAuth, error))?;
         let status = response.info.status;
         let mut body = Vec::new();
         if let Some(stream) = &mut response.body {
@@ -162,11 +163,7 @@ pub(crate) async fn send(
                 match chunk {
                     Ok(chunk) => body.extend_from_slice(&chunk),
                     Err(error) if (200..300).contains(&status) => {
-                        return Err(AuthError::with_cause(
-                            AuthErrorKind::OAuth,
-                            error.message.clone(),
-                            error,
-                        ));
+                        return Err(AuthError::from_cause(AuthErrorKind::OAuth, error));
                     }
                     Err(_) => {
                         body.clear();

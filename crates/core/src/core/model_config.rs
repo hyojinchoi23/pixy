@@ -1,7 +1,12 @@
 use std::{io, ops::Deref, path::Path, sync::Arc};
 
 use indexmap::IndexMap;
-use pixy_ai::types::{JsonObject, Model, OpenAICompletionsCompat, ThinkingLevel};
+use pixy_ai::{
+    providers::model_schema::{
+        MODEL_INPUT_MODALITIES, MODEL_PROMPT_CACHE_RETENTIONS, MODEL_THINKING_LEVELS,
+    },
+    types::{JsonObject, Model, OpenAICompletionsCompat, ThinkingLevel},
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -80,17 +85,15 @@ impl Serialize for ConfiguredModel {
 
 impl ConfiguredModel {
     pub fn supported_thinking_levels(&self) -> impl Iterator<Item = ThinkingLevel> + '_ {
-        use ThinkingLevel::{High, Low, Max, Medium, Minimal, Off, Xhigh};
-        [Off, Minimal, Low, Medium, High, Xhigh, Max]
-            .into_iter()
-            .filter(|level| {
-                if !self.reasoning {
-                    return *level == Off;
-                }
-                self.thinking_level_map
-                    .get(level)
-                    .map_or(!matches!(level, Xhigh | Max), Option::is_some)
-            })
+        use ThinkingLevel::{Max, Off, Xhigh};
+        ThinkingLevel::VARIANTS.into_iter().filter(|level| {
+            if !self.reasoning {
+                return *level == Off;
+            }
+            self.thinking_level_map
+                .get(level)
+                .map_or(!matches!(level, Xhigh | Max), Option::is_some)
+        })
     }
 }
 
@@ -297,9 +300,10 @@ impl ModelFields {
                 "reasoning" => value.is_boolean(),
                 "contextWindow" | "maxTokens" => value.as_f64().is_some_and(|n| n > 0.0),
                 "input" => value.as_array().is_some_and(|items| {
-                    items
-                        .iter()
-                        .all(|item| matches!(item.as_str(), Some("text" | "image")))
+                    items.iter().all(|item| {
+                        item.as_str()
+                            .is_some_and(|name| MODEL_INPUT_MODALITIES.contains(&name))
+                    })
                 }),
                 "thinkingLevelMap" => value.as_object().is_some_and(|map| {
                     map.iter().all(|(name, value)| {
@@ -316,7 +320,7 @@ impl ModelFields {
                 "samplingParams" => value.is_object(),
                 "inputLimits" => valid_input_limits(value),
                 "promptCache" => value.as_object().is_some_and(|cache| {
-                    ["short", "long"].into_iter().all(|key| {
+                    MODEL_PROMPT_CACHE_RETENTIONS.into_iter().all(|key| {
                         cache
                             .get(key)
                             .is_none_or(|value| value.as_f64().is_some_and(|seconds| seconds > 0.0))
@@ -386,10 +390,7 @@ fn valid_positive_integers(object: &JsonObject, keys: &[&str]) -> bool {
 }
 
 fn is_thinking_level(name: &str) -> bool {
-    matches!(
-        name,
-        "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
-    )
+    MODEL_THINKING_LEVELS.contains(&name)
 }
 
 fn validate_strings<'a>(

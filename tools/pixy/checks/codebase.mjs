@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,6 +77,23 @@ for (const { path, line, rule, symbol, token, problem, count } of checkPiNames(r
 	report(join(root, path), line, `Pi 이름 ${rule}`, `${problem}: ${symbol} ${JSON.stringify(token)}${occurrences}`);
 }
 
+const dispatchManifest = "tools/pixy/checks/dispatch/Cargo.toml";
+const dispatchOffline = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true" ? [] : ["--offline"];
+const dispatch = spawnSync("cargo", ["run", "--locked", ...dispatchOffline, "--release", "--manifest-path", dispatchManifest], {
+	cwd: root,
+	encoding: "utf8",
+	stdio: ["ignore", "pipe", "inherit"],
+});
+if (!dispatch.error && [0, 1].includes(dispatch.status) && dispatch.stdout?.trim()) {
+	for (const { path, line, rule, symbol, syntax, problem, count } of JSON.parse(dispatch.stdout)) {
+		const occurrences = count > 1 ? ` (${count} occurrences)` : "";
+		report(join(root, path), line, rule, `${problem} ${symbol} ${JSON.stringify(syntax)}${occurrences}`);
+	}
+} else {
+	const detail = dispatch.error?.message ?? dispatch.signal ?? `exit ${dispatch.status}`;
+	report(join(root, dispatchManifest), 1, "dispatch", `문자열 분기 검사 실행 실패 (${detail})`);
+}
+
 for (const file of scanRoots.flatMap((base) => walk(base)).filter(isHandWritten)) {
 	const lines = readFileSync(file, "utf8").split(/\r?\n/);
 	const path = rel(file);
@@ -129,6 +146,15 @@ for (const file of walk(join(root, "tools")).filter((f) => /\.[cm]?js$/.test(f))
 	});
 }
 
+{
+	const versionOf = (manifest) => JSON.parse(execFileSync("cargo", ["metadata", "--offline", "--no-deps", "--format-version", "1", "--manifest-path", join(root, manifest)], { cwd: root, encoding: "utf8" })).packages.find((pkg) => pkg.manifest_path === join(root, manifest))?.version;
+	const identityVersion = versionOf("crates/identity/Cargo.toml");
+	const appVersion = versionOf("rust/app/Cargo.toml");
+	if (!identityVersion || identityVersion !== appVersion) {
+		report(join(root, "rust/app/Cargo.toml"), 1, "pixy-version", `rust/app 버전(${appVersion})이 Pixy 버전 원천 crates/identity(${identityVersion})와 같아야 한다(ADR-075)`);
+	}
+}
+
 const rootClippy = join(root, "clippy.toml");
 const appClippy = join(root, "rust", "clippy.toml");
 if (!existsSync(rootClippy) || !existsSync(appClippy) || readFileSync(rootClippy, "utf8") !== readFileSync(appClippy, "utf8")) {
@@ -167,7 +193,7 @@ if (!inCi) {
 
 if (violations.length > 0) {
 	console.error(violations.join("\n"));
-	console.error(`\n${violations.length} violation(s). 규칙: rust/RULES.md, 예외·기준 목록: tools/pixy/checks/{allow,pi-name-exceptions,pi-name-baseline}.json`);
+	console.error(`\n${violations.length} violation(s). 규칙: rust/RULES.md, 예외·기준 목록: tools/pixy/checks/{allow,pi-name-exceptions,pi-name-baseline,dispatch-baseline}.json`);
 	process.exit(1);
 }
 console.log("codebase checks passed");

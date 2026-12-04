@@ -7,6 +7,8 @@ use crate::{
     providers::{api_streams::openai_completions_api, builtin},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["XIAOMI_API_KEY"];
+
 pub fn xiaomi_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("xiaomi");
     let mut options = CreateProviderOptions::new(
@@ -14,7 +16,7 @@ pub fn xiaomi_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Xiaomi API key",
-                &["XIAOMI_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

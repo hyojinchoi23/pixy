@@ -52,6 +52,7 @@ pub struct HarnessOptions {
     pub allowed_tool_names: Option<Vec<String>>,
     pub excluded_tool_names: Option<Vec<String>>,
     pub without_configured_auth: bool,
+    pub without_initial_model: bool,
     pub models: Vec<FauxModelDefinition>,
     pub provider: Option<String>,
     pub settings: Option<Settings>,
@@ -308,7 +309,7 @@ pub async fn create_harness(options: HarnessOptions) -> Harness {
     let stream_fn: StreamFn = runtime_stream_fn(runtime.clone(), settings.clone(), runner);
     let agent = Agent::new(AgentOptions {
         initial_state: Some(Arc::new(AgentInitialState {
-            model: Some(model.clone()),
+            model: (!options.without_initial_model).then_some(model),
             ..Default::default()
         })),
         stream_fn: Some(stream_fn),

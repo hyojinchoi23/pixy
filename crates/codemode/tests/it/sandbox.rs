@@ -382,6 +382,56 @@ async fn formats_stacks_like_v8_without_prelude_frames() {
 }
 
 #[tokio::test]
+async fn preserves_script_visible_and_reported_stack_text() {
+    for backend in Backend::ALL {
+        let sandbox = create_with_tools(backend, vec![]);
+        let result = run(
+            &sandbox,
+            concat!(
+                "const error = new Error('engine');\n",
+                "text(error.stack);\n",
+                "console.log(error);\n",
+                "Error.prepareStackTrace = () => 'custom\\n\\n    at ignored (codemode-prelude.js:1)\\n    at external';\n",
+                "throw new Error('custom stack');",
+            ),
+        )
+        .await;
+        let error = error_of(&result);
+        assert_eq!(
+            error.stack.as_deref(),
+            Some("Error: custom stack\ncustom\n    at external")
+        );
+        assert_eq!(
+            result.output(),
+            [
+                CodemodeOutputItem::text(
+                    "    at <anonymous> (codemode.js:1:33)\n    at run (codemode-prelude.js:442:15)\n",
+                ),
+                CodemodeOutputItem::console("Error: engine\n    at <anonymous> (codemode.js:1:33)"),
+            ],
+        );
+    }
+}
+
+#[tokio::test]
+async fn preserves_frames_when_the_script_exhausts_its_stack() {
+    for backend in Backend::ALL {
+        let sandbox = create_with_tools(backend, vec![]);
+        let result = run(&sandbox, "\nfunction loop() { return loop(); }\nloop();").await;
+        let error = error_of(&result);
+        let expected = format!(
+            "RangeError: Maximum call stack size exceeded{}",
+            "\n    at loop (codemode.js:2:26)".repeat(10)
+        );
+        assert_eq!(
+            error.stack.as_deref(),
+            Some(expected.as_str()),
+            "{backend:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn reports_non_error_throws() {
     for backend in Backend::ALL {
         let sandbox = create_with_tools(backend, vec![]);
@@ -756,19 +806,37 @@ async fn explains_oversized_writes() {
 }
 
 #[tokio::test]
-async fn reserves_the_store_and_load_names() {
+async fn reserves_builtin_global_roots_and_accepts_other_names() {
     for backend in Backend::ALL {
-        for name in ["store", "load"] {
-            let error = try_create(
+        let register = |name: &str| {
+            try_create(
                 backend,
                 CodemodeSandboxBaseOptions {
                     globals: vec![CodemodeTool::sync(name, |_| Ok(None))],
                     ..CodemodeSandboxBaseOptions::default()
                 },
             )
-            .err()
-            .expect("reserved");
-            assert!(error.message.contains("Invalid global"), "{error}");
+        };
+        for root in [
+            "tools",
+            "ALL_TOOLS",
+            "console",
+            "text",
+            "image",
+            "exit",
+            "globalThis",
+            "store",
+            "load",
+        ] {
+            for name in [root.to_owned(), format!("{root}.member")] {
+                let error = register(&name)
+                    .err()
+                    .unwrap_or_else(|| panic!("{backend:?} accepted {name}"));
+                assert_eq!(error.message, format!("Invalid global name \"{name}\""));
+            }
+        }
+        for name in ["toolshed", "custom.tools"] {
+            assert!(register(name).is_ok(), "{backend:?} rejected {name}");
         }
     }
 }

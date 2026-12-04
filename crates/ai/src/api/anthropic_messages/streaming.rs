@@ -7,7 +7,7 @@ use crate::{
     models::calculate_cost,
     types::{
         AssistantContent, AssistantMessageEvent, Model, SharedAssistantMessage, StopReason,
-        StreamError, StreamOptions, TextContent, ThinkingContent, Tool, ToolCall,
+        StreamError, StreamErrorKind, StreamOptions, TextContent, ThinkingContent, Tool, ToolCall,
     },
     utils::{
         event_stream::{EventSender, now_ms},
@@ -163,14 +163,16 @@ impl MessageStream<'_> {
             return Err(aborted());
         }
         if saw_start && !saw_end {
-            return Err(StreamError::new(
-                "Anthropic stream ended before message_stop",
-            ));
+            return Err(
+                StreamError::new("Anthropic stream ended before message_stop")
+                    .with_kind(StreamErrorKind::Interrupted),
+            );
         }
         self.output.read(|output| match output.stop_reason {
             StopReason::Pending => Err(StreamError::new(
                 "Anthropic stream ended without a stop reason",
-            )),
+            )
+            .with_kind(StreamErrorKind::Interrupted)),
             StopReason::Aborted | StopReason::Error => Err(StreamError::new(
                 output
                     .error_message

@@ -1,3 +1,4 @@
+import { appVersion } from '../identity/app-version.mjs';
 import { originalName, productName } from '../identity/names.mjs';
 
 export const localHtmlFile = 'edge-export.out/home/exported-session.html';
@@ -74,6 +75,13 @@ const localMessageLink = [
 ].join('\n');
 
 export function deriveApprovedDifference(file, source, active) {
+  if (file === 'edge-version.stdout') {
+    const recordedVersion = '1.7.0\n';
+    if (source !== recordedVersion) {
+      throw new Error(`${file}: ADR-075 expected ${JSON.stringify(recordedVersion)}`);
+    }
+    return `${appVersion()}\n`;
+  }
   if (file === 'edge-auth-login-unknown.stderr') {
     const expected = 'Unknown provider "zzz".\n' + `Providers: ${originalLoginProviders.join(', ')}\n`;
     if (source !== expected) throw new Error(`${file}: ADR-073 expected the original provider list in recorded order`);

@@ -7,12 +7,14 @@ use crate::{
     providers::{api_streams::openai_completions_api, builtin},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["ZAI_API_KEY"];
+
 pub fn zai_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("zai");
     let mut options = CreateProviderOptions::new(
         "zai",
         ProviderAuth {
-            api_key: Some(Arc::new(env_api_key_auth("Z.AI API key", &["ZAI_API_KEY"]))),
+            api_key: Some(Arc::new(env_api_key_auth("Z.AI API key", API_KEY_ENV_VARS))),
             oauth: None,
         },
     );

@@ -701,6 +701,16 @@ fn preserves_an_empty_tool_list() {
 }
 
 #[test]
+fn keeps_default_tool_setting_order_with_a_no_op_modifier() {
+    assert_eq!(
+        in_memory(json!({"defaultTools": ["+read"]}))
+            .get_default_tools()
+            .unwrap(),
+        ["read", "bash", "edit", "write"]
+    );
+}
+
+#[test]
 fn applies_tool_modifiers_to_the_default_selection() {
     assert_eq!(
         in_memory(json!({"defaultTools": ["+codemode", "-write"]}))

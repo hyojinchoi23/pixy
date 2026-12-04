@@ -33,6 +33,40 @@ async fn reports_a_configured_provider_as_ready() {
 }
 
 #[tokio::test]
+async fn reports_auth_status_with_credentials_only_when_ready() {
+    let dir = TempDir::new().unwrap();
+    stored(&dir, r#"{"openai":{"type":"api_key","key":"test-key"}}"#);
+
+    let ready = check(
+        &dir,
+        &["--provider", "openai", "--credentials", "--no-refresh"],
+    )
+    .await;
+    assert_eq!(ready.code, 0);
+    assert_eq!(ready.stderr, "");
+    assert_eq!(
+        ready.stdout,
+        "{\"status\":\"ready\",\"provider\":\"openai\",\"authType\":\"api_key\",\"credentials\":\"test-key\"}\n"
+    );
+
+    let missing = run(
+        dir.path(),
+        &[
+            "auth",
+            "check",
+            "--provider",
+            "not-installed",
+            "--credentials",
+            "--no-refresh",
+        ],
+    )
+    .await;
+    assert_eq!(missing.code, 1);
+    assert_eq!(missing.stdout, "not_ready\n");
+    assert_eq!(missing.stderr, "");
+}
+
+#[tokio::test]
 async fn resolves_the_provider_from_model() {
     let dir = TempDir::new().unwrap();
     stored(&dir, r#"{"openai":{"type":"api_key","key":"test-key"}}"#);
@@ -107,7 +141,8 @@ mod direct {
     use pixy_core::cli::{
         args::parse_args,
         auth_check::{
-            check_provider_auth, create_auth_check_model_runtime, get_provider_credential,
+            AuthCheckStatus, check_provider_auth, create_auth_check_model_runtime,
+            get_provider_credential,
         },
         auth_command::{AuthCommand, AuthCommandKind, parse_auth_command},
     };
@@ -159,7 +194,7 @@ mod direct {
         )
         .await
         .unwrap();
-        assert_eq!(result.status, "ready");
+        assert_eq!(result.status, AuthCheckStatus::Ready);
         assert_eq!(refreshed.load(Ordering::SeqCst), 1);
     }
 

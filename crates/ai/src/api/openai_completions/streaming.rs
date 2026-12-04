@@ -10,9 +10,10 @@ use crate::{
         },
     },
     models::calculate_cost,
+    providers::compat_schema::HistoryCompat,
     types::{
         AssistantContent, AssistantMessageEvent, Model, SharedAssistantMessage, StopReason,
-        StreamError, TextContent, ThinkingContent, ToolCall, Usage,
+        StreamError, StreamErrorKind, TextContent, ThinkingContent, ToolCall, Usage,
     },
     utils::{
         event_stream::EventSender,
@@ -55,6 +56,7 @@ pub(super) struct CompletionStream<'a> {
     output: &'a SharedAssistantMessage,
     events: &'a EventSender,
     grammar_properties: HashMap<String, String>,
+    history_compat: &'static HistoryCompat,
     text: Option<usize>,
     thinking: Option<usize>,
     reasoning_field: Option<String>,
@@ -80,6 +82,7 @@ impl<'a> CompletionStream<'a> {
             output,
             events,
             grammar_properties,
+            history_compat: HistoryCompat::for_provider(&model.provider),
             text: None,
             thinking: None,
             reasoning_field: None,
@@ -135,7 +138,10 @@ impl<'a> CompletionStream<'a> {
                     "length" => StopReason::Length,
                     "function_call" | "tool_calls" => StopReason::ToolUse,
                     _ => {
-                        output.error_message = Some(format!("Provider finish_reason: {reason}"));
+                        output.set_error(
+                            StreamError::new(format!("Provider finish_reason: {reason}"))
+                                .with_provider_stop(reason, &["error"]),
+                        );
                         StopReason::Error
                     }
                 };
@@ -203,11 +209,7 @@ impl<'a> CompletionStream<'a> {
             .iter()
             .find_map(|&field| nonempty_string(&delta[field]).map(|reasoning| (field, reasoning)))
         {
-            let field = if self.model.provider == "opencode-go" && field == "reasoning" {
-                "reasoning_content"
-            } else {
-                field
-            };
+            let field = self.history_compat.reasoning_field(field);
             self.reasoning_field = Some(field.into());
             let index = self.ensure_thinking(field);
             self.output.update(|output| {
@@ -444,15 +446,11 @@ impl<'a> CompletionStream<'a> {
                 flag_openrouter_empty_stop(output, native);
             }
             if output.stop_reason == StopReason::Error {
-                return Err(StreamError::new(
-                    output
-                        .error_message
-                        .as_deref()
-                        .unwrap_or("Provider returned an error stop reason"),
-                ));
+                return Err(output.stream_error("Provider returned an error stop reason"));
             }
             if output.stop_reason == StopReason::Pending {
-                return Err(StreamError::new("Stream ended without finish_reason"));
+                return Err(StreamError::new("Stream ended without finish_reason")
+                    .with_kind(StreamErrorKind::Interrupted));
             }
             Ok(())
         })

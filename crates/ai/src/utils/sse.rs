@@ -168,12 +168,12 @@ impl SseStream {
                 .get("error")
                 .filter(|value| !value.is_null())
                 .unwrap_or(&value);
-            return Err(api_error(None, error, ""));
+            return Err(api_error(None, error, "", None));
         }
         if let Some(error) = value.get("error").filter(|value| {
             !value.is_null() && *value != false && *value != "" && value.as_f64() != Some(0.0)
         }) {
-            return Err(api_error(None, error, ""));
+            return Err(api_error(None, error, "", None));
         }
         Ok(Some(value))
     }

@@ -1,10 +1,15 @@
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, sync::Arc};
 
 use pixy_core::{
     config::{AppConfig, CONFIG_DIR_NAME},
     core::{
-        extensions::{ExtensionMode, ProjectTrustContext},
-        project_trust::{ResolveProjectTrustedOptions, resolve_project_trusted},
+        extensions::{
+            ExtensionFuture, ExtensionMode, ExtensionUIContext, ProjectTrustContext, UiRequest,
+            UiResponse,
+        },
+        project_trust::{
+            DefaultProjectTrust, ResolveProjectTrustedOptions, resolve_project_trusted,
+        },
         session_environment::SessionEnvironment,
         trust_manager::{
             ProjectTrustStore, has_trust_requiring_project_resources,
@@ -185,4 +190,58 @@ fn matches_saved_decisions_regardless_of_casing_on_windows() {
         vec![serde_json::Value::Bool(false)]
     );
     assert_eq!(store.get(&project).unwrap(), Some(false));
+}
+
+struct TrustReply(&'static str);
+
+impl ExtensionUIContext for TrustReply {
+    fn prompt(&self, request: UiRequest) -> ExtensionFuture<'_, UiResponse> {
+        Box::pin(async move {
+            let UiRequest::Select { title, options, .. } = request else {
+                panic!("expected a selection");
+            };
+            assert!(title.starts_with("Trust project folder?\n"));
+            assert_eq!(options.first().map(String::as_str), Some("Trust"));
+            assert!(options.ends_with(&[
+                "Trust (this session only)".to_owned(),
+                "Do not trust".to_owned(),
+                "Do not trust (this session only)".to_owned(),
+            ]));
+            Ok(UiResponse::Text(self.0.to_owned()))
+        })
+    }
+}
+
+#[tokio::test]
+async fn trust_prompt_resolves_and_remembers_the_selected_wire_label() {
+    for (label, trusted, saved) in [
+        ("Trust", true, Some(true)),
+        ("Trust (this session only)", true, None),
+        ("Do not trust", false, Some(false)),
+        ("Do not trust (this session only)", false, None),
+        ("unknown", false, None),
+    ] {
+        let fx = Fx::new();
+        fs::create_dir_all(fx.cwd.join(CONFIG_DIR_NAME)).unwrap();
+        fs::write(fx.cwd.join(CONFIG_DIR_NAME).join("settings.json"), "{}").unwrap();
+        let store = fx.store();
+        let selected = resolve_project_trusted(ResolveProjectTrustedOptions {
+            environment: &fx.environment,
+            cwd: fx.cwd.clone(),
+            trust_store: &store,
+            trust_override: None,
+            default_project_trust: Some(DefaultProjectTrust::Ask),
+            runner: None,
+            project_trust_context: ProjectTrustContext {
+                cwd: fx.cwd.clone(),
+                mode: ExtensionMode::Rpc,
+                ui: Some(Arc::new(TrustReply(label))),
+            },
+            on_extension_error: None,
+        })
+        .await
+        .unwrap();
+        assert_eq!(selected, trusted);
+        assert_eq!(store.get(&fx.cwd).unwrap(), saved);
+    }
 }

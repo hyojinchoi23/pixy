@@ -8,11 +8,11 @@ use rand::Rng;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::types::StreamError;
+use crate::types::{HttpErrorDisplay, StreamError, StreamErrorKind};
 
 use super::{
-    error_body::{api_error, sdk_error_message},
-    http::{Fetch, HttpHeaders, HttpRequest, HttpResponse, HttpResponseInfo},
+    error_body::{api_error, sdk_error},
+    http::{Fetch, HttpHeaders, HttpRequest, HttpResponse, HttpResponseInfo, request_timeout},
 };
 
 pub(crate) async fn abortable<T>(
@@ -22,7 +22,7 @@ pub(crate) async fn abortable<T>(
     if let Some(signal) = signal {
         tokio::select! {
             biased;
-            () = signal.cancelled() => Err(StreamError::named("AbortError", "Request aborted")),
+            () = signal.cancelled() => Err(StreamError::named("AbortError", "Request aborted").with_kind(StreamErrorKind::Aborted)),
             result = future => Ok(result),
         }
     } else {
@@ -80,10 +80,10 @@ where
         request,
         options,
         on_response,
-        |status, parsed, body| {
+        |status, parsed, body, prefix| {
             let (error, fallback) =
                 parsed.map_or((&Value::Null, body), |parsed| (sdk_error_value(parsed), ""));
-            api_error(Some(status), error, fallback)
+            api_error(Some(status), error, fallback, prefix)
         },
     )
     .await
@@ -95,7 +95,7 @@ pub(crate) async fn fetch_with_http_errors<F, Fut>(
     request: &HttpRequest,
     options: RetryOptions<'_>,
     mut on_response: F,
-    format_error: impl Fn(u16, Option<&Value>, &str) -> StreamError,
+    format_error: impl Fn(u16, Option<&Value>, &str, Option<&str>) -> StreamError,
 ) -> Result<HttpResponse, RequestError>
 where
     F: FnMut(HttpResponseInfo) -> Fut,
@@ -110,14 +110,9 @@ where
             ),
         )
         .await?
-        .unwrap_or_else(|_| {
-            Err(StreamError::named(
-                "APIConnectionTimeoutError",
-                "Request timed out.",
-            ))
-        });
+        .unwrap_or_else(|_| Err(request_timeout()));
 
-        let (error, headers, response, can_retry, retry_detail) = match response {
+        let (failure, headers, can_retry) = match response {
             Ok(response) if (200..300).contains(&response.info.status) => return Ok(response),
             Ok(mut response) => {
                 let mut body = Vec::new();
@@ -134,16 +129,7 @@ where
                 }
                 let body = String::from_utf8_lossy(&body);
                 let parsed = serde_json::from_str::<Value>(&body).ok();
-                let (error, fallback) = parsed
-                    .as_ref()
-                    .map_or((&Value::Null, body.as_ref()), |parsed| {
-                        (sdk_error_value(parsed), "")
-                    });
                 let status = response.info.status;
-                let retry_detail = options
-                    .error_prefix
-                    .map(|_| sdk_error_message(Some(status), error, fallback));
-                let error = format_error(status, parsed.as_ref(), &body);
                 let retry = match response
                     .info
                     .headers
@@ -157,50 +143,70 @@ where
                 let info = response.info;
                 on_response(info.clone()).await?;
                 (
-                    error,
+                    Ok((
+                        HttpFailure {
+                            status,
+                            body: parsed.map(Box::new),
+                        },
+                        body.into_owned(),
+                    )),
                     info.headers,
-                    Some(HttpFailure {
-                        status,
-                        body: parsed.map(Box::new),
-                    }),
                     retry,
-                    retry_detail,
                 )
             }
-            Err(error) => (error, HttpHeaders::new(), None, true, None),
+            Err(error) => (Err(error), HttpHeaders::new(), true),
         };
 
-        let blocked = response
+        let blocked = failure
             .as_ref()
-            .is_some_and(|response| options.no_retry_statuses.contains(&response.status));
+            .is_ok_and(|(response, _)| options.no_retry_statuses.contains(&response.status));
         if !can_retry || blocked || retry_index == options.max_retries {
-            let error = match (
-                options.error_prefix,
-                response.as_ref().map(|response| response.status),
-            ) {
-                (Some(prefix), Some(status)) => {
-                    let display = error
-                        .message
-                        .strip_prefix(&format!("{status}: "))
-                        .unwrap_or(&error.message);
-                    StreamError::named(&error.name, format!("{prefix} ({status}): {display}"))
-                }
-                _ => error,
-            };
-            return Err(RequestError { error, response });
+            return Err(match failure {
+                Ok((response, body)) => RequestError {
+                    error: format_error(
+                        response.status,
+                        response.body.as_deref(),
+                        &body,
+                        options.error_prefix,
+                    ),
+                    response: Some(response),
+                },
+                Err(error) => error.into(),
+            });
         }
 
         let delay = match server_delay(&headers) {
             Some(delay) => {
                 let max_delay = options.max_retry_delay_ms.unwrap_or(60_000);
                 if max_delay > 0 && delay > max_delay as f64 {
-                    return Err(StreamError::new(format!(
+                    let mut error = match failure {
+                        Ok((response, body)) if options.error_prefix.is_some() => {
+                            let (error, fallback) = response
+                                .body
+                                .as_deref()
+                                .map_or((&Value::Null, body.as_str()), |parsed| {
+                                    (sdk_error_value(parsed), "")
+                                });
+                            sdk_error(Some(response.status), error, fallback)
+                        }
+                        Ok((response, body)) => {
+                            format_error(response.status, response.body.as_deref(), &body, None)
+                        }
+                        Err(error) => error,
+                    };
+                    error.name = "Error".into();
+                    error.message = format!(
                         "Server requested {}s retry delay (max: {}s). {}",
                         (delay / 1000.0).ceil(),
                         max_delay.div_ceil(1000),
-                        retry_detail.as_deref().unwrap_or(&error.message),
-                    ))
-                    .into());
+                        error.message,
+                    );
+                    if let Some(info) = &mut error.error_info {
+                        info.kind = StreamErrorKind::Retryable;
+                        info.status_display = HttpErrorDisplay::Hidden;
+                        info.prefixed = true;
+                    }
+                    return Err(error.into());
                 }
                 delay
             }

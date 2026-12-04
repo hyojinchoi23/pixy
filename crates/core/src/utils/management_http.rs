@@ -1,4 +1,4 @@
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, error::Error, time::Duration};
 
 use bytes::Bytes;
 use futures::{StreamExt, future::BoxFuture, stream::BoxStream};
@@ -7,10 +7,19 @@ use tokio_util::sync::CancellationToken;
 
 const RETRYABLE_STATUS_CODES: [u16; 7] = [408, 425, 429, 500, 502, 503, 504];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FetchErrorKind {
+    Other,
+    Aborted,
+    Timeout,
+    Aggregate,
+}
+
 /// An error with the same shape as the errors `fetch` throws: a name, a message, an optional cause,
 /// and the members of an aggregate cause.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FetchError {
+    pub kind: FetchErrorKind,
     pub name: String,
     pub message: String,
     pub code: Option<String>,
@@ -21,6 +30,7 @@ pub struct FetchError {
 impl FetchError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
+            kind: FetchErrorKind::Other,
             name: "Error".into(),
             message: message.into(),
             code: None,
@@ -41,6 +51,7 @@ impl FetchError {
 
     pub fn aggregate(errors: Vec<FetchError>) -> Self {
         Self {
+            kind: FetchErrorKind::Aggregate,
             name: "AggregateError".into(),
             message: String::new(),
             code: None,
@@ -51,6 +62,7 @@ impl FetchError {
 
     pub fn aborted() -> Self {
         Self {
+            kind: FetchErrorKind::Aborted,
             name: "AbortError".into(),
             message: "This operation was aborted".into(),
             ..Self::new("")
@@ -59,6 +71,7 @@ impl FetchError {
 
     pub fn timed_out() -> Self {
         Self {
+            kind: FetchErrorKind::Timeout,
             name: "TimeoutError".into(),
             message: "The operation was aborted due to timeout".into(),
             ..Self::new("")
@@ -66,7 +79,7 @@ impl FetchError {
     }
 
     pub fn is_abort(&self) -> bool {
-        self.name == "AbortError"
+        self.kind == FetchErrorKind::Aborted
     }
 }
 
@@ -76,7 +89,11 @@ impl std::fmt::Display for FetchError {
     }
 }
 
-impl std::error::Error for FetchError {}
+impl Error for FetchError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        self.cause.as_deref().map(|cause| cause as _)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum RedirectMode {
@@ -161,13 +178,19 @@ impl ReqwestFetcher {
     }
 }
 
+fn fetch_cause(error: &(dyn Error + 'static)) -> FetchError {
+    FetchError {
+        cause: error.source().map(|source| Box::new(fetch_cause(source))),
+        ..FetchError::new(error.to_string())
+    }
+}
+
 fn describe_stream_error(error: pixy_ai::types::StreamError) -> FetchError {
-    let detail = error
-        .message
-        .strip_prefix("Connection error.: ")
-        .unwrap_or(&error.message)
-        .to_owned();
-    FetchError::new("fetch failed").with_cause(FetchError::new(detail))
+    let detail = FetchError {
+        cause: error.source().map(|source| Box::new(fetch_cause(source))),
+        ..FetchError::new(error.connection_detail())
+    };
+    FetchError::new("fetch failed").with_cause(detail)
 }
 
 impl Fetcher for ReqwestFetcher {

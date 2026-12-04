@@ -25,6 +25,8 @@ use crate::{
     utils::http::HttpResponseInfo,
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["AZURE_OPENAI_API_KEY"];
+
 struct DeploymentHooks {
     deployment: String,
     inner: Option<Arc<dyn StreamHooks>>,
@@ -149,7 +151,7 @@ pub fn azure_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Azure OpenAI API key",
-                &["AZURE_OPENAI_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

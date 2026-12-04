@@ -195,37 +195,57 @@ struct HostedInfo {
     committish: Option<String>,
 }
 
+type HostedPath = (Option<String>, String, String);
+
 struct HostSpec {
     domain: &'static str,
     shortcut: &'static str,
+    shorthand_pattern: Option<&'static LazyLock<Regex>>,
     protocols: &'static [&'static str],
+    extract: fn(&str, &str) -> Option<HostedPath>,
+    requires_user: bool,
 }
 
 const HOSTS: &[HostSpec] = &[
     HostSpec {
         domain: "github.com",
         shortcut: "github:",
+        shorthand_pattern: Some(&GITHUB_SHORTHAND),
         protocols: &["git:", "http:", "git+ssh:", "git+https:", "ssh:", "https:"],
+        extract: extract_github_path,
+        requires_user: true,
     },
     HostSpec {
         domain: "gitlab.com",
         shortcut: "gitlab:",
+        shorthand_pattern: None,
         protocols: &["git+ssh:", "git+https:", "ssh:", "https:"],
+        extract: extract_gitlab_path,
+        requires_user: true,
     },
     HostSpec {
         domain: "bitbucket.org",
         shortcut: "bitbucket:",
+        shorthand_pattern: None,
         protocols: &["git+ssh:", "git+https:", "ssh:", "https:"],
+        extract: |pathname, hash| extract_user_project(pathname, hash, "get"),
+        requires_user: true,
     },
     HostSpec {
         domain: "gist.github.com",
         shortcut: "gist:",
+        shorthand_pattern: None,
         protocols: &["git:", "git+ssh:", "git+https:", "ssh:", "https:"],
+        extract: extract_gist_path,
+        requires_user: false,
     },
     HostSpec {
         domain: "git.sr.ht",
         shortcut: "sourcehut:",
+        shorthand_pattern: None,
         protocols: &["git+ssh:", "https:"],
+        extract: |pathname, hash| extract_user_project(pathname, hash, "archive"),
+        requires_user: true,
     },
 ];
 
@@ -238,11 +258,6 @@ const KNOWN_PROTOCOLS: &[&str] = &[
     "git+http:",
     "https:",
     "git+file:",
-    "github:",
-    "gitlab:",
-    "bitbucket:",
-    "gist:",
-    "sourcehut:",
 ];
 
 struct ParsedHostedUrl {
@@ -255,7 +270,7 @@ struct ParsedHostedUrl {
 fn correct_protocol(arg: &str) -> String {
     let first_colon = arg.find(':');
     let protocol = first_colon.map_or("", |index| &arg[..=index]);
-    if KNOWN_PROTOCOLS.contains(&protocol) {
+    if KNOWN_PROTOCOLS.contains(&protocol) || HOSTS.iter().any(|spec| spec.shortcut == protocol) {
         return arg.to_owned();
     }
     if let Some(first_at) = arg.find('@') {
@@ -302,11 +317,71 @@ fn strip_git(project: &str) -> &str {
     project.strip_suffix(".git").unwrap_or(project)
 }
 
-fn hosted_from_url(giturl: &str) -> Option<HostedInfo> {
-    let url = if GITHUB_SHORTHAND.find(giturl).is_some() {
-        format!("github:{giturl}")
+fn extract_github_path(pathname: &str, hash: &str) -> Option<HostedPath> {
+    let segments = js_split(pathname, 4);
+    let (user, project) = (segments.first().copied()?, segments.get(1).copied()?);
+    let kind = segments.get(2).copied().filter(|value| !value.is_empty());
+    if kind.is_some_and(|kind| kind != "tree") {
+        return None;
+    }
+    let committish = if kind.is_none() {
+        hash.to_owned()
     } else {
-        correct_protocol(giturl)
+        segments.get(3).copied().unwrap_or("").to_owned()
+    };
+    Some((
+        Some(user.to_owned()),
+        strip_git(project).to_owned(),
+        committish,
+    ))
+}
+
+fn extract_gitlab_path(pathname: &str, hash: &str) -> Option<HostedPath> {
+    if pathname.contains("/-/") || pathname.contains("/archive.tar.gz") {
+        return None;
+    }
+    let mut segments: Vec<&str> = pathname.split('/').collect();
+    let project = segments.pop()?;
+    Some((
+        Some(segments.join("/")),
+        strip_git(project).to_owned(),
+        hash.to_owned(),
+    ))
+}
+
+fn extract_user_project(pathname: &str, hash: &str, reserved_segment: &str) -> Option<HostedPath> {
+    let segments = js_split(pathname, 4);
+    if segments.get(2).copied() == Some(reserved_segment) {
+        return None;
+    }
+    Some((
+        segments.first().map(|user| (*user).to_owned()),
+        strip_git(segments.get(1).copied()?).to_owned(),
+        hash.to_owned(),
+    ))
+}
+
+fn extract_gist_path(pathname: &str, hash: &str) -> Option<HostedPath> {
+    let segments = js_split(pathname, 2);
+    match (segments.first().copied(), segments.get(1).copied()) {
+        (Some(user), Some(project)) if !project.is_empty() => Some((
+            Some(user.to_owned()),
+            strip_git(project).to_owned(),
+            hash.to_owned(),
+        )),
+        (Some(project), _) => Some((None, strip_git(project).to_owned(), hash.to_owned())),
+        _ => None,
+    }
+}
+
+fn hosted_from_url(giturl: &str) -> Option<HostedInfo> {
+    let shorthand = HOSTS.iter().find(|spec| {
+        spec.shorthand_pattern
+            .is_some_and(|pattern| pattern.find(giturl).is_some())
+    });
+    let url = match shorthand {
+        Some(spec) => format!("{}{giturl}", spec.shortcut),
+        None => correct_protocol(giturl),
     };
     let parsed = parse_hosted_url(&url)?;
     let hostname = parsed
@@ -354,74 +429,9 @@ fn hosted_from_url(giturl: &str) -> Option<HostedInfo> {
         .pathname
         .strip_prefix('/')
         .unwrap_or(&parsed.pathname);
-    let (user, project, committish) = match spec.domain {
-        "github.com" => {
-            let segments = js_split(pathname, 4);
-            let (user, project) = (segments.first().copied()?, segments.get(1).copied()?);
-            let kind = segments.get(2).copied().filter(|value| !value.is_empty());
-            if kind.is_some_and(|kind| kind != "tree") {
-                return None;
-            }
-            let committish = if kind.is_none() {
-                hash.to_owned()
-            } else {
-                segments.get(3).copied().unwrap_or("").to_owned()
-            };
-            (
-                Some(user.to_owned()),
-                strip_git(project).to_owned(),
-                committish,
-            )
-        }
-        "gitlab.com" => {
-            if pathname.contains("/-/") || pathname.contains("/archive.tar.gz") {
-                return None;
-            }
-            let mut segments: Vec<&str> = pathname.split('/').collect();
-            let project = segments.pop()?;
-            (
-                Some(segments.join("/")),
-                strip_git(project).to_owned(),
-                hash.to_owned(),
-            )
-        }
-        "bitbucket.org" => {
-            let segments = js_split(pathname, 4);
-            if segments.get(2).copied() == Some("get") {
-                return None;
-            }
-            (
-                segments.first().map(|user| (*user).to_owned()),
-                strip_git(segments.get(1).copied()?).to_owned(),
-                hash.to_owned(),
-            )
-        }
-        "git.sr.ht" => {
-            let segments = js_split(pathname, 4);
-            if segments.get(2).copied() == Some("archive") {
-                return None;
-            }
-            (
-                segments.first().map(|user| (*user).to_owned()),
-                strip_git(segments.get(1).copied()?).to_owned(),
-                hash.to_owned(),
-            )
-        }
-        _ => {
-            let segments = js_split(pathname, 2);
-            match (segments.first().copied(), segments.get(1).copied()) {
-                (Some(user), Some(project)) if !project.is_empty() => (
-                    Some(user.to_owned()),
-                    strip_git(project).to_owned(),
-                    hash.to_owned(),
-                ),
-                (Some(project), _) => (None, strip_git(project).to_owned(), hash.to_owned()),
-                _ => return None,
-            }
-        }
-    };
+    let (user, project, committish) = (spec.extract)(pathname, hash)?;
     let user = user.filter(|user| !user.is_empty());
-    if project.is_empty() || (user.is_none() && spec.domain != "gist.github.com") {
+    if project.is_empty() || (user.is_none() && spec.requires_user) {
         return None;
     }
     Some(HostedInfo {
@@ -499,4 +509,37 @@ pub fn parse_git_url(source: &str) -> Option<GitSource> {
         }
     }
     parse_generic_git_url(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hosted_from_url;
+
+    #[test]
+    fn accepts_supported_hosted_transports() {
+        for source in [
+            "http://github.com/user/repo",
+            "git://github.com/user/repo",
+            "git+https://github.com/user/repo",
+            "git+ssh://git@git.sr.ht/~user/repo",
+        ] {
+            assert!(hosted_from_url(source).is_some(), "{source}");
+        }
+    }
+
+    #[test]
+    fn rejects_unsupported_hosted_urls() {
+        for source in [
+            "https://github.com/user/repo/blob/main/file",
+            "https://gitlab.com/group/repo/-/tree/main",
+            "https://gitlab.com/group/repo/archive.tar.gz",
+            "https://bitbucket.org/team/repo/get/main.tar.gz",
+            "https://git.sr.ht/~user/repo/archive/main.tar.gz",
+            "ssh://git@git.sr.ht/~user/repo",
+            "http://gitlab.com/group/repo",
+            "git+http://github.com/user/repo",
+        ] {
+            assert!(hosted_from_url(source).is_none(), "{source}");
+        }
+    }
 }

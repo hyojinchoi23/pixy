@@ -143,6 +143,18 @@ test('stages the ADR-073 differences for help and local HTML only for Pixy', (t)
   assert.equal(localHtml.match(recordedData)[0], originalHtml.match(recordedData)[0]);
 });
 
+test('stages the Pixy version while preserving the original version for drift', (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
+  t.after(() => rmSync(work, { recursive: true }));
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const original = stageCases(root, join(work, 'original'));
+  const pixy = stageCases(root, join(work, 'pixy'), { pixy: true, active: new Set() });
+  const file = 'edge-version.stdout';
+  assert.equal(readFileSync(join(original, file), 'utf8'), '1.7.0\n');
+  assert.equal(readFileSync(join(pixy, file), 'utf8'), '0.1.0\n');
+  assert.throws(() => deriveApprovedDifference(file, '1.7.0\nextra\n', new Set()), /ADR-075/);
+});
+
 test('omits only Radius from the recorded provider list and removes its help example', (t) => {
   const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
   t.after(() => rmSync(work, { recursive: true }));

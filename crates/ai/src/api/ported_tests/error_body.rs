@@ -3,13 +3,7 @@ use crate::utils::error_body::{
 };
 
 fn failure(message: &str, status: u16, body: &str) -> ProviderFailure {
-    ProviderFailure {
-        message: message.to_owned(),
-        status: Some(status),
-        headers: None,
-        body: body.to_owned(),
-        retryable_shape: false,
-    }
+    ProviderFailure::from_http_parts("", message, status, None, body.to_owned())
 }
 
 const WAF: &str = r#"{"error":"blocked by gateway WAF"}"#;

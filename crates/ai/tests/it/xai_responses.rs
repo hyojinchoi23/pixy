@@ -1,3 +1,4 @@
+use pixy_identity::{APP_VERSION, PROVIDER_USER_AGENT_VERSION_PREFIX};
 use serde_json::json;
 
 use crate::{
@@ -9,10 +10,7 @@ use crate::{
 };
 
 fn user_agent_prefix() -> String {
-    format!(
-        "{}1.7.0 (",
-        pixy_identity::PROVIDER_USER_AGENT_VERSION_PREFIX
-    )
+    format!("{PROVIDER_USER_AGENT_VERSION_PREFIX}{APP_VERSION} (")
 }
 
 fn hello() -> pixy_ai::types::TranscriptContext {
@@ -156,6 +154,21 @@ async fn requests_encrypted_reasoning_without_an_effort_override() {
         "body",
     );
     assert!(outcome.request().body.get("reasoning").is_none());
+}
+
+#[tokio::test]
+async fn omits_encrypted_reasoning_when_reasoning_or_the_provider_default_is_unavailable() {
+    for (provider, reasoning) in [("xai", false), ("custom", true)] {
+        let mut model = builtin("xai", "grok-4.5");
+        model.provider = provider.into();
+        model.reasoning = reasoning;
+        let outcome = run_responses(&model, hello(), json!({"apiKey": "test-key"}), script()).await;
+        assert_eq!(outcome.message["stopReason"], "stop", "{provider}");
+        assert!(
+            outcome.request().body.get("include").is_none(),
+            "{provider}"
+        );
+    }
 }
 
 #[tokio::test]

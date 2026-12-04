@@ -24,8 +24,8 @@ use tokio_util::sync::CancellationToken;
 use crate::core::{model_config::ConfiguredModel, provider_composer::ModelProvider};
 
 use super::client::{
-    FetchSource, LlamaClient, LlamaModelInfo, LlamaResult, LlamaServerProps, llama_inference_url,
-    normalize_llama_server_url,
+    FetchSource, LlamaClient, LlamaFailure, LlamaModelInfo, LlamaResult, LlamaServerProps,
+    llama_inference_url, normalize_llama_server_url,
 };
 
 pub const LLAMA_PROVIDER_ID: &str = "llama.cpp";
@@ -37,8 +37,8 @@ const API_SYSTEM_ONE: &str = "typesafe-system-one";
 
 pub type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-fn auth_failure(message: String) -> AuthError {
-    AuthError::new(AuthErrorKind::Auth, message)
+fn auth_failure(failure: LlamaFailure) -> AuthError {
+    AuthError::new(AuthErrorKind::Auth, failure.to_string())
 }
 
 fn credential_server_url(credential: Option<&ApiKeyCredential>) -> LlamaResult<Option<String>> {

@@ -2,10 +2,12 @@ use crate::{fetch::FetchFn, oauth_support::*, support::Interaction};
 
 use std::{
     error::Error,
+    io::{Error as IoError, ErrorKind as IoErrorKind},
     sync::{Arc, Mutex},
     time::Duration,
 };
 
+use futures::future::BoxFuture;
 use pixy_ai::{
     auth::{
         context::EmptyAuthContext,
@@ -15,7 +17,8 @@ use pixy_ai::{
             OAuthCredential,
         },
     },
-    utils::http::{Fetch, HttpRequest},
+    types::StreamError,
+    utils::http::{Fetch, HttpRequest, HttpResponse},
 };
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -468,6 +471,64 @@ async fn rejects_a_pasted_code_whose_state_does_not_match() -> TestResult {
     assert_eq!(error.message, "OAuth state mismatch");
     assert!(requests.lock().unwrap().is_empty());
     Ok(())
+}
+
+#[tokio::test]
+async fn preserves_token_exchange_and_refresh_messages_for_transport_failures() {
+    struct FailingConnection(IoErrorKind, &'static str);
+
+    impl Fetch for FailingConnection {
+        fn fetch<'a>(
+            &'a self,
+            _: &'a HttpRequest,
+        ) -> BoxFuture<'a, Result<HttpResponse, StreamError>> {
+            Box::pin(async move {
+                Err(StreamError::from_connection_cause(
+                    IoError::new(self.0, self.1),
+                    0,
+                ))
+            })
+        }
+    }
+
+    for (kind, detail) in [
+        (
+            IoErrorKind::NotFound,
+            "failed to lookup address information",
+        ),
+        (IoErrorKind::ConnectionRefused, "Connection refused"),
+    ] {
+        let oauth = AnthropicOAuth::new(
+            Arc::new(EmptyAuthContext),
+            Arc::new(FailingConnection(kind, detail)),
+        );
+        let events = events();
+        let interaction = copy_code_interaction(&events, |_| "copied-code".into());
+        let signal = CancellationToken::new();
+        let exchange = oauth
+            .login(&interaction, LoginOptions::default(), &signal)
+            .await
+            .err()
+            .expect("failed token exchange");
+        let refresh = oauth
+            .refresh(&stored("old-access-token", "refresh-token"), &signal)
+            .await
+            .err()
+            .expect("failed token refresh");
+
+        let details =
+            format!("Error: Connection error.: {detail}; cause=Error: Connection error.: {detail}");
+        assert_eq!(
+            exchange.to_string(),
+            format!(
+                "Token exchange request failed. url={TOKEN_URL}; redirect_uri=https://platform.claude.com/oauth/code/callback; response_type=authorization_code; details={details}"
+            )
+        );
+        assert_eq!(
+            refresh.to_string(),
+            format!("Anthropic token refresh request failed. url={TOKEN_URL}; details={details}")
+        );
+    }
 }
 
 #[tokio::test]

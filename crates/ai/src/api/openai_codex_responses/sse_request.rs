@@ -8,13 +8,49 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::{
-    types::{Model, StreamError, StreamOptions},
+    types::{Model, StreamError, StreamErrorInfo, StreamErrorKind, StreamOptions},
     utils::{
         event_stream::now_ms,
         http::{Fetch, HttpHeaders, HttpRequest, HttpResponse},
         provider_retry::abortable,
     },
 };
+
+enum SseFailure {
+    Aborted,
+    Quota(StreamError),
+    Other(StreamError),
+}
+
+impl From<StreamError> for SseFailure {
+    fn from(error: StreamError) -> Self {
+        match error.kind() {
+            StreamErrorKind::Aborted => Self::Aborted,
+            StreamErrorKind::Quota => Self::Quota(error),
+            _ => Self::Other(error),
+        }
+    }
+}
+
+impl SseFailure {
+    fn from_external(error: StreamError) -> Self {
+        if error.error_info.is_none()
+            && (matches!(error.name.as_str(), "AbortError")
+                || matches!(error.message.as_str(), "Request was aborted"))
+        {
+            return Self::Aborted;
+        }
+        let detail = error
+            .error_info
+            .as_deref()
+            .map_or(error.message.as_str(), StreamErrorInfo::external_detail);
+        if detail.contains("usage limit") {
+            Self::Quota(error)
+        } else {
+            error.into()
+        }
+    }
+}
 
 pub(super) async fn fetch(
     fetch: &dyn Fetch,
@@ -27,7 +63,12 @@ pub(super) async fn fetch(
         let backoff = 1000_u64.saturating_mul(1_u64 << attempt.min(63));
         let mut server_delay = None;
         let result = async {
-            let call = fetch.fetch(request);
+            let call = async {
+                fetch
+                    .fetch(request)
+                    .await
+                    .map_err(SseFailure::from_external)
+            };
             let mut response =
                 if let Some(timeout) = options.timeout_ms.filter(|&timeout| timeout > 0) {
                     abortable(
@@ -36,15 +77,21 @@ pub(super) async fn fetch(
                     )
                     .await?
                     .map_err(|_| {
-                        StreamError::new(format!(
-                            "Codex SSE response headers timed out after {timeout}ms"
-                        ))
+                        SseFailure::Other(
+                            StreamError::new(format!(
+                                "Codex SSE response headers timed out after {timeout}ms"
+                            ))
+                            .with_kind(StreamErrorKind::Timeout),
+                        )
                     })??
                 } else {
                     abortable(signal, call).await??
                 };
             if let Some(hooks) = &options.hooks {
-                hooks.on_response(&response.info, model).await?;
+                hooks
+                    .on_response(&response.info, model)
+                    .await
+                    .map_err(SseFailure::from_external)?;
             }
             let status = response.info.status;
             if (200..300).contains(&status) {
@@ -53,7 +100,7 @@ pub(super) async fn fetch(
             let mut raw = Vec::new();
             if let Some(body) = &mut response.body {
                 while let Some(chunk) = abortable(signal, body.next()).await? {
-                    raw.extend_from_slice(&chunk?);
+                    raw.extend_from_slice(&chunk.map_err(SseFailure::from_external)?);
                 }
             }
             let raw = String::from_utf8_lossy(&raw);
@@ -61,21 +108,17 @@ pub(super) async fn fetch(
                 server_delay = retry_after(&response.info.headers);
                 return Ok(None);
             }
-            Err(StreamError::new(parse_error(status, &raw)))
+            Err(parse_error(status, &raw))
         }
         .await;
 
         match result {
             Ok(Some(response)) => return Ok(response),
             Ok(None) => {}
-            Err(error) => {
-                if error.name == "AbortError" || error.message == "Request was aborted" {
-                    return Err(StreamError::new("Request was aborted"));
-                }
-                if attempt == options.max_retries || error.message.contains("usage limit") {
-                    return Err(error);
-                }
-            }
+            Err(SseFailure::Aborted) => return Err(aborted()),
+            Err(SseFailure::Quota(error)) => return Err(error),
+            Err(SseFailure::Other(error)) if attempt == options.max_retries => return Err(error),
+            Err(SseFailure::Other(_)) => {}
         }
         let delay = if let Some(delay) = server_delay {
             let max = options.max_retry_delay_ms.unwrap_or(60_000);
@@ -84,7 +127,8 @@ pub(super) async fn fetch(
                     "Server requested {}s retry delay (max: {}s)",
                     (delay / 1000.0).ceil(),
                     max.div_ceil(1000)
-                )));
+                ))
+                .with_kind(StreamErrorKind::Retryable));
             }
             delay as u64
         } else {
@@ -92,7 +136,7 @@ pub(super) async fn fetch(
         };
         abortable(signal, tokio::time::sleep(Duration::from_millis(delay)))
             .await
-            .map_err(|_| StreamError::new("Request was aborted"))?;
+            .map_err(|_| aborted())?;
     }
     Err(StreamError::new("Failed after retries"))
 }
@@ -147,7 +191,11 @@ fn finite_number(text: &str) -> Option<f64> {
     text.parse::<f64>().ok().filter(|number| number.is_finite())
 }
 
-fn parse_error(status: u16, raw: &str) -> String {
+fn aborted() -> StreamError {
+    StreamError::new("Request was aborted").with_kind(StreamErrorKind::Aborted)
+}
+
+fn parse_error(status: u16, raw: &str) -> SseFailure {
     let parsed = serde_json::from_str::<Value>(raw).unwrap_or(Value::Null);
     let error = &parsed["error"];
     let code = error["code"]
@@ -172,24 +220,50 @@ fn parse_error(status: u16, raw: &str) -> String {
             .map_or_else(String::new, |plan| {
                 format!(" ({} plan)", plan.to_lowercase())
             });
-        let when = error["resets_at"]
+        let quota_reset_minutes = error["resets_at"]
             .as_f64()
             .filter(|&at| at != 0.0)
-            .map_or_else(String::new, |at| {
-                let mins = ((at * 1000.0 - now_ms() as f64) / 60_000.0)
+            .map(|at| {
+                ((at * 1000.0 - now_ms() as f64) / 60_000.0)
                     .round()
-                    .max(0.0);
-                format!(" Try again in ~{mins} min.")
+                    .max(0.0)
             });
-        return format!("You have hit your ChatGPT usage limit{plan}.{when}");
+        let when = quota_reset_minutes
+            .map_or_else(String::new, |mins| format!(" Try again in ~{mins} min."));
+        let error = StreamError::new(format!(
+            "You have hit your ChatGPT usage limit{plan}.{when}"
+        ))
+        .with_info(StreamErrorInfo {
+            kind: StreamErrorKind::Quota,
+            status: Some(status),
+            provider_code: (!code.is_empty()).then_some(code),
+            detail: Some(plan),
+            prefixed: true,
+            quota_reset_minutes,
+            ..StreamErrorInfo::default()
+        });
+        return SseFailure::Quota(error);
     }
-    error["message"]
+    let detail = error["message"]
         .as_str()
         .filter(|value| !value.is_empty())
         .unwrap_or(if raw.is_empty() {
             "Request failed"
         } else {
             raw
-        })
-        .into()
+        });
+    if matches!(detail, "Request was aborted") {
+        return SseFailure::Aborted;
+    }
+    let error = StreamError::new(detail).with_info(StreamErrorInfo {
+        status: Some(status),
+        provider_code: (!code.is_empty()).then_some(code),
+        detail: Some(detail.into()),
+        ..StreamErrorInfo::default()
+    });
+    if detail.contains("usage limit") {
+        SseFailure::Quota(error)
+    } else {
+        SseFailure::Other(error)
+    }
 }

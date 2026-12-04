@@ -12,6 +12,8 @@ const CLOUDFLARE_API_KEY: &str = "CLOUDFLARE_API_KEY";
 const CLOUDFLARE_ACCOUNT_ID: &str = "CLOUDFLARE_ACCOUNT_ID";
 const CLOUDFLARE_GATEWAY_ID: &str = "CLOUDFLARE_GATEWAY_ID";
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &[CLOUDFLARE_API_KEY];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CloudflareAuthKind {
     WorkersAi,

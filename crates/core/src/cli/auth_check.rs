@@ -18,9 +18,26 @@ use crate::{
     },
 };
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuthCheckStatus {
+    Ready,
+    NotReady,
+    Invalid,
+}
+
+impl AuthCheckStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::NotReady => "not_ready",
+            Self::Invalid => "invalid",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AuthCheckResult {
-    pub status: &'static str,
+    pub status: AuthCheckStatus,
     pub provider: String,
     pub reason: Option<&'static str>,
     pub auth_type: Option<&'static str>,
@@ -29,7 +46,7 @@ pub struct AuthCheckResult {
 impl AuthCheckResult {
     pub fn not_ready(provider: &str, reason: &'static str) -> Self {
         Self {
-            status: "not_ready",
+            status: AuthCheckStatus::NotReady,
             provider: provider.to_owned(),
             reason: Some(reason),
             auth_type: None,
@@ -38,7 +55,7 @@ impl AuthCheckResult {
 
     pub fn invalid(provider: &str) -> Self {
         Self {
-            status: "invalid",
+            status: AuthCheckStatus::Invalid,
             provider: provider.to_owned(),
             reason: Some("invalid_state"),
             auth_type: None,
@@ -47,15 +64,15 @@ impl AuthCheckResult {
 
     pub fn exit_code(&self) -> i32 {
         match self.status {
-            "ready" => 0,
-            "not_ready" => 1,
-            _ => 2,
+            AuthCheckStatus::Ready => 0,
+            AuthCheckStatus::NotReady => 1,
+            AuthCheckStatus::Invalid => 2,
         }
     }
 
     pub fn to_json(&self, credential: Option<&str>) -> String {
         let mut map = Map::new();
-        map.insert("status".into(), Value::String(self.status.into()));
+        map.insert("status".into(), Value::String(self.status.as_str().into()));
         map.insert("provider".into(), Value::String(self.provider.clone()));
         if let Some(reason) = self.reason {
             map.insert("reason".into(), Value::String(reason.into()));
@@ -122,7 +139,7 @@ pub async fn check_provider_auth(
         }
     }
     Ok(AuthCheckResult {
-        status: "ready",
+        status: AuthCheckStatus::Ready,
         provider,
         reason: None,
         auth_type: Some(match check.auth_type {

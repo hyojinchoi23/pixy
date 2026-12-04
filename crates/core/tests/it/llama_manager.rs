@@ -4,16 +4,21 @@ use futures::{FutureExt, future::BoxFuture};
 use parking_lot::Mutex;
 use pixy_core::{
     core::{
-        extensions::{ExtensionMode, ExtensionRunner, ExtensionUIContext, NotificationLevel},
+        extensions::{
+            ExtensionFuture, ExtensionMode, ExtensionRunner, ExtensionUIContext, NotificationLevel,
+            UiRequest, UiResponse,
+        },
         session_environment::SessionEnvironment,
     },
     extensions::llama::{
-        client::{LlamaModelInfo, LlamaProgress, SseDecoder, format_bytes},
+        client::{
+            LlamaFailure, LlamaModelInfo, LlamaProgress, LlamaResult, SseDecoder, format_bytes,
+        },
         create_llama_extension, parse_hugging_face_model,
         ui::{
             ConnectionChoice, LlamaManagerAction, LlamaUi, ModelSearch, ProgressOptions,
-            ProgressOutcome, ProgressState, compact_count, context_label, model_description,
-            run_with_progress,
+            ProgressOutcome, ProgressState, PromptLlamaUi, compact_count, context_label,
+            model_description, run_with_progress,
         },
     },
 };
@@ -106,7 +111,7 @@ impl LlamaUi for ScriptedUi {
         &'a self,
         _title: &'a str,
         _options: Vec<String>,
-    ) -> BoxFuture<'a, Option<String>> {
+    ) -> BoxFuture<'a, Option<usize>> {
         async { None }.boxed()
     }
 
@@ -142,7 +147,7 @@ impl LlamaUi for ScriptedUi {
 
 fn options(
     cancelled: Arc<Mutex<bool>>,
-    run: impl FnOnce(CancellationToken) -> BoxFuture<'static, Result<u32, String>> + Send + 'static,
+    run: impl FnOnce(CancellationToken) -> BoxFuture<'static, LlamaResult<u32>> + Send + 'static,
 ) -> ProgressOptions<u32> {
     ProgressOptions {
         title: "Loading model".into(),
@@ -194,7 +199,7 @@ async fn run_with_progress_stops_the_run_after_the_user_confirms() {
         options(cancelled.clone(), |signal| {
             async move {
                 signal.cancelled().await;
-                Err("Cancelled".to_owned())
+                Err(LlamaFailure::Cancelled)
             }
             .boxed()
         }),
@@ -239,4 +244,52 @@ async fn llama_command_reports_that_it_needs_interactive_mode() {
             NotificationLevel::Warning
         )]
     );
+}
+
+struct SelectReply {
+    title: &'static str,
+    options: &'static [&'static str],
+    reply: &'static str,
+}
+
+impl ExtensionUIContext for SelectReply {
+    fn prompt(&self, request: UiRequest) -> ExtensionFuture<'_, UiResponse> {
+        async move {
+            let UiRequest::Select { title, options, .. } = request else {
+                panic!("expected a selection");
+            };
+            assert_eq!(title, self.title);
+            assert_eq!(options, self.options);
+            Ok(UiResponse::Text(self.reply.to_owned()))
+        }
+        .boxed()
+    }
+}
+
+#[tokio::test]
+async fn llama_dialogs_keep_their_labels_and_accept_the_wire_reply() {
+    for (reply, expected) in [("Yes", true), ("No", false), ("unknown", false)] {
+        let ui = PromptLlamaUi::new(Arc::new(SelectReply {
+            title: "Stop loading?\nm",
+            options: &["Yes", "No"],
+            reply,
+        }));
+        assert_eq!(ui.confirm("Stop loading?", "m").await, expected);
+    }
+    for (reply, expected) in [
+        ("Retry", ConnectionChoice::Retry),
+        ("Close", ConnectionChoice::Close),
+        ("unknown", ConnectionChoice::Close),
+    ] {
+        let ui = PromptLlamaUi::new(Arc::new(SelectReply {
+            title: "llama.cpp unavailable\nhttp://localhost\n\nCould not connect to the server.",
+            options: &["Retry", "Close"],
+            reply,
+        }));
+        assert_eq!(
+            ui.connection_error("http://localhost", "Could not connect to the server.")
+                .await,
+            expected
+        );
+    }
 }

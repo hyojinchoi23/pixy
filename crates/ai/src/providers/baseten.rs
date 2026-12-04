@@ -7,6 +7,8 @@ use crate::{
     providers::{api_streams::openai_completions_api, builtin},
 };
 
+pub(super) const API_KEY_ENV_VARS: &[&str] = &["BASETEN_API_KEY"];
+
 pub fn baseten_provider() -> Arc<dyn Provider> {
     let catalog = provider_catalog("baseten");
     let mut options = CreateProviderOptions::new(
@@ -14,7 +16,7 @@ pub fn baseten_provider() -> Arc<dyn Provider> {
         ProviderAuth {
             api_key: Some(Arc::new(env_api_key_auth(
                 "Baseten API key",
-                &["BASETEN_API_KEY"],
+                API_KEY_ENV_VARS,
             ))),
             oauth: None,
         },

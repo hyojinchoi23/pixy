@@ -24,6 +24,13 @@ pub enum RuntimeDiagnosticKind {
     Info,
     Warning,
     Error,
+    ExtensionLoadFailure,
+}
+
+impl RuntimeDiagnosticKind {
+    pub fn is_error(self) -> bool {
+        matches!(self, Self::Error | Self::ExtensionLoadFailure)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

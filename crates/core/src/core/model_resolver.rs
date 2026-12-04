@@ -4,6 +4,7 @@ use globset::GlobBuilder;
 use indexmap::IndexMap;
 use pixy_ai::{
     auth::types::{AuthOperationOptions, AuthResultValue},
+    providers::registration::{builtin_default_models, builtin_provider},
     types::ThinkingLevel,
 };
 use thiserror::Error;
@@ -11,50 +12,6 @@ use thiserror::Error;
 use crate::utils::text::trim_js;
 
 use super::{model_config::ConfiguredModel, model_runtime::ModelRuntime};
-
-pub const DEFAULT_MODEL_PER_PROVIDER: &[(&str, &str)] = &[
-    ("amazon-bedrock", "us.anthropic.claude-opus-5-5"),
-    ("ant-ling", "Ling-3.1-flash"),
-    ("anthropic", "claude-opus-5-5"),
-    ("openai", "gpt-6.2-sol"),
-    ("azure", "gpt-6.2-sol"),
-    ("openai-codex", "gpt-6.2-sol"),
-    ("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b"),
-    ("deepseek", "deepseek-v4-pro"),
-    ("google", "gemini-4-argon"),
-    ("google-vertex", "gemini-4-argon"),
-    ("github-copilot", "gpt-6.1-sol"),
-    ("openrouter", "moonshotai/kimi-k2.7-code"),
-    ("vercel-ai-gateway", "zai/glm-5.3"),
-    ("xai", "grok-4.7"),
-    ("groq", "openai/gpt-oss-120b"),
-    ("cerebras", "gpt-oss-120b"),
-    ("zai", "glm-5.3"),
-    ("zai-coding-cn", "glm-5.3"),
-    ("mistral", "mistral-medium-latest"),
-    ("minimax", "MiniMax-M3"),
-    ("minimax-cn", "MiniMax-M3"),
-    ("moonshotai", "kimi-k2.7-code"),
-    ("moonshotai-cn", "kimi-k2.7-code"),
-    ("huggingface", "moonshotai/Kimi-K2.7-Code"),
-    ("fireworks", "accounts/fireworks/models/kimi-k3"),
-    ("together", "moonshotai/Kimi-K3"),
-    ("baseten", "zai-org/GLM-5.3"),
-    ("opencode", "kimi-k3.1-pro"),
-    ("opencode-go", "kimi-k3.1-pro"),
-    ("kimi-coding", "kimi-for-coding"),
-    ("meta", "muse-spark-1.3"),
-    ("cloudflare-workers-ai", "@cf/zai-org/glm-5.3"),
-    ("cloudflare-ai-gateway", "workers-ai/@cf/zai-org/glm-5.3"),
-    ("qwen-token-plan", "qwen3.8-max"),
-    ("qwen-token-plan-cn", "qwen3.8-max"),
-    ("qwen-token-plan-individual", "qwen3.8-max"),
-    ("qwen-token-plan-individual-cn", "qwen3.8-max"),
-    ("xiaomi", "mimo-v2.6-pro"),
-    ("xiaomi-token-plan-cn", "mimo-v2.6-pro"),
-    ("xiaomi-token-plan-ams", "mimo-v2.6-pro"),
-    ("xiaomi-token-plan-sgp", "mimo-v2.6-pro"),
-];
 
 #[derive(Clone, Debug)]
 pub struct ScopedModel {
@@ -684,10 +641,7 @@ pub fn resolve_cli_model(
 }
 
 pub fn default_model_id(provider: &str) -> Option<&'static str> {
-    DEFAULT_MODEL_PER_PROVIDER
-        .iter()
-        .find(|(id, _)| *id == provider)
-        .map(|(_, model)| *model)
+    builtin_provider(provider)?.default_model_id()
 }
 
 #[derive(Default)]
@@ -728,12 +682,11 @@ pub fn find_initial_model(
         return Some((model, level));
     }
     let available = runtime.get_available_snapshot();
-    let model = DEFAULT_MODEL_PER_PROVIDER
-        .iter()
+    let model = builtin_default_models()
         .find_map(|(provider, id)| {
             available
                 .iter()
-                .find(|model| model.provider == *provider && model.id == *id)
+                .find(|model| model.provider == provider && model.id == id)
         })
         .or_else(|| available.first())?;
     Some((model.clone(), ThinkingLevel::Medium))

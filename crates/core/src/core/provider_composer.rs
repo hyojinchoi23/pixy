@@ -12,9 +12,10 @@ use pixy_ai::{
         },
     },
     models::{ProviderClassifier, ProviderImages},
+    providers::model_schema::MODEL_THINKING_LEVELS,
     types::{
-        AnyModel, AssistantMessageEventStream, JsonObject, Model, ProviderEnv, ProviderHeaders,
-        SimpleStreamOptions, StreamError, TranscriptContext,
+        AnyModel, AssistantMessageEventStream, InputModality, JsonObject, Model, ProviderEnv,
+        ProviderHeaders, SimpleStreamOptions, StreamError, TranscriptContext,
     },
 };
 use serde_json::{Value, json};
@@ -548,7 +549,7 @@ fn model_from_definition(
         })?;
     let mut model = json!({
         "id": definition.id, "name": definition.id, "api": api, "provider": provider.id,
-        "baseUrl": base_url, "reasoning": false, "input": ["text"],
+        "baseUrl": base_url, "reasoning": false, "input": [InputModality::Text],
         "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
         "contextWindow": 128000, "maxTokens": 16384
     });
@@ -613,12 +614,7 @@ fn deserialize_model(mut model: Value) -> Result<Arc<ConfiguredModel>, String> {
     }
     for name in ["thinkingLevelMap", "samplingParamsByThinkingLevel"] {
         if let Some(levels) = model.get_mut(name).and_then(Value::as_object_mut) {
-            levels.retain(|level, _| {
-                matches!(
-                    level.as_str(),
-                    "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
-                )
-            });
+            levels.retain(|level, _| MODEL_THINKING_LEVELS.contains(&level.as_str()));
         }
     }
     serde_json::from_value(model)
@@ -637,9 +633,7 @@ fn apply_model_fields(model: &mut Value, fields: &JsonObject) {
                 "chatTemplateKwargs",
                 "chatTemplateArgs",
             ],
-            "samplingParamsByThinkingLevel" => {
-                &["off", "minimal", "low", "medium", "high", "xhigh", "max"]
-            }
+            "samplingParamsByThinkingLevel" => &MODEL_THINKING_LEVELS,
             "baseUrl" | "name" | "reasoning" | "input" | "contextWindow" | "maxTokens" => {
                 model[name] = value.clone();
                 continue;

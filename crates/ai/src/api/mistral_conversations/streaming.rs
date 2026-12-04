@@ -332,7 +332,10 @@ impl Consumer<'_> {
                     "tool_calls" => output.stop_reason = StopReason::ToolUse,
                     other => {
                         output.stop_reason = StopReason::Error;
-                        output.error_message = Some(format!("Provider stopped with: {other}"));
+                        output.set_error(
+                            StreamError::new(format!("Provider stopped with: {other}"))
+                                .with_provider_stop(other, &["error", "malformed_response"]),
+                        );
                     }
                 }
             });
