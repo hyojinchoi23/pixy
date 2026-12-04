@@ -8,8 +8,8 @@ use std::{
 use futures::future::BoxFuture;
 use indexmap::IndexMap;
 use pixy_identity::{
-    EXTENSION_AGENT_CORE_MODULE, EXTENSION_AI_MODULE, EXTENSION_CODING_AGENT_MODULE,
-    EXTENSION_TUI_MODULE,
+    CLI_CONFIG_COMMAND, EXTENSION_AGENT_CORE_MODULE, EXTENSION_AI_MODULE,
+    EXTENSION_CODING_AGENT_MODULE, EXTENSION_TUI_MODULE,
 };
 
 use super::{
@@ -403,7 +403,7 @@ fn omit_replaced(probed: Vec<Probed>, warnings: &mut Vec<ExtensionWarning>) -> V
             warnings.push(ExtensionWarning {
                 path: entry.candidate.path.clone(),
                 warning: format!(
-                    "Extension {} registers {kind} `{registered}`, so built-in extension `{builtin_name}` was not loaded. To use `{builtin_name}`, run `pi config` and make sure it is enabled under Built-in extensions, then disable or remove the existing extension. We recommend only having one or the other loaded at a time.",
+                    "Extension {} registers {kind} `{registered}`, so built-in extension `{builtin_name}` was not loaded. To use `{builtin_name}`, run `{CLI_CONFIG_COMMAND}` and make sure it is enabled under Built-in extensions, then disable or remove the existing extension. We recommend only having one or the other loaded at a time.",
                     owner.display()
                 ),
             });

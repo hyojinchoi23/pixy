@@ -1,47 +1,10 @@
 use std::borrow::Cow;
 
-use crate::{APP_ENVIRONMENT_PREFIX, CLI_AI_AGENT_VALUE, CLI_CODING_AGENT_VALUE, EnvKey};
+use crate::{CLI_AI_AGENT_VALUE, CLI_CODING_AGENT_VALUE, EnvKey};
 
-const CURRENT_ENV_PREFIX: &str = "PI";
-
-/// The single spelling used by the current product during the name transition.
+/// The spelling used by the product for this key.
 pub fn current_env_name(key: EnvKey) -> Cow<'static, str> {
-    let name = key.name();
-    match key {
-        EnvKey::CodingAgentDir
-        | EnvKey::CodingAgentSessionDir
-        | EnvKey::PackageDir
-        | EnvKey::Offline
-        | EnvKey::SelfUpdateCommand
-        | EnvKey::StartupBenchmark
-        | EnvKey::Timing
-        | EnvKey::Experimental
-        | EnvKey::CodemodeMaxWorkers
-        | EnvKey::ClearOnShrink
-        | EnvKey::HardwareCursor
-        | EnvKey::CodingAgent
-        | EnvKey::SessionId
-        | EnvKey::SessionFile
-        | EnvKey::Provider
-        | EnvKey::Model
-        | EnvKey::ReasoningLevel
-        | EnvKey::BashCommand
-        | EnvKey::ClipboardOsc52
-        | EnvKey::ProgramStatus
-        | EnvKey::TuiEscTimeout
-        | EnvKey::TuiWriteLog
-        | EnvKey::Hyperlinks
-        | EnvKey::ImageProtocol
-        | EnvKey::TrueColor
-        | EnvKey::TuiDebug
-        | EnvKey::TuiDebugRedraw
-        | EnvKey::CacheRetention
-        | EnvKey::OauthCallbackHost => Cow::Borrowed(name),
-        _ => match name.strip_prefix(APP_ENVIRONMENT_PREFIX) {
-            Some(suffix) => Cow::Owned(format!("{CURRENT_ENV_PREFIX}{suffix}")),
-            None => Cow::Borrowed(name),
-        },
-    }
+    Cow::Borrowed(key.name())
 }
 
 /// Interprets product options on demand against the supplied environment lookup.

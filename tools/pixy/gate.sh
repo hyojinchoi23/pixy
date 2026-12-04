@@ -13,10 +13,12 @@ shift || true
 logdir="${PIXY_GATE_LOG:-/tmp/pixy-gate-$(date +%Y%m%d-%H%M%S)}"
 mkdir -p "$logdir"
 
-ws_table="$(node -e '
-const m = JSON.parse(require("fs").readFileSync("tools/pixy/rename-map.json", "utf8"));
-for (const e of [...Object.values(m.packages), ...Object.values(m.crates ?? {})]) console.log(`${e.dir} ${e.crate}`);
+ws_table="$(cargo metadata --format-version 1 --no-deps --offline | node -e '
+const meta = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const path = require("path");
+for (const p of meta.packages) console.log(`${path.relative(meta.workspace_root, path.dirname(p.manifest_path)).split(path.sep).join("/")} ${p.name}`);
 ')"
+[ -n "$ws_table" ] || { echo "작업 공간 crate 목록을 읽지 못함"; echo "check=1"; exit 1; }
 ws_crate_of_dir() { echo "$ws_table" | awk -v d="$1" '$1 == d {print $2}'; }
 ws_dir_of_arg() { echo "$ws_table" | awk -v a="$1" '$2 == a || $1 == "crates/" a {print $1}'; }
 

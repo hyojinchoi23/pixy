@@ -168,7 +168,9 @@ function readSource(path, source, emit, include) {
 		if (groups.string) {
 			const [body, offset] = bodyOf(value);
 			const report = (rule, token, at = 0) => emit(rule, symbol, token, index + offset + at);
-			const math = at(1) === "=" && at(2) === ">" && tokens[i + 3]?.groups.string && bodyOf(at(3))[0] === "π";
+			const greekPi = { pi: "π", Pi: "Π" }[body];
+			const math = greekPi && at(1) === "=" && at(2) === ">" && tokens[i + 3]?.groups.string
+				&& bodyOf(at(3))[0] === greekPi;
 			if (shortNames.has(body) && !math && (body !== "π" || /(?:brand|app_?name|display_?name|^name$)/i.test(symbol))) {
 				report("name", body);
 			} else {

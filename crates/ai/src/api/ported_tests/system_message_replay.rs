@@ -98,14 +98,14 @@ fn replay_of_a_transcript_without_system_messages_is_empty() {
 fn a_late_full_patch_on_a_transcript_without_a_leading_message_replays_as_the_prompt() {
     let context = context(json!({"messages": [
         {"role": "user", "content": "old session", "timestamp": 1},
-        {"role": "system", "content": "", "sections": {"preamble": "You are pi."},
+        {"role": "system", "content": "", "sections": {"preamble": "You are Pixy."},
             "toolsAdded": [tool("x", None)], "timestamp": 2},
     ]}));
     let replayed = resolve_transcript(context, false);
     let Message::System(system) = &replayed.messages[0] else {
         panic!("system head");
     };
-    assert_eq!(get_system_message_text(system), "You are pi.");
+    assert_eq!(get_system_message_text(system), "You are Pixy.");
     assert_eq!(
         serde_json::to_value(&system.tools_added).expect("tools"),
         json!([tool("x", None)])

@@ -1427,7 +1427,7 @@
     "isLocalPath > returns false for https: protocol": "tests/it/utils/paths.rs::is_local_path_classifies_sources"
   },
   "test/pi-user-agent.test.ts": {
-    "getPiUserAgent > formats the user agent expected by pi.dev": "tests/it/utils/pi_user_agent.rs::formats_the_user_agent_expected_by_pi_dev"
+    "getPiUserAgent > formats the user agent expected by pi.dev": "tests/it/utils/product_user_agent.rs::formats_the_detailed_product_user_agent"
   },
   "test/shell-kill-process-tree.test.ts": {
     "killProcessTree > stops the macOS process group before killing it without resuming it": "tests/it/utils/shell_kill_process_tree.rs::stops_the_macos_process_group_before_killing_it_without_resuming_it",

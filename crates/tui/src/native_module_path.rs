@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use crate::node_path::{dirname, join};
+use pixy_identity::EXTENSION_TUI_MODULE;
 
-const TUI_PACKAGE_NAME: &str = "@earendil-works/pi-tui";
+use crate::node_path::{dirname, join};
 
 pub type ResolvePackage<'a> = &'a dyn Fn(&str) -> Option<PathBuf>;
 
@@ -24,7 +24,7 @@ pub fn get_native_module_candidates(
     let mut candidates: Vec<String> = Vec::new();
 
     if let Some(resolve_package) = options.resolve_package
-        && let Some(package_entry) = resolve_package(TUI_PACKAGE_NAME)
+        && let Some(package_entry) = resolve_package(EXTENSION_TUI_MODULE)
     {
         candidates.push(join(&[
             &dirname(&display(&package_entry)),

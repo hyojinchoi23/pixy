@@ -4,10 +4,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use pixy_identity::WINDOWS_NATIVE_QUARANTINE_DIR;
+
 use super::paths::{get_cwd_relative_path, normalize_components};
 use super::platform::HostPlatform;
-
-const QUARANTINE_DIR_NAME: &str = ".pi-native-quarantine";
 
 fn normalize_path(platform: HostPlatform, path: &Path) -> PathBuf {
     let resolved = normalize_components(path);
@@ -27,7 +27,7 @@ fn get_quarantine_root(package_dir: &Path) -> Option<PathBuf> {
             .file_name()
             .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("node_modules"))
         {
-            return Some(current.join(QUARANTINE_DIR_NAME));
+            return Some(current.join(WINDOWS_NATIVE_QUARANTINE_DIR));
         }
         if !current.pop() || current.as_os_str().is_empty() {
             return None;

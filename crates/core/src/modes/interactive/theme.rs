@@ -119,10 +119,8 @@ pub fn terminal_color_mode(
 
 pub const SYSTEM_THEME_NAME: &str = "system";
 
-const DARK_THEME_JSON: &str =
-    include_str!("../../../../../packages/coding-agent/src/modes/interactive/theme/dark.json");
-const LIGHT_THEME_JSON: &str =
-    include_str!("../../../../../packages/coding-agent/src/modes/interactive/theme/light.json");
+const DARK_THEME_JSON: &str = include_str!("theme_assets/dark.json");
+const LIGHT_THEME_JSON: &str = include_str!("theme_assets/light.json");
 
 const SYSTEM_THEME_COLORS: &[(&str, &str)] = &[
     ("accent", "#800080"),

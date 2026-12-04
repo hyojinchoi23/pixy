@@ -243,7 +243,7 @@ pub fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     path.to_owned()
 }
 
-/// Path text a plugin passes to `pi.fs` or `pi.exec`: Node accepts `/` as a separator on Windows,
+/// Path text passed to extension filesystem and command APIs: Node accepts `/` as a separator on Windows,
 /// so it is mapped to `\` there, and extended-length prefixes are dropped.
 pub fn plugin_path_text(raw: &str, windows: bool) -> String {
     if !windows {

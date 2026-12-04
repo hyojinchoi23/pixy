@@ -1,3 +1,5 @@
+use pixy_identity::CLI_BUG_REPORT_AUDIENCE;
+
 pub use super::extensions::SlashCommandInfo;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -68,7 +70,7 @@ pub fn builtin_slash_commands(app_name: &str) -> Vec<BuiltinSlashCommand> {
         ),
         command(
             "bug",
-            "Report a bug to the Pi developers".to_owned(),
+            format!("Report a bug to the {CLI_BUG_REPORT_AUDIENCE}"),
             Some("<description>"),
         ),
         command(

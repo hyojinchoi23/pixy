@@ -200,7 +200,7 @@ async fn discovers_a_project_pixy_manifest_and_loads_its_virtual_imports() {
     let fx = Fx::new();
     let project_extensions = fx.cwd.join(CONFIG_DIR_NAME).join("extensions");
     let dir = project_extensions.join("package");
-    let entry = dir.join("src/main.ts");
+    let entry = dir.join("src").join("main.ts");
     fx.write(
         &dir.join("package.json"),
         &json!({(EXTENSION_PACKAGE_MANIFEST): {"extensions": ["src/main.ts"]}}).to_string(),

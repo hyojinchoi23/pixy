@@ -1,4 +1,4 @@
-use pixy_identity::ENV_OFFLINE;
+use pixy_identity::{ENV_OFFLINE, ENV_PACKAGE_DIR};
 
 use super::*;
 
@@ -6,7 +6,7 @@ use super::*;
 fn session_overrides_reach_product_options_and_child_snapshots() {
     let vars = [
         (ENV_OFFLINE.to_owned(), "yes".to_owned()),
-        ("PI_PACKAGE_DIR".to_owned(), "/host-package".to_owned()),
+        (ENV_PACKAGE_DIR.to_owned(), "/host-package".to_owned()),
     ];
     let lookup: HashMap<_, _> = vars.clone().into_iter().collect();
     let environment =
@@ -21,7 +21,7 @@ fn session_overrides_reach_product_options_and_child_snapshots() {
     );
     let second = host.session_environment(
         Path::new("/work/second"),
-        &HashMap::from([("PI_PACKAGE_DIR".into(), "/second-package".into())]),
+        &HashMap::from([(ENV_PACKAGE_DIR.into(), "/second-package".into())]),
         agent_dir,
     );
 
@@ -40,7 +40,7 @@ fn session_overrides_reach_product_options_and_child_snapshots() {
         let snapshot: HashMap<_, _> = session.env_snapshot().unwrap().into_iter().collect();
         assert_eq!(snapshot.get(ENV_OFFLINE).cloned(), session.env(ENV_OFFLINE));
         assert_eq!(
-            snapshot.get("PI_PACKAGE_DIR").cloned(),
+            snapshot.get(ENV_PACKAGE_DIR).cloned(),
             session.product_env().package_dir()
         );
     }

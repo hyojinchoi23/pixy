@@ -26,8 +26,8 @@ pub use register::JsRenderComponent;
 use super::{ExtensionAPI, ExtensionContext, ExtensionResult, Subscription};
 
 const TYPEBOX_SOURCE: &str = include_str!("typebox.js");
-const PI_AI_SOURCE: &str = include_str!("pi_ai.js");
-const PI_CODING_AGENT_SOURCE: &str = include_str!("pi_coding_agent.js");
+const AI_API_SOURCE: &str = include_str!("ai_api.js");
+const CODING_AGENT_API_SOURCE: &str = include_str!("coding_agent_api.js");
 
 const NO_HOST: &str = "The extension host is not running";
 
@@ -252,8 +252,8 @@ fn virtual_modules() -> Vec<(String, String)> {
     [
         ("typebox", TYPEBOX_SOURCE),
         ("@sinclair/typebox", TYPEBOX_SOURCE),
-        (EXTENSION_AI_MODULE, PI_AI_SOURCE),
-        (EXTENSION_CODING_AGENT_MODULE, PI_CODING_AGENT_SOURCE),
+        (EXTENSION_AI_MODULE, AI_API_SOURCE),
+        (EXTENSION_CODING_AGENT_MODULE, CODING_AGENT_API_SOURCE),
     ]
     .into_iter()
     .map(|(name, source)| (name.to_owned(), source.to_owned()))

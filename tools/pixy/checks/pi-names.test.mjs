@@ -87,11 +87,14 @@ fn render() {
     let command = r"latex \\pi";
     let message = "You are pi. Type api to continue.";
     let file = "input.pi.csv";
-    let glyph = match command { "pi" => "π", _ => "?" };
+    let glyph = match command { "pi" => "π", "Pi" => "Π", _ => "?" };
     let app = "pixy";
     let root = "~/.pixy";
 }
 `), []);
+		assert.deepEqual(findings("crates/tui/src/example.rs", 'const APP_NAME: &str = "Pi";'), [
+			["name", "APP_NAME", "Pi"],
+		]);
 	});
 
 	test("counts repeated legacy spellings within one string", () => {

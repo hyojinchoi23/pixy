@@ -86,7 +86,7 @@ const prompt = (harness, env, docsTitle, docsReading) => [
 	`<docs>\n${docsTitle} (read only when the user asks about the harness itself, its SDK, extensions, themes, skills, or TUI):\n- Main documentation: README.md\n- Additional docs: docs\n- Examples: examples (extensions, custom tools, SDK)\n- When ${docsReading} or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory\n</docs>`,
 ].join("\n\n");
 const piPrompt = prompt("inside pi", "PI_*", "Pi documentation", "reading pi docs");
-const pixyPrompt = prompt("inside Pixy", "PIXY_*", "Upstream Pi documentation", "reading upstream Pi docs");
+const pixyPrompt = prompt("inside Pixy", "PIXY_*", "Bundled upstream documentation", "reading the bundled upstream docs");
 const addendum = `\n\n<addendum>\n${pixyPrompt}\n</addendum>`;
 
 test("system-prompt reverses only the generated preamble, docs, and environment guideline", (t) => {
@@ -97,7 +97,7 @@ test("system-prompt reverses only the generated preamble, docs, and environment 
 	assert.deepEqual(comparePrompt(expected, actual, { sandbox }), []);
 	assert.deepEqual(comparePrompt(expected, expected, { sandbox }), []);
 	assert.match(comparePrompt(expected, { ...actual, systemPrompt: pixyPrompt + addendum + "!" }, { sandbox })[0], /systemPrompt/);
-	assert.match(comparePrompt(expected, { ...actual, systemPrompt: prompt("inside Pixy", "PIXY_*", "Upstream Pi documentation", "reading upstream Pixy docs") + addendum }, { sandbox })[0], /systemPrompt/);
+	assert.match(comparePrompt(expected, { ...actual, systemPrompt: prompt("inside Pixy", "PIXY_*", "Bundled upstream documentation", "reading the project docs") + addendum }, { sandbox })[0], /systemPrompt/);
 	assert.match(comparePrompt(expected, { ...actual, tools: [{ label: "Pixy", name: "pixy" }] }, { sandbox })[0], /key order/);
 	assert.match(comparePrompt(expected, { ...actual, tools: [{ name: "pi", label: "Pixy" }] }, { sandbox })[0], /tools\[0\]\.name/);
 

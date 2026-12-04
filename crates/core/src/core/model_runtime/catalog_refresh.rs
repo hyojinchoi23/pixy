@@ -155,7 +155,7 @@ impl ModelRuntime {
         changed
     }
 
-    /// Reads the local catalogs, then asks pi.dev and OpenRouter for newer ones and
+    /// Reads the local catalogs, then asks the catalog origin and OpenRouter for newer ones and
     /// applies what came back. Per-provider failures are returned, not raised.
     pub async fn refresh_catalogs(
         &mut self,

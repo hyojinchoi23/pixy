@@ -13,7 +13,7 @@ use hyper::{
     Request, Response, StatusCode, body::Incoming, server::conn::http1, service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
-use pixy_identity::OAUTH_CHAT_GPT_CALLBACK_CONFLICT;
+use pixy_identity::{OAUTH_CHAT_GPT_AGENT_NAME_HINT, OAUTH_CHAT_GPT_CALLBACK_CONFLICT};
 use serde_json::{Map, Value};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinSet};
 use tokio_util::sync::CancellationToken;
@@ -36,7 +36,6 @@ use crate::auth::{
 };
 
 const DYNAMIC_CLIENT_ID: &str = "dynamic_agent_client";
-const AGENT_NAME_HINT: &str = "Pi";
 const AUTHORIZE_URL: &str = "https://auth.openai.com/api/accounts/authorize";
 const TOKEN_URL: &str = "https://auth.openai.com/api/accounts/oauth/token";
 const RESOURCE: &str = "https://api.openai.com/v1";
@@ -422,7 +421,7 @@ impl OpenAIChatGPTOAuth {
             ("client_id", DYNAMIC_CLIENT_ID),
             (
                 "agent_name_hint",
-                options.agent_name.unwrap_or(AGENT_NAME_HINT),
+                options.agent_name.unwrap_or(OAUTH_CHAT_GPT_AGENT_NAME_HINT),
             ),
             ("ext_agent_host_id", host_id.as_str()),
             ("response_type", "code"),

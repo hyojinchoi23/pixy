@@ -15,5 +15,6 @@ for (const hit of [...scanSources(root), ...scanPackage(root)]) seen.set(key(hit
 const pruned = baseline
 	.map((entry) => ({ ...entry, count: Math.min(entry.count, seen.get(key(entry)) ?? 0) }))
 	.filter((entry) => entry.count > 0);
-writeFileSync(baselinePath, `[\n${pruned.map((entry) => `  ${JSON.stringify(entry).replaceAll("\":", "\": ").replaceAll(",\"", ", \"").replace(/^\{/, "{ ").replace(/\}$/, " }")}`).join(",\n")}\n]\n`);
+const entries = pruned.map((entry) => `  ${JSON.stringify(entry).replaceAll("\":", "\": ").replaceAll(",\"", ", \"").replace(/^\{/, "{ ").replace(/\}$/, " }")}`);
+writeFileSync(baselinePath, entries.length === 0 ? "[]\n" : `[\n${entries.join(",\n")}\n]\n`);
 console.log(`기준 항목 ${baseline.length} → ${pruned.length}`);

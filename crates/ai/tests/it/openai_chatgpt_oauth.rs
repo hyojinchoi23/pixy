@@ -138,7 +138,10 @@ async fn registers_a_user_owned_client_and_stores_its_issued_id_and_granted_scop
         param(&authorize, "client_id").as_deref(),
         Some("dynamic_agent_client")
     );
-    assert_eq!(param(&authorize, "agent_name_hint").as_deref(), Some("Pi"));
+    assert_eq!(
+        param(&authorize, "agent_name_hint").as_deref(),
+        Some("Pixy")
+    );
     assert_eq!(
         param(&authorize, "ext_agent_host_id").as_deref(),
         Some(format!("urn:uuid:{DEVICE_ID}").as_str())

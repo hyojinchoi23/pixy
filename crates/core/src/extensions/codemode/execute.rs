@@ -25,7 +25,7 @@ use pixy_codemode::{
     CodemodeTool, RenderSignatureOptions, parse_codemode_source, render_tool_sample,
     to_codemode_identifier,
 };
-use pixy_identity::product_env::ProductEnv;
+use pixy_identity::{TEMP_CODEMODE_PREFIX, product_env::ProductEnv};
 use serde_json::{Map, Value, json};
 use tokio::{
     sync::{Semaphore, oneshot},
@@ -460,7 +460,9 @@ async fn save_images(items: Vec<InputContent>, temp_dir: &Path) -> Vec<InputCont
                         image.mime_type
                     ),
                     Some(extension) => {
-                        match write_output_file(temp_dir, "pi-codemode", extension, &bytes).await {
+                        match write_output_file(temp_dir, TEMP_CODEMODE_PREFIX, extension, &bytes)
+                            .await
+                        {
                             Ok(path) => format!("[Image saved to {} ({kind})]", path.display()),
                             Err(error) => format!("[Image ({kind}) could not be saved: {error}]"),
                         }
@@ -505,20 +507,26 @@ async fn truncate_output(
         combined.split('\n').count(),
         removed.div_ceil(CHARS_PER_TOKEN),
     );
-    let full_output_path =
-        match write_output_file(temp_dir, "pi-codemode", ".txt", combined.as_bytes()).await {
-            Ok(path) => {
-                text.push_str(&format!(
-                    "\n\n[Full output: {} (read with offset/limit)]",
-                    path.display()
-                ));
-                Some(path.display().to_string())
-            }
-            Err(error) => {
-                text.push_str(&format!("\n\n[Could not save the full output: {error}]"));
-                None
-            }
-        };
+    let full_output_path = match write_output_file(
+        temp_dir,
+        TEMP_CODEMODE_PREFIX,
+        ".txt",
+        combined.as_bytes(),
+    )
+    .await
+    {
+        Ok(path) => {
+            text.push_str(&format!(
+                "\n\n[Full output: {} (read with offset/limit)]",
+                path.display()
+            ));
+            Some(path.display().to_string())
+        }
+        Err(error) => {
+            text.push_str(&format!("\n\n[Could not save the full output: {error}]"));
+            None
+        }
+    };
     let mut truncated = vec![text_block(text)];
     truncated.extend(
         items

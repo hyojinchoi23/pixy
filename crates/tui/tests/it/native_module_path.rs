@@ -43,7 +43,7 @@ fn resolves_native_helpers_from_the_installed_tui_package_when_the_module_is_bun
     ]);
 
     let resolve_package = |specifier: &str| {
-        assert_eq!(specifier, "@earendil-works/pi-tui");
+        assert_eq!(specifier, "pixy-tui");
         Some(package_root.join("dist").join("index.js"))
     };
     let candidates = get_native_module_candidates(

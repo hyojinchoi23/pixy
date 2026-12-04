@@ -6,7 +6,7 @@ import { requestFingerprint } from "./request.mjs";
 const pixyScenario = toolBash;
 const customScenario = { ...toolBash, pixyDefaultPrompt: false };
 const original = ["inside pi", "Pi documentation", "reading pi docs", "You can inspect PI_* environment variables for current model and session details."];
-const product = ["inside Pixy", "Upstream Pi documentation", "reading upstream Pi docs", "You can inspect PIXY_* environment variables for current model and session details."];
+const product = ["inside Pixy", "Bundled upstream documentation", "reading the bundled upstream docs", "You can inspect PIXY_* environment variables for current model and session details."];
 const userText = [...product, ...original, "pixy-tool-ok"].join("\n");
 
 function systemPrompt([harness, title, reading, environment]) {
