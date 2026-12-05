@@ -102,6 +102,12 @@ export function deriveApprovedDifference(file, source, active) {
     '            copyToClipboard(buildLocalMessageUrl(entryId), btn);\n',
     file,
   );
+  derived = replaceOnce(
+    derived,
+    'html += formatExpandableOutput(output, 10, lang);',
+    "html += formatExpandableOutput(output.replace(/(^|\\n)\\d+\\|/g, '$1'), 10, lang);",
+    file,
+  );
   if (!active.has(sidebarWidth)) return derived;
 
   return replaceOnce(

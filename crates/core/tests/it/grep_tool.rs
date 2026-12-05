@@ -54,12 +54,6 @@ impl Fixture {
     }
 }
 
-fn sorted_lines(text: &str) -> Vec<String> {
-    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
-    lines.sort();
-    lines
-}
-
 #[tokio::test]
 async fn includes_filename_when_searching_a_single_file() {
     let fixture = fixture();
@@ -69,7 +63,7 @@ async fn includes_filename_when_searching_a_single_file() {
         .grep_text(json!({"pattern": "match", "path": file}))
         .await;
 
-    assert!(output.contains("example.txt:2: match line"));
+    assert_eq!(output, "example.txt\n2: match line");
 }
 
 #[tokio::test]
@@ -92,10 +86,8 @@ async fn respects_global_limit_and_includes_context_lines() {
         .grep_text(json!({"pattern": "match", "path": file, "limit": 1, "context": 1}))
         .await;
 
-    assert!(output.contains("context.txt-1- before"));
-    assert!(output.contains("context.txt:2: match one"));
-    assert!(output.contains("context.txt-3- after"));
-    assert!(output.contains("[1 matches limit reached. Use limit=2 for more, or refine pattern]"));
+    assert!(output.starts_with("context.txt\n1- before\n2: match one\n3- after\n\n["));
+    assert!(output.contains("Match limit reached (1). Use limit=2"));
     assert!(!output.contains("match two"));
 }
 
@@ -108,9 +100,10 @@ async fn keeps_context_line_numbers_aligned_when_a_file_contains_a_lone_cr() {
         .grep_text(json!({"pattern": "needle", "path": file, "context": 1}))
         .await;
 
-    assert!(output.contains("lone-cr.txt-1- before\rprogress"));
-    assert!(output.contains("lone-cr.txt:2: needle"));
-    assert!(output.contains("lone-cr.txt-3- after"));
+    assert_eq!(
+        output,
+        "lone-cr.txt\n1- before\rprogress\n2: needle\n3- after"
+    );
 }
 
 #[tokio::test]
@@ -123,6 +116,7 @@ async fn prints_overlapping_context_once_and_keeps_the_last_matchs_trailing_cont
             "match one",
             "b",
             "match two",
+            "trailing",
             "match three",
             "c",
             "match four",
@@ -130,21 +124,24 @@ async fn prints_overlapping_context_once_and_keeps_the_last_matchs_trailing_cont
         .join("\n"),
     );
 
-    let output = fixture
-        .grep_text(json!({"pattern": "match", "path": file, "context": 1, "limit": 2}))
-        .await;
+    for context in [2.0, 1e30] {
+        let output = fixture
+            .grep_text(json!({"pattern": "match", "path": file, "context": context, "limit": 2}))
+            .await;
 
-    assert_eq!(
-        output.split("\n\n").next().unwrap(),
-        [
-            "rg-context.txt-1- a",
-            "rg-context.txt:2: match one",
-            "rg-context.txt-3- b",
-            "rg-context.txt:4: match two",
-            "rg-context.txt-5- match three",
-        ]
-        .join("\n")
-    );
+        assert_eq!(
+            output.split("\n\n").next().unwrap(),
+            [
+                "rg-context.txt",
+                "1- a",
+                "2: match one",
+                "3- b",
+                "4: match two",
+                "5- trailing",
+            ]
+            .join("\n")
+        );
+    }
 }
 
 #[tokio::test]
@@ -158,18 +155,66 @@ async fn keeps_counting_matches_past_the_byte_cap() {
         .await;
 
     let output = text_output(&result);
-    assert!(output.contains("150 matches limit reached"));
-    assert!(output.contains("50.0KB limit reached"));
+    assert_eq!(
+        output.rsplit_once("\n\n").unwrap().1,
+        "[Match limit reached (150). Use limit=300 for more, or refine pattern. 26 matching lines omitted (output size); narrow the pattern or use read with a line range. 50.0KB limit reached: 1 partial file, 0 dropped files]"
+    );
     let details = result.details.unwrap();
     assert_eq!(details["matchLimitReached"], json!(150));
     assert_eq!(details["truncation"]["totalLines"], json!(150));
 }
 
 #[tokio::test]
+async fn does_not_estimate_bytes_when_earlier_context_sizes_are_lost() {
+    let fixture = fixture();
+    let file = fixture.file(
+        "a",
+        format!("{}needle", format!("{}\n", "a".repeat(500)).repeat(300)),
+    );
+    let result = fixture
+        .grep(json!({"pattern": "needle", "path": file, "context": 200}))
+        .await;
+    assert_eq!(
+        text_output(&result).rsplit_once("\n\n").unwrap().1,
+        "[50.0KB limit reached: 1 partial file, 0 dropped files]"
+    );
+    let truncation = &result.details.unwrap()["truncation"];
+    assert_eq!(truncation["totalLines"], 201);
+    assert!(truncation.get("totalBytes").is_none());
+}
+
+#[tokio::test]
+async fn reports_the_file_limit_only_after_another_matching_file() {
+    let fixture = fixture();
+    fixture.file("a", "needle");
+    fixture.file("b", "nonmatching");
+    fixture.file("c", format!("needle\n{}\0\n", "no\n".repeat(100_000)));
+
+    let exact = fixture.grep(json!({"pattern": "needle", "limit": 1})).await;
+    assert_eq!(text_output(&exact), "a\n1: needle");
+    assert!(exact.details.is_none());
+
+    fixture.file("d", "needle");
+    let overflow = fixture.grep(json!({"pattern": "needle", "limit": 1})).await;
+    assert_eq!(
+        text_output(&overflow),
+        "a\n1: needle\n\n[Stopped after 1 matching files; more files may match. Narrow path/glob or use limit=2]"
+    );
+    assert_eq!(overflow.details.unwrap(), json!({"matchLimitReached": 1}));
+}
+
+#[tokio::test]
 async fn reports_truncation_when_stored_output_ends_exactly_at_the_byte_cap() {
     let fixture = fixture();
     let mut rows = vec!["x".repeat(490); 103];
-    rows.push("x".repeat(7));
+    rows.push("x".repeat(213));
+    let file = fixture.file("x", rows.join("\n"));
+    let exact = fixture
+        .grep(json!({"pattern": "x", "path": file, "limit": 1000}))
+        .await;
+    assert_eq!(text_output(&exact).len(), 50 * 1024);
+    assert!(exact.details.is_none());
+
     rows.push("extra x".to_owned());
     let file = fixture.file("x", rows.join("\n"));
 
@@ -177,11 +222,12 @@ async fn reports_truncation_when_stored_output_ends_exactly_at_the_byte_cap() {
         .grep(json!({"pattern": "x", "path": file, "limit": 1000}))
         .await;
 
-    assert!(text_output(&result).contains("[50.0KB limit reached]"));
-    assert_eq!(
-        result.details.unwrap()["truncation"]["totalLines"],
-        json!(105)
-    );
+    let output = text_output(&result);
+    assert_eq!(output.split("\n\n").next().unwrap(), text_output(&exact));
+    assert!(output.contains("1 partial file, 0 dropped files"));
+    let details = result.details.unwrap();
+    assert_eq!(details["truncation"]["totalLines"], json!(105));
+    assert_eq!(details["truncation"]["outputLines"], json!(104));
 }
 
 #[tokio::test]
@@ -195,12 +241,7 @@ async fn accepts_a_huge_context_value() {
 
     assert_eq!(
         output,
-        [
-            "huge-context.txt-1- before",
-            "huge-context.txt:2: needle",
-            "huge-context.txt-3- after"
-        ]
-        .join("\n")
+        ["huge-context.txt", "1- before", "2: needle", "3- after"].join("\n")
     );
 }
 
@@ -219,12 +260,7 @@ async fn decodes_utf16_files_with_context() {
 
     assert_eq!(
         output,
-        [
-            "utf16.txt-1- before",
-            "utf16.txt:2: needle 中文",
-            "utf16.txt-3- after"
-        ]
-        .join("\n")
+        ["utf16.txt", "1- before", "2: needle 中文", "3- after"].join("\n")
     );
 }
 
@@ -236,15 +272,12 @@ async fn keeps_a_lone_cr_inside_a_line_and_strips_crlf_terminators() {
     let plain = fixture
         .grep_text(json!({"pattern": "needle", "path": file}))
         .await;
-    assert_eq!(plain, "mixed-cr.txt:1: one\rtwo needle");
+    assert_eq!(plain, "mixed-cr.txt\n1: one\rtwo needle");
 
     let with_context = fixture
         .grep_text(json!({"pattern": "needle", "path": file, "context": 1}))
         .await;
-    assert_eq!(
-        with_context,
-        ["mixed-cr.txt:1: one\rtwo needle", "mixed-cr.txt-2- next"].join("\n")
-    );
+    assert_eq!(with_context, "mixed-cr.txt\n1: one\rtwo needle\n2- next");
 }
 
 #[tokio::test]
@@ -259,7 +292,7 @@ async fn does_not_report_the_match_limit_when_exactly_limit_matches_exist() {
         let exact = fixture
             .grep(json!({"pattern": "match", "path": file, "limit": 2, "context": context}))
             .await;
-        assert!(!text_output(&exact).contains("limit reached"));
+        assert!(!text_output(&exact).contains("\n\n["));
         assert!(exact.details.is_none());
 
         let over = fixture
@@ -267,7 +300,7 @@ async fn does_not_report_the_match_limit_when_exactly_limit_matches_exist() {
             .await;
         assert!(
             text_output(&over)
-                .contains("[1 matches limit reached. Use limit=2 for more, or refine pattern]")
+                .contains("[Match limit reached (1). Use limit=2 for more, or refine pattern]")
         );
         assert_eq!(over.details.unwrap()["matchLimitReached"], json!(1));
     }
@@ -276,7 +309,7 @@ async fn does_not_report_the_match_limit_when_exactly_limit_matches_exist() {
         .grep_text(json!({"pattern": "match", "path": file, "limit": 1.5}))
         .await;
     assert!(
-        fractional.contains("[1 matches limit reached. Use limit=2 for more, or refine pattern]")
+        fractional.contains("[Match limit reached (1). Use limit=2 for more, or refine pattern]")
     );
 }
 
@@ -304,8 +337,7 @@ async fn ignores_ripgrep_config_from_the_environment() {
     .unwrap();
 
     let output = text_output(&result);
-    assert!(output.contains("fixture.txt:1: aXb"));
-    assert!(output.contains("fixture.txt:2: a.b"));
+    assert_eq!(output, "fixture.txt\n1: aXb\n2: a.b");
 }
 
 #[tokio::test]
@@ -331,7 +363,7 @@ async fn resolves_folder_globs_relative_to_path() {
                 json!({"pattern": "hello", "path": search_path, "glob": "migrations/main/*.js"}),
             )
             .await;
-        assert_eq!(anchored, "migrations/main/a.js:1: hello");
+        assert_eq!(anchored, "migrations/main/a.js\n1: hello");
 
         let any_depth = fixture
             .grep_text(
@@ -339,11 +371,8 @@ async fn resolves_folder_globs_relative_to_path() {
             )
             .await;
         assert_eq!(
-            sorted_lines(&any_depth),
-            [
-                "migrations/main/a.js:1: hello",
-                "nested/migrations/main/b.js:1: hello"
-            ]
+            any_depth,
+            "migrations/main/a.js\n1: hello\n\nnested/migrations/main/b.js\n1: hello"
         );
 
         let dot_slash = fixture
@@ -351,12 +380,12 @@ async fn resolves_folder_globs_relative_to_path() {
                 json!({"pattern": "hello", "path": search_path, "glob": "./migrations/main/*.js"}),
             )
             .await;
-        assert_eq!(dot_slash, "migrations/main/a.js:1: hello");
+        assert_eq!(dot_slash, "migrations/main/a.js\n1: hello");
 
         let negated = fixture
             .grep_text(json!({"pattern": "hello", "path": search_path, "glob": "!./migrations/**"}))
             .await;
-        assert_eq!(negated, "nested/migrations/main/b.js:1: hello");
+        assert_eq!(negated, "nested/migrations/main/b.js\n1: hello");
     }
 }
 
@@ -415,7 +444,7 @@ async fn allows_custom_operations_without_a_read_file_hook() {
 
     assert_eq!(
         text_output(&result),
-        "file.txt-1- before\nfile.txt:2: needle\nfile.txt-3- after"
+        "file.txt\n1- before\n2: needle\n3- after"
     );
 }
 
@@ -431,11 +460,8 @@ async fn searches_hidden_files_and_respects_gitignore_inside_a_git_repository() 
     let output = fixture.grep_text(json!({"pattern": "needle"})).await;
 
     assert_eq!(
-        sorted_lines(&output),
-        [
-            ".hidden/inside.txt:1: needle hidden",
-            "src/kept.ts:1: needle kept"
-        ]
+        output,
+        ".hidden/inside.txt\n1: needle hidden\n\nsrc/kept.ts\n1: needle kept"
     );
 }
 
@@ -450,14 +476,14 @@ async fn filters_by_name_glob_at_any_depth_and_supports_ignore_case_and_literal(
         .grep_text(json!({"pattern": "needle", "glob": "*.ts", "ignoreCase": true}))
         .await;
     assert_eq!(
-        sorted_lines(&any_depth),
-        ["deep/er/inner.ts:1: needle (1)", "top.ts:1: Needle (1)"]
+        any_depth,
+        "deep/er/inner.ts\n1: needle (1)\n\ntop.ts\n1: Needle (1)"
     );
 
     let literal = fixture
         .grep_text(json!({"pattern": "needle (1)", "glob": "*.ts", "literal": true}))
         .await;
-    assert_eq!(literal, "deep/er/inner.ts:1: needle (1)");
+    assert_eq!(literal, "deep/er/inner.ts\n1: needle (1)");
 }
 
 #[tokio::test]
@@ -467,12 +493,12 @@ async fn skips_binary_files_found_by_traversal_but_searches_an_explicit_binary_f
     fixture.file("text.txt", "needle\n");
 
     let walked = fixture.grep_text(json!({"pattern": "needle"})).await;
-    assert!(walked.contains("text.txt:1: needle"));
+    assert_eq!(walked, "text.txt\n1: needle");
 
     let explicit = fixture
         .grep_text(json!({"pattern": "needle", "path": binary}))
         .await;
-    assert!(explicit.contains("binary.bin:1: needle"));
+    assert!(explicit.starts_with("binary.bin\n1: needle"));
 }
 
 #[tokio::test]
@@ -483,7 +509,7 @@ async fn truncates_long_lines_and_reports_them() {
     let result = fixture.grep(json!({"pattern": "needle"})).await;
 
     let output = text_output(&result);
-    assert!(output.contains("... [truncated]"));
+    assert!(output.lines().nth(1).unwrap().ends_with('…'));
     assert!(
         output.contains("[Some lines truncated to 500 chars. Use read tool to see full lines]")
     );
@@ -533,20 +559,27 @@ async fn fails_with_ripgrep_style_messages_when_a_file_cannot_be_read() {
 
     let fixture = fixture();
     fixture.file("ok.txt", "needle\nneedle\n");
-    let bad = fixture.file("sub/bad.txt", "needle\n");
+    let bad = fixture.file("early/bad.txt", "needle\n");
     std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o000)).unwrap();
     if std::fs::read(&bad).is_ok() {
         return;
     }
 
-    let error = fixture.grep_error(json!({"pattern": "needle"})).await;
+    let all = fixture.grep_text(json!({"pattern": "needle"})).await;
     let limited = fixture
         .grep_text(json!({"pattern": "needle", "limit": 1}))
         .await;
+    let error = fixture
+        .grep_error(json!({"pattern": "needle", "path": bad}))
+        .await;
 
     std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o644)).unwrap();
-    assert_eq!(error, "rg: ./sub/bad.txt: Permission denied (os error 13)");
-    assert!(limited.starts_with("ok.txt:1: needle"));
+    assert!(error.starts_with(&format!("rg: {bad}:")));
+    assert!(all.starts_with("ok.txt\n1: needle\n2: needle\n\n["));
+    assert!(limited.starts_with("ok.txt\n1: needle\n[+1 more]\n\n["));
+    for output in [all, limited] {
+        assert!(output.contains("Could not read 1 path (permission denied): early/bad.txt"));
+    }
 }
 
 #[tokio::test]
@@ -571,7 +604,7 @@ async fn honors_core_excludes_file_of_the_session_git_configuration() {
         .await
         .unwrap();
 
-    assert_eq!(text_output(&result), "keep.txt:1: needle");
+    assert_eq!(text_output(&result), "keep.txt\n1: needle");
 }
 
 #[cfg(unix)]
@@ -606,7 +639,7 @@ async fn searches_a_named_pipe_until_its_writer_closes() {
         .await;
 
     feeding.join().unwrap();
-    assert_eq!(output, "pipe:2: needle here");
+    assert_eq!(output, "pipe\n2: needle here");
 }
 
 #[cfg(unix)]
@@ -760,5 +793,447 @@ async fn resolves_a_relative_core_excludes_file_against_the_tool_directory() {
         .await
         .unwrap();
 
-    assert_eq!(text_output(&result), "keep.txt:1: needle");
+    assert_eq!(text_output(&result), "keep.txt\n1: needle");
+}
+
+#[tokio::test]
+async fn allocates_one_match_to_each_file_and_counts_both_kinds_of_omissions() {
+    let fixture = fixture();
+    fixture.file("a", "needle a1\nneedle a2\nneedle a3\n");
+    fixture.file("b", "needle b1\nneedle b2\n");
+
+    let result = fixture.grep(json!({"pattern": "needle", "limit": 3})).await;
+    let output = text_output(&result);
+    let (body, notice) = output.rsplit_once("\n\n").unwrap();
+    assert_eq!(
+        body,
+        "a\n1: needle a1\n2: needle a2\n[+1 more]\n\nb\n1: needle b1\n[+1 more]"
+    );
+    assert!(notice.contains("2 matching lines omitted (overall limit)"));
+    assert_eq!(result.details.unwrap()["matchLimitReached"], 3);
+}
+
+#[tokio::test]
+async fn reallocation_keeps_shared_context_and_drops_the_evicted_matchs_exclusive_context() {
+    let fixture = fixture();
+    fixture.file(
+        "a",
+        "before\nneedle kept\nshared\nneedle evicted\nexclusive\nneedle hidden\nbeyond\n",
+    );
+    fixture.file(
+        "b",
+        format!("{}before b\nneedle b\nafter b\n", "skip\n".repeat(20_000)),
+    );
+
+    let output = fixture
+        .grep_text(json!({"pattern": "needle", "limit": 2, "context": 1}))
+        .await;
+
+    let (body, notice) = output.rsplit_once("\n\n").unwrap();
+    assert_eq!(
+        body,
+        "a\n1- before\n2: needle kept\n3- shared\n[+2 more]\n\nb\n20001- before b\n20002: needle b\n20003- after b"
+    );
+    assert!(notice.contains("2 matching lines omitted (overall limit)"));
+}
+
+#[tokio::test]
+async fn merges_context_of_visible_matches_and_separates_non_contiguous_runs() {
+    let fixture = fixture();
+    fixture.file(
+        "a",
+        "before\nneedle one\nbetween\nneedle two\nafter\nskip\nlater\nneedle three\n",
+    );
+
+    let output = fixture
+        .grep_text(json!({"pattern": "needle", "context": 1}))
+        .await;
+    assert_eq!(
+        output,
+        "a\n1- before\n2: needle one\n3- between\n4: needle two\n5- after\n--\n7- later\n8: needle three"
+    );
+}
+
+#[tokio::test]
+async fn centers_the_window_after_invalid_utf8_and_an_emoji() {
+    let fixture = fixture();
+    let mut line = b"x".repeat(300);
+    line.extend_from_slice(b"\xe2\x82");
+    line.extend_from_slice("😀".as_bytes());
+    line.extend_from_slice(&b"y".repeat(80));
+    line.extend_from_slice(b"needle");
+    line.extend_from_slice(&b"z".repeat(400));
+    fixture.file("a", line);
+
+    let output = fixture.grep_text(json!({"pattern": "needle"})).await;
+    assert_eq!(
+        output.lines().nth(1).unwrap(),
+        format!(
+            "1: …{}�😀{}needle{}…",
+            "x".repeat(164),
+            "y".repeat(80),
+            "z".repeat(247)
+        )
+    );
+}
+
+#[tokio::test]
+async fn centers_end_anchored_matches_with_and_without_a_final_lf() {
+    let fixture = fixture();
+    for ending in ["\n", ""] {
+        let file = fixture.file("a", format!("{}needle{ending}", "x".repeat(600)));
+        let output = fixture
+            .grep_text(json!({"pattern": "needle$", "path": file, "context": 1}))
+            .await;
+        assert_eq!(
+            output.lines().nth(1).unwrap(),
+            format!("1: …{}needle", "x".repeat(494))
+        );
+    }
+}
+
+#[tokio::test]
+async fn reclaims_an_allocation_before_deciding_whether_new_before_context_fits() {
+    let fixture = fixture();
+    let context = "中".repeat(500);
+    fixture.file(
+        "a",
+        format!(
+            "needle\n{}needle\n{}",
+            "\n".repeat(250),
+            format!("{context}\n").repeat(100)
+        ),
+    );
+    fixture.file("b", format!("{context}\nneedle\n"));
+
+    let result = fixture
+        .grep(json!({"pattern": "needle", "context": 100, "limit": 2}))
+        .await;
+    assert!(text_output(&result).contains(&format!("\n\nb\n1- {context}\n2: needle")));
+    assert!(result.details.unwrap().get("truncation").is_none());
+}
+
+#[tokio::test]
+async fn late_binary_match_does_not_take_the_only_slot() {
+    let fixture = fixture();
+    let binary = format!("needle\n{}\0\n", "no\n".repeat(100_000));
+    fixture.file("a.bin", &binary);
+    fixture.file("b.txt", "needle\n");
+
+    let output = fixture
+        .grep_text(json!({"pattern": "needle", "limit": 1}))
+        .await;
+    assert_eq!(output, "b.txt\n1: needle");
+
+    let output = fixture
+        .grep_text(json!({"pattern": "needle", "glob": "*.bin", "limit": 1}))
+        .await;
+    assert_eq!(
+        output,
+        "No matches found in readable files\n\n[Skipped 1 binary file]"
+    );
+}
+
+#[tokio::test]
+async fn late_binary_file_restores_the_earlier_files_reclaimed_match_and_context() {
+    let fixture = fixture();
+    fixture.file("a.txt", "needle one\nshared\nneedle two\ntrailing\n");
+    fixture.file(
+        "b.bin",
+        format!("needle binary\n{}\0\n", "no\n".repeat(100_000)),
+    );
+
+    let result = fixture
+        .grep(json!({"pattern": "needle", "limit": 2, "context": 1}))
+        .await;
+    assert_eq!(
+        text_output(&result),
+        "a.txt\n1: needle one\n2- shared\n3: needle two\n4- trailing"
+    );
+    assert!(result.details.is_none());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn reports_unreadable_subdirectories_with_and_without_matches() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = fixture();
+    fixture.file("locked\nsub/hidden", "hidden needle\n");
+    fixture.file("ok", "needle\n");
+    let locked = fixture.dir.path().join("locked\nsub");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&locked).is_ok() {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
+    let found = fixture.grep_text(json!({"pattern": "needle"})).await;
+    let empty = fixture.grep_text(json!({"pattern": "absent"})).await;
+    let root = fixture
+        .grep_error(json!({"pattern": "needle", "path": locked}))
+        .await;
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(
+        found,
+        "ok\n1: needle\n\n[Could not read 1 path (permission denied): \"locked\\nsub\"]"
+    );
+    assert_eq!(
+        empty,
+        "No matches found in readable files\n\n[Could not read 1 path (permission denied): \"locked\\nsub\"]"
+    );
+    assert!(root.starts_with("rg: "));
+}
+
+#[tokio::test]
+async fn counts_binary_skips_only_when_no_matches_are_found() {
+    let fixture = fixture();
+    fixture.file("only.bin", b"needle\0\n");
+    let output = fixture.grep_text(json!({"pattern": "needle"})).await;
+    assert_eq!(
+        output,
+        "No matches found in readable files\n\n[Skipped 1 binary file]"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn does_not_follow_symlink_loops_during_directory_search() {
+    let fixture = fixture();
+    fixture.file("sub/a", "needle");
+    std::os::unix::fs::symlink(fixture.dir.path(), fixture.dir.path().join("sub/loop")).unwrap();
+
+    let result = fixture.grep(json!({"pattern": "needle"})).await;
+    assert_eq!(text_output(&result), "sub/a\n1: needle");
+    assert!(result.details.is_none());
+}
+
+#[tokio::test]
+async fn keeps_first_matches_with_large_limit_and_context() {
+    let fixture = fixture();
+    let mut rows = vec!["中".repeat(500); 1500];
+    rows.push("needle a".to_owned());
+    rows.extend(vec!["中".repeat(500); 1500]);
+    fixture.file("a", rows.join("\n"));
+    fixture.file("b", "needle b");
+
+    let result = fixture
+        .grep(json!({"pattern": "needle", "limit": 1e30, "context": 1e30}))
+        .await;
+    let output = text_output(&result);
+    assert!(output.contains("1501: needle a"));
+    assert!(output.contains("\n\nb\n1: needle b"));
+    let details = result.details.unwrap();
+    assert_eq!(details["truncation"]["totalLines"], 3002);
+    assert_eq!(details["truncation"]["outputLines"], 35);
+    assert_eq!(
+        output.lines().nth(1).unwrap(),
+        format!("1458- {}", "中".repeat(500))
+    );
+    assert!(details["truncation"]["outputBytes"].as_u64().unwrap() <= 50 * 1024);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn quotes_ambiguous_paths_without_changing_posix_backslashes() {
+    let fixture = fixture();
+    for path in [
+        "\"--\"",
+        "--",
+        "12- context",
+        "2: match",
+        "line\nbreak",
+        r"sub/a\b",
+        "u\u{9b}",
+    ] {
+        fixture.file(path, "needle");
+    }
+    let output = fixture.grep_text(json!({"pattern": "needle"})).await;
+    assert_eq!(
+        output,
+        "\"\\\"--\\\"\"\n1: needle\n\n\"--\"\n1: needle\n\n\"12- context\"\n1: needle\n\n\"2: match\"\n1: needle\n\n\"line\\nbreak\"\n1: needle\n\nsub/a\\b\n1: needle\n\n\"u\\u009b\"\n1: needle"
+    );
+}
+
+#[tokio::test]
+async fn caps_per_file_omissions_and_does_not_relabel_hidden_matches_as_context() {
+    let fixture = fixture();
+    fixture.file(
+        "a",
+        format!(
+            "{}needle\n{}\n",
+            "needle\n".repeat(20),
+            "needle\n".repeat(1000)
+        ),
+    );
+    fixture.file("b", "needle\n");
+
+    let result = fixture
+        .grep(json!({"pattern": "needle", "context": 2}))
+        .await;
+    let output = text_output(&result);
+    let (body, notice) = output.rsplit_once("\n\n").unwrap();
+    assert_eq!(
+        body,
+        format!(
+            "a\n{}\n[+1000+ more]\n\nb\n1: needle",
+            (1..=20)
+                .map(|n| format!("{n}: needle"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    );
+    assert!(notice.contains("1000+ matching lines omitted (per-file cap)"));
+    assert!(result.details.is_none());
+}
+
+#[tokio::test]
+async fn stops_reading_after_the_omission_count_saturates() {
+    let fixture = fixture();
+    fixture.file(
+        "a",
+        format!("{}{}\0\n", "needle\n".repeat(1021), "no\n".repeat(100_000)),
+    );
+
+    let result = fixture.grep(json!({"pattern": "needle"})).await;
+    let output = text_output(&result);
+    let (body, notice) = output.rsplit_once("\n\n").unwrap();
+    assert_eq!(
+        body,
+        format!(
+            "a\n{}\n[+1000+ more]",
+            (1..=20)
+                .map(|n| format!("{n}: needle"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    );
+    assert_eq!(
+        notice,
+        "[1000+ matching lines omitted (per-file cap); search one file with path=<file> to see more (limit still applies)]"
+    );
+}
+
+#[tokio::test]
+async fn distinguishes_partial_and_dropped_files_at_the_output_cap() {
+    let fixture = fixture();
+    let line = format!("needle {}", "中".repeat(493));
+    fixture.file("a", format!("{line}\n{line}\n"));
+    for index in 0..40 {
+        fixture.file(&format!("b{index:02}"), &line);
+    }
+
+    let result = fixture.grep(json!({"pattern": "needle"})).await;
+    let output = text_output(&result);
+    assert!(output.contains("1 partial file, 7 dropped files"));
+    assert!(output.contains("\n\nb32\n1: needle"));
+    assert!(!output.contains("\n\nb33\n"));
+    let details = result.details.unwrap();
+    assert_eq!(details["truncation"]["totalLines"], 42);
+    assert_eq!(details["truncation"]["outputLines"], 34);
+}
+
+#[tokio::test]
+async fn output_size_omissions_include_trimmed_matches_files_and_marker_bytes() {
+    let fixture = fixture();
+    let line = format!("needle {}", "中".repeat(493));
+    fixture.file("a", format!("{line}\n").repeat(21));
+    for index in 0..40 {
+        fixture.file(&format!("b{index:02}"), &line);
+    }
+
+    let result = fixture.grep(json!({"pattern": "needle"})).await;
+    let output = text_output(&result);
+    let (body, notice) = output.rsplit_once("\n\n").unwrap();
+    assert_eq!(body.lines().nth(2), Some("[+20 more]"));
+    assert!(notice.contains("27 matching lines omitted (per-file cap and output size)"));
+    assert_eq!(
+        body.lines()
+            .filter(|line| line.contains(": needle"))
+            .count(),
+        34
+    );
+    assert!(body.len() <= 50 * 1024);
+    assert_eq!(
+        result.details.unwrap()["truncation"]["outputBytes"],
+        body.len()
+    );
+}
+
+#[tokio::test]
+async fn a_new_omission_marker_can_push_the_last_file_past_the_output_cap() {
+    let fixture = fixture();
+    let line = format!("needle {}", "中".repeat(493));
+    fixture.file("a", format!("{line}\nneedle\n"));
+    for index in 0..33 {
+        let suffix = "x".repeat(if index < 2 { 187 } else { 0 });
+        fixture.file(&format!("b{index:02}{suffix}"), &line);
+    }
+
+    let result = fixture.grep(json!({"pattern": "needle"})).await;
+    let output = text_output(&result);
+    let (body, _) = output.rsplit_once("\n\n").unwrap();
+    assert!(body.contains("\n[+1 more]\n\n"));
+    assert!(body.contains("\n\nb31\n"));
+    assert!(!body.contains("\n\nb32\n"));
+    assert_eq!(body.len(), 50 * 1024 - 1495 + "\n[+1 more]".len());
+}
+
+#[tokio::test]
+async fn counts_thousands_of_single_match_files_past_the_retained_budget() {
+    let fixture = fixture();
+    let line = format!("needle {}", "x".repeat(400));
+    for index in 0..3000 {
+        fixture.file(&format!("a{index:04}"), &line);
+    }
+
+    let result = fixture
+        .grep(json!({"pattern": "needle", "limit": 4000}))
+        .await;
+    let output = text_output(&result);
+    let (body, notice) = output.rsplit_once("\n\n").unwrap();
+    assert_eq!(
+        body.lines()
+            .filter(|line| line.contains(": needle"))
+            .count(),
+        122
+    );
+    assert_eq!(
+        notice,
+        "[2878 matching lines omitted (output size); search one file with path=<file> to see more (limit still applies). 50.0KB limit reached: 0 partial files, 2878 dropped files]"
+    );
+    let details = result.details.unwrap();
+    assert_eq!(details["truncation"]["totalLines"], 3000);
+    assert_eq!(details["truncation"]["outputLines"], 122);
+}
+
+#[tokio::test]
+async fn unshowable_files_consume_only_one_slot_and_count_all_their_matches() {
+    let fixture = fixture();
+    let line = format!("needle {}", "x".repeat(400));
+    for index in 0..3000 {
+        fixture.file(&format!("a{index:04}"), format!("{line}\nneedle"));
+    }
+
+    for limit in [3122, 10000] {
+        let result = fixture
+            .grep(json!({"pattern": "needle", "limit": limit}))
+            .await;
+        let output = text_output(&result);
+        let (body, notice) = output.rsplit_once("\n\n").unwrap();
+        assert_eq!(
+            body.lines().filter(|line| line.starts_with("1: ")).count(),
+            119
+        );
+        assert_eq!(
+            notice,
+            "[5881 matching lines omitted (output size); search one file with path=<file> to see more (limit still applies). 50.0KB limit reached: 119 partial files, 2881 dropped files]"
+        );
+        let details = result.details.unwrap();
+        assert!(details.get("matchLimitReached").is_none());
+        let truncation = &details["truncation"];
+        assert_eq!(truncation["totalLines"], 3122);
+        assert_eq!(truncation["outputLines"], 119);
+        assert_eq!(truncation["totalBytes"], 1_283_998);
+    }
 }

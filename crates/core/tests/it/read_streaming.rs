@@ -58,10 +58,24 @@ fn reference_read(text: &str, path: &str, offset: Option<usize>, limit: Option<u
             details,
         ));
     }
+    let selected_before_eof =
+        user_limited_lines.is_some_and(|count| count > 0 && start_line + count < total_file_lines);
+    let mut output_lines: Vec<_> = truncation.content.split('\n').collect();
+    if !truncation.truncated && !selected_before_eof && output_lines.last() == Some(&"") {
+        output_lines.pop();
+    }
+    let mut output = output_lines
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| format!("{}|{line}", start_line_display + index))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !truncation.truncated && !selected_before_eof && truncation.content.ends_with('\n') {
+        output.push('\n');
+    }
     if truncation.truncated {
         let end_line_display = start_line_display + truncation.output_lines - 1;
         let next_offset = end_line_display + 1;
-        let mut output = truncation.content.clone();
         if truncation.truncated_by == Some(TruncatedBy::Lines) {
             output.push_str(&format!(
                 "\n\n[Showing lines {start_line_display}-{end_line_display} of {total_file_lines}. Use offset={next_offset} to continue.]"
@@ -81,13 +95,12 @@ fn reference_read(text: &str, path: &str, offset: Option<usize>, limit: Option<u
         let next_offset = start_line + limited + 1;
         return Ok((
             format!(
-                "{}\n\n[{remaining} more lines in file. Use offset={next_offset} to continue.]",
-                truncation.content
+                "{output}\n\n[{remaining} more lines in file. Use offset={next_offset} to continue.]"
             ),
             None,
         ));
     }
-    Ok((truncation.content, None))
+    Ok((output, None))
 }
 
 fn lines(count: usize, make: impl Fn(usize) -> String) -> String {
@@ -367,15 +380,15 @@ async fn uses_read_file_for_operations_without_a_stream_and_for_fractional_or_ne
     let expected = [
         (
             (Some(2.5), Some(1.0)),
-            "two\n\n[1.5 more lines in file. Use offset=3.5 to continue.]",
+            "2|two\n\n[1.5 more lines in file. Use offset=3.5 to continue.]",
         ),
         (
             (None, Some(-1.0)),
-            "one\ntwo\nthree\n\n[5 more lines in file. Use offset=0 to continue.]",
+            "1|one\n2|two\n3|three\n\n[5 more lines in file. Use offset=0 to continue.]",
         ),
         (
             (Some(1.0), Some(1.5)),
-            "one\n\n[2.5 more lines in file. Use offset=2.5 to continue.]",
+            "1|one\n\n[2.5 more lines in file. Use offset=2.5 to continue.]",
         ),
     ];
     for ((offset, limit), output) in expected {

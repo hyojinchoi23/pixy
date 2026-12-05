@@ -6,3 +6,4 @@ rust/audit.jsonl
 rust/RULES.md
 tools/pixy/par
 tools/pixy/unit
+tools/pixy/e5

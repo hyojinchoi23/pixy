@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::SystemPromptContribution;
 use super::declared_tool;
 use super::path_utils::{FileFuture, path_exists, resolve_to_cwd};
+use super::scan_issues::ScanIssues;
 use super::shared::{
     ABORTED, abortable, floored_limit, js_number, number_arg, optional_string_arg, string_arg,
     text_result, throw_if_aborted, truncation_value, unbounded_lines,
@@ -185,6 +186,7 @@ struct FindOutcome {
     count: usize,
     output_bytes: usize,
     result_limit_reached: bool,
+    issues: ScanIssues,
 }
 
 struct FindRequest {
@@ -248,8 +250,13 @@ fn run_find(request: &FindRequest, signal: &CancellationToken) -> Result<FindOut
         if signal.is_cancelled() {
             return Err(ABORTED.to_owned());
         }
-        let Ok(entry) = entry else {
-            continue;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if error.depth() == Some(0) => return Err(error.to_string()),
+            Err(error) => {
+                outcome.issues.record_walk(&request.search_path, &error);
+                continue;
+            }
         };
         if entry.depth() == 0 {
             continue;
@@ -302,7 +309,17 @@ fn no_files() -> AgentToolResult {
 
 fn format_default_outcome(outcome: FindOutcome, limit: usize) -> Result<AgentToolResult, String> {
     if outcome.count == 0 {
-        return Ok(no_files());
+        if outcome.issues.is_empty() {
+            return Ok(no_files());
+        }
+        let notices: Vec<String> = outcome.issues.notices().collect();
+        return Ok(text_result(
+            format!(
+                "No files found matching pattern in readable paths\n\n[{}]",
+                notices.join(". ")
+            ),
+            Map::new(),
+        ));
     }
     let mut truncation = truncate_head(&outcome.stored.join("\n"), unbounded_lines());
     truncation.total_lines = outcome.count;
@@ -321,6 +338,7 @@ fn format_default_outcome(outcome: FindOutcome, limit: usize) -> Result<AgentToo
         notices.push(format!("{} limit reached", format_size(DEFAULT_MAX_BYTES)));
         details.insert("truncation".to_owned(), truncation_value(&truncation)?);
     }
+    notices.extend(outcome.issues.notices());
     if !notices.is_empty() {
         output.push_str(&format!("\n\n[{}]", notices.join(". ")));
     }

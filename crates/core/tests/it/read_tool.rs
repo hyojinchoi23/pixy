@@ -86,7 +86,8 @@ async fn reads_file_contents_that_fit_within_limits() {
 
     let result = fixture.read(json!({"path": file})).await;
 
-    assert_eq!(text_output(&result), content);
+    let expected = "1|Hello, world!\n2|Line 2\n3|Line 3";
+    assert_eq!(text_output(&result), expected);
     assert!(!text_output(&result).contains("Use offset="));
     assert!(result.details.is_none());
     assert_eq!(result.structured_content, Some(json!(content)));
@@ -294,4 +295,45 @@ async fn read_uses_the_session_cwd() {
     let result = fixture.read(json!({"path": "ctx-cwd-read.txt"})).await;
 
     assert!(text_output(&result).contains("hello from ctx.cwd"));
+}
+
+#[tokio::test]
+async fn line_numbers_use_source_offsets_and_leave_continuations_unchanged() {
+    let fixture = fixture();
+    let path = fixture.file("numbered.txt", "first\nsecond\n\nfourth\nlast");
+    let result = fixture
+        .read(json!({"path": path, "offset": 2, "limit": 3}))
+        .await;
+    let expected = "2|second\n3|\n4|fourth\n\n[1 more lines in file. Use offset=5 to continue.]";
+    assert_eq!(text_output(&result), expected);
+    assert_eq!(
+        result.structured_content,
+        Some(json!(
+            "second\n\nfourth\n\n[1 more lines in file. Use offset=5 to continue.]"
+        ))
+    );
+
+    let blank = fixture
+        .read(json!({"path": path, "offset": 3, "limit": 1}))
+        .await;
+    assert_eq!(
+        text_output(&blank),
+        "3|\n\n[2 more lines in file. Use offset=4 to continue.]"
+    );
+}
+
+#[tokio::test]
+async fn line_numbers_leave_image_attachments_and_their_notes_unchanged() {
+    let fixture = fixture();
+    let path = fixture.file("image.png", STANDARD.decode(PNG_1X1).unwrap());
+    let result = fixture.read(json!({"path": path})).await;
+
+    let note = "Read image file [image/png]";
+    assert_eq!(text_output(&result), note);
+    let (mime_type, data) = image_block(&result).unwrap();
+    assert_eq!(mime_type, "image/png");
+    assert_eq!(
+        result.structured_content,
+        Some(json!({"type": "image", "data": data, "mimeType": mime_type, "note": note}))
+    );
 }

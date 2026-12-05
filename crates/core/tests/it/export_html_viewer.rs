@@ -626,6 +626,50 @@ async fn formats_read_line_ranges_in_the_viewer_tree_and_transcript() {
     );
 }
 
+#[tokio::test]
+async fn highlights_read_output_without_its_model_line_prefixes() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = (20..32)
+        .map(|number| format!("{number}|# note\n"))
+        .collect::<String>();
+    let mut lines = vec![header("read-highlight", directory.path())];
+    for (id, name) in [("read-call", "read"), ("bash-call", "bash")] {
+        lines.push(json!({
+            "type": "message", "id": id, "parentId": null, "timestamp": "1970-01-01T00:00:00.000Z",
+            "message": {"role": "toolResult", "toolCallId": id, "toolName": name,
+                "content": [{"type": "text", "text": source}], "isError": false, "timestamp": 0},
+        }));
+    }
+    let html = export_lines(directory.path(), &lines).await;
+    let evaluator = load_viewer(
+        &html,
+        "marked.use({",
+        "return renderToolCall; marked.use({",
+        true,
+    );
+    let read_html = run(
+        &evaluator,
+        "__api({id: 'read-call', name: 'read', arguments: {path: 'notes.py'}})",
+    );
+    assert!(read_html.contains("output-preview"));
+    assert!(read_html.contains("output-full"));
+    assert_eq!(
+        read_html
+            .matches(r#"<code class="hljs"><span class="hljs-comment">"#)
+            .count(),
+        2
+    );
+    assert_eq!(
+        read_html
+            .matches(r#"<span class="hljs-comment"># note</span>"#)
+            .count(),
+        22
+    );
+    assert!(!read_html.contains("20|"));
+    let bash_html = run(&evaluator, "__api({id: 'bash-call', name: 'bash'})");
+    assert!(bash_html.contains("20|# note"));
+}
+
 #[test]
 fn resolves_export_colors_from_the_named_theme_and_falls_back_to_the_system_theme() {
     use pixy_core::modes::interactive::theme::{get_export_theme, theme_exists};

@@ -1070,7 +1070,7 @@
               html += renderResultImages();
               const output = getResultText();
               const lang = filePath ? getLanguageFromPath(filePath) : null;
-              if (output) html += formatExpandableOutput(output, 10, lang);
+              if (output) html += formatExpandableOutput(output.replace(/(^|\n)\d+\|/g, '$1'), 10, lang);
             }
             break;
           }

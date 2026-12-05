@@ -341,6 +341,38 @@ async fn lists_directories_with_a_trailing_slash_and_reports_missing_search_path
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn reports_unreadable_subdirectories_with_and_without_results() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = fixture();
+    fixture.file("locked/hidden.txt", "x");
+    fixture.file("ok.txt", "x");
+    let locked = fixture.root().join("locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&locked).is_ok() {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
+    let found = text_output(&fixture.find(json!({"pattern": "*.txt"})).await);
+    let empty = text_output(&fixture.find(json!({"pattern": "*.absent"})).await);
+    let root = fixture
+        .find_error(json!({"pattern": "*", "path": "locked"}))
+        .await;
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(
+        found,
+        "ok.txt\n\n[Could not read 1 path (permission denied): locked]"
+    );
+    assert_eq!(
+        empty,
+        "No files found matching pattern in readable paths\n\n[Could not read 1 path (permission denied): locked]"
+    );
+    assert!(root.to_lowercase().contains("permission denied"), "{root}");
+}
+
 mod issue_3302_path_globs {
     use super::*;
 

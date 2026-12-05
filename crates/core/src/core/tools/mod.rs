@@ -46,6 +46,7 @@ pub mod output_accumulator;
 pub mod path_utils;
 pub mod powershell;
 pub mod read;
+mod scan_issues;
 mod shared;
 pub mod tool_definition_wrapper;
 pub mod truncate;

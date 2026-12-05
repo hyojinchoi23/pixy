@@ -213,6 +213,7 @@ struct SelectedLines {
     total_file_lines: usize,
     truncation: TruncationResult,
     first_line_bytes: usize,
+    selected_before_eof: bool,
 }
 
 struct Utf8Decoder {
@@ -386,6 +387,7 @@ impl LineSelector {
             total_file_lines: self.line + 1,
             truncation,
             first_line_bytes: self.first_line_bytes,
+            selected_before_eof: self.selected_lines > 0 && self.end_line <= self.line,
         }
     }
 }
@@ -439,12 +441,29 @@ fn select_lines_from_buffer(buffer: &[u8], start_line: f64, limit: Option<f64>) 
         total_file_lines: len,
         truncation,
         first_line_bytes,
+        selected_before_eof: from < to && to < len,
     }
 }
 
 fn is_streamable_range(offset: Option<f64>, limit: Option<f64>) -> bool {
     offset.is_none_or(|offset| offset.fract() == 0.0)
         && limit.is_none_or(|limit| limit.fract() == 0.0 && limit >= 0.0)
+}
+
+fn number_text_lines(source: &str, first_line: usize, include_final_empty: bool) -> String {
+    let mut output = String::with_capacity(source.len());
+    let mut number = first_line;
+    for line in source.split_inclusive('\n') {
+        output.push_str(&number.to_string());
+        output.push('|');
+        output.push_str(line);
+        number += 1;
+    }
+    if include_final_empty && (source.is_empty() || source.ends_with('\n')) {
+        output.push_str(&number.to_string());
+        output.push('|');
+    }
+    output
 }
 
 pub(crate) fn resize_options_from_model(options: &ModelImageResizeOptions) -> ImageResizeOptions {
@@ -586,6 +605,7 @@ async fn read_text(
         total_file_lines,
         truncation,
         first_line_bytes,
+        selected_before_eof,
     } = selected;
     let total = total_file_lines as f64;
     if start_line >= total {
@@ -596,46 +616,50 @@ async fn read_text(
     }
     let user_limited_lines = limit.map(|limit| (start_line + limit).min(total) - start_line);
     let mut details = Map::new();
-    let output = if truncation.first_line_exceeds_limit {
+    let (output, script_text) = if truncation.first_line_exceeds_limit {
         let first_line_size = format_size(first_line_bytes);
         let display = js_number(start_line_display);
         details.insert("truncation".to_owned(), truncation_value(&truncation)?);
-        format!(
+        let message = format!(
             "[Line {display} is {first_line_size}, exceeds {} limit. Use bash: sed -n '{display}p' {path} | head -c {DEFAULT_MAX_BYTES}]",
             format_size(DEFAULT_MAX_BYTES)
-        )
-    } else if truncation.truncated {
-        let end_line_display = start_line_display + truncation.output_lines as f64 - 1.0;
-        let next_offset = js_number(end_line_display + 1.0);
-        let start = js_number(start_line_display);
-        let end = js_number(end_line_display);
-        let mut output = truncation.content.clone();
-        if truncation.truncated_by == Some(TruncatedBy::Lines) {
-            output.push_str(&format!(
-                "\n\n[Showing lines {start}-{end} of {total_file_lines}. Use offset={next_offset} to continue.]"
-            ));
-        } else {
-            output.push_str(&format!(
-                "\n\n[Showing lines {start}-{end} of {total_file_lines} ({} limit). Use offset={next_offset} to continue.]",
-                format_size(DEFAULT_MAX_BYTES)
-            ));
-        }
-        details.insert("truncation".to_owned(), truncation_value(&truncation)?);
-        output
-    } else if let Some(limited) = user_limited_lines.filter(|limited| start_line + limited < total)
-    {
-        let remaining = js_number(total - (start_line + limited));
-        let next_offset = js_number(start_line + limited + 1.0);
-        format!(
-            "{}\n\n[{remaining} more lines in file. Use offset={next_offset} to continue.]",
-            truncation.content
-        )
+        );
+        (message.clone(), message)
     } else {
-        truncation.content
+        let notice = if truncation.truncated {
+            details.insert("truncation".to_owned(), truncation_value(&truncation)?);
+            let end_line_display = start_line_display + truncation.output_lines as f64 - 1.0;
+            let next_offset = js_number(end_line_display + 1.0);
+            let start = js_number(start_line_display);
+            let end = js_number(end_line_display);
+            if truncation.truncated_by == Some(TruncatedBy::Lines) {
+                format!(
+                    "\n\n[Showing lines {start}-{end} of {total_file_lines}. Use offset={next_offset} to continue.]"
+                )
+            } else {
+                format!(
+                    "\n\n[Showing lines {start}-{end} of {total_file_lines} ({} limit). Use offset={next_offset} to continue.]",
+                    format_size(DEFAULT_MAX_BYTES)
+                )
+            }
+        } else if let Some(limited) =
+            user_limited_lines.filter(|limited| start_line + limited < total)
+        {
+            let remaining = js_number(total - (start_line + limited));
+            let next_offset = js_number(start_line + limited + 1.0);
+            format!("\n\n[{remaining} more lines in file. Use offset={next_offset} to continue.]")
+        } else {
+            String::new()
+        };
+        let numbered = number_text_lines(
+            &truncation.content,
+            start_line as usize + 1,
+            truncation.truncated || selected_before_eof,
+        );
+        (numbered + &notice, truncation.content + &notice)
     };
-    let content = vec![InputContent::Text(output.as_str().into())];
     let mut result = text_result(output, details);
-    result.structured_content = Some(read_output(&content));
+    result.structured_content = Some(Value::String(script_text));
     Ok(result)
 }
 
