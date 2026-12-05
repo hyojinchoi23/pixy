@@ -26,6 +26,30 @@ impl TuiMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ToolMode {
+    #[default]
+    Codemode,
+    Direct,
+}
+
+impl ToolMode {
+    pub(crate) fn parse(value: &Value) -> Option<Self> {
+        match value.as_str()? {
+            "codemode" => Some(Self::Codemode),
+            "direct" => Some(Self::Direct),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn from_settings(settings: &Settings) -> Self {
+        settings
+            .get("toolMode")
+            .and_then(Self::parse)
+            .unwrap_or(super::settings_defaults::TOOL_MODE)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WheelScrollLines {
     Auto,

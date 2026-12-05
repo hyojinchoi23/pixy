@@ -13,7 +13,7 @@ use base64::{
     engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
 };
 use parking_lot::Mutex;
-use pixy_agent::types::{AgentTool, AgentToolCallOutcome, AgentToolResult, ToolExecution};
+use pixy_agent::types::{AgentToolCallOutcome, AgentToolResult, ToolExecution};
 use pixy_ai::types::{
     AnyModel, AssistantImages, ClassifierContext, ClassifierOptions, ClassifierResult,
     ImageContent, ImagesContext, ImagesOptions, InputContent, ModelType, OneShotStopReason,
@@ -38,6 +38,7 @@ use crate::{
         extensions::{ExecuteToolOptions, ExtensionToolContext, ToolNamespace},
         session_environment::SessionEnvironment,
         session_manager::SessionEntry,
+        settings_schema::ToolMode,
     },
     extensions::tool_search::tool::{
         Bm25Ranker, DEFAULT_TOOL_SEARCH_LIMIT, ToolRanker, create_tool_search_document,
@@ -49,9 +50,9 @@ use crate::{
 };
 
 use super::tool::{
-    CODEMODE_STORE_ENTRY_TYPE, CODEMODE_TOOL_NAME, CodemodeNestedCall, CodemodeNestedCallStatus,
+    CODEMODE_STORE_ENTRY_TYPE, CodemodeNestedCall, CodemodeNestedCallStatus,
     CodemodeStoreEntryData, CodemodeToolDetails, CodemodeToolOptions, CodemodeToolSpec,
-    to_codemode_declaration,
+    is_script_callable, to_codemode_declaration,
 };
 
 pub type CodemodeEnv = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -1460,16 +1461,21 @@ pub async fn execute_codemode(
     };
     publish();
 
-    let callable: Vec<(Arc<AgentTool>, CodemodeToolSpec)> = match &ctx {
+    let mode = options.tool_mode();
+    let declared = match &ctx {
+        Some(ctx) if mode == ToolMode::Direct => ctx.declared_tool_names()?,
+        _ => Default::default(),
+    };
+    let callable: Vec<CodemodeToolSpec> = match &ctx {
         Some(ctx) => ctx
             .tools()
             .unwrap_or_default()
             .into_iter()
-            .filter(|tool| tool.declaration().name != CODEMODE_TOOL_NAME)
-            .map(|tool| {
-                let spec = CodemodeToolSpec::from(tool.as_ref());
-                (tool, spec)
+            .filter(|tool| {
+                let name = &tool.declaration().name;
+                is_script_callable(name, mode, declared.contains(name))
             })
+            .map(|tool| CodemodeToolSpec::from(tool.as_ref()))
             .collect(),
         None => Vec::new(),
     };
@@ -1478,7 +1484,7 @@ pub async fn execute_codemode(
     let samples: Arc<HashMap<String, String>> = Arc::new(
         callable
             .iter()
-            .map(|(_, spec)| {
+            .map(|spec| {
                 let declaration = to_codemode_declaration(
                     spec,
                     guidelines
@@ -1493,8 +1499,7 @@ pub async fn execute_codemode(
             })
             .collect(),
     );
-    let specs: Arc<Vec<CodemodeToolSpec>> =
-        Arc::new(callable.iter().map(|(_, spec)| spec.clone()).collect());
+    let specs = Arc::new(callable);
     let sandbox_tools: Vec<CodemodeTool> = specs
         .iter()
         .map(|spec| {

@@ -385,6 +385,13 @@ impl ExtensionUIContext for BoundUi {
 }
 
 impl ExtensionToolContext {
+    pub(crate) fn declared_tool_names(&self) -> ExtensionResult<std::collections::HashSet<String>> {
+        self.session.context_action(
+            |ctx| ctx.get_declared_tool_names.as_ref().map(|get| get()),
+            std::collections::HashSet::new(),
+        )
+    }
+
     pub fn tools(&self) -> ExtensionResult<Vec<Arc<AgentTool>>> {
         self.session.context_action(
             |ctx| ctx.get_callable_tools.as_ref().map(|get| get()),

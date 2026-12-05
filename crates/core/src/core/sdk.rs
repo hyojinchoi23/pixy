@@ -37,8 +37,8 @@ use super::{
     session_environment::SessionEnvironment,
     session_manager::{NewSessionOptions, SessionSource, SharedSession},
     settings_manager::{
-        DEFAULT_TOOL_NAMES, SettingsManager, SettingsManagerCreateOptions, apply_tool_modifiers,
-        get_tool_list_error, is_tool_modifier,
+        SettingsManager, SettingsManagerCreateOptions, apply_tool_modifiers, get_tool_list_error,
+        is_tool_modifier,
     },
     system_prompt::PromptDocsPaths,
     virtual_models::{get_branch_selection, is_virtual_model},
@@ -80,12 +80,7 @@ pub fn resolve_tool_selection(
     let default_tool_names: Vec<String> = if options.no_tools.is_some() {
         Vec::new()
     } else {
-        settings.get_default_tools().unwrap_or_else(|| {
-            DEFAULT_TOOL_NAMES
-                .iter()
-                .map(|name| (*name).to_owned())
-                .collect()
-        })
+        settings.get_default_tool_names()
     };
     let tool_modifiers = options
         .tools

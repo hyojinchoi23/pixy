@@ -526,6 +526,14 @@ impl Inner {
                 .map(|inner| inner.callable_tools(None))
                 .unwrap_or_default()
         });
+        let w = weak.clone();
+        let get_declared_tool_names: crate::core::extensions::types::Getter<
+            std::collections::HashSet<String>,
+        > = Arc::new(move || {
+            w.upgrade()
+                .map(|inner| inner.state.lock().declared_tool_names.clone())
+                .unwrap_or_default()
+        });
 
         let w = weak.clone();
         let compact: Arc<dyn Fn(CompactOptions) + Send + Sync> = Arc::new(move |options| {
@@ -650,6 +658,7 @@ impl Inner {
             set_system_prompt_options: Some(set_system_prompt_options),
             execute_tool: Some(execute_tool),
             get_callable_tools: Some(get_callable_tools),
+            get_declared_tool_names: Some(get_declared_tool_names),
         };
 
         let _ = self

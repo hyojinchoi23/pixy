@@ -72,11 +72,7 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
     let caseChanged = false;
     if (/^(?:edge-)?(?:print|json|rpc)-/.test(id) && existsSync(settings)) {
       const recorded = JSON.parse(readFileSync(settings, 'utf8'));
-      const compatible = {
-        defaultTools: ['read', 'bash', 'edit', 'write'],
-        ...recorded,
-        codemode: { mode: 'on', ...recorded.codemode },
-      };
+      const compatible = { ...recorded, toolMode: 'direct' };
       writeFileSync(settings, JSON.stringify(compatible, null, 2) + '\n');
       caseChanged = true;
     }

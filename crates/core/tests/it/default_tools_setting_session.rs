@@ -18,6 +18,7 @@ use pixy_core::{
         },
         settings_manager::SettingsManager,
     },
+    extensions::codemode::create_codemode_extension,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -126,6 +127,14 @@ fn write_settings(setup: &Setup, settings: Value) {
 }
 
 async fn file_session(setup: &Setup, options: ToolOptions) -> AgentSession {
+    file_session_with(setup, options, extension_tools(true)).await
+}
+
+async fn file_session_with(
+    setup: &Setup,
+    options: ToolOptions,
+    extension: InlineExtension,
+) -> AgentSession {
     let settings = Arc::new(Mutex::new(
         SettingsManager::create(
             &setup.environment,
@@ -138,13 +147,87 @@ async fn file_session(setup: &Setup, options: ToolOptions) -> AgentSession {
         SessionManager::in_memory(&setup.environment, NewSessionOptions::default(), Vec::new())
             .unwrap(),
     );
-    session_with(setup, settings, manager, extension_tools(true), options).await
+    session_with(setup, settings, manager, extension, options).await
 }
 
 fn sorted(names: Vec<String>) -> Vec<String> {
     let mut names = names;
     names.sort();
     names
+}
+
+async fn assert_mode_reload_matches_fresh(from: &str, to: &str, expected: &[&str]) {
+    let setup = setup();
+    let codemode =
+        || InlineExtension::anonymous(factory(create_codemode_extension(Default::default())));
+    write_settings(&setup, json!({"toolMode": from}));
+    let session = file_session_with(&setup, ToolOptions::default(), codemode()).await;
+    write_settings(&setup, json!({"toolMode": to}));
+    session.reload(ReloadOptions::default()).await.unwrap();
+    let fresh = file_session_with(&setup, ToolOptions::default(), codemode()).await;
+    assert_eq!(sorted(fresh.get_active_tool_names()), strings(expected));
+    assert_eq!(
+        sorted(session.get_active_tool_names()),
+        sorted(fresh.get_active_tool_names())
+    );
+    session.dispose();
+    fresh.dispose();
+}
+
+#[tokio::test]
+async fn reloads_codemode_to_the_fresh_direct_tool_set() {
+    assert_mode_reload_matches_fresh("codemode", "direct", &["bash", "edit", "read", "write"])
+        .await;
+}
+
+#[tokio::test]
+async fn reloads_direct_to_the_fresh_codemode_tool_set() {
+    assert_mode_reload_matches_fresh(
+        "direct",
+        "codemode",
+        &["bash", "codemode", "edit", "find", "grep", "read", "write"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn keeps_explicit_and_extension_activated_tools_across_mode_reload() {
+    let setup = setup();
+    write_settings(
+        &setup,
+        json!({"toolMode": "codemode", "defaultTools": ["+grep", "-codemode"]}),
+    );
+    let extension = InlineExtension::anonymous(factory(|api| {
+        api.register_tool(extension_tool("codemode", Some(false)))?;
+        let api = api.clone();
+        let handle = api.clone();
+        api.on_sync::<SessionStartEvent>(move |event, _| {
+            if event.reason == pixy_core::core::extensions::SessionStartReason::Startup {
+                let mut active = handle.get_active_tools()?;
+                active.push("codemode".into());
+                handle.set_active_tools(active)?;
+            }
+            Ok(None)
+        })?;
+        Ok(())
+    }));
+    let session = file_session_with(
+        &setup,
+        ToolOptions {
+            tools: Some(strings(&["+find"])),
+            ..Default::default()
+        },
+        extension,
+    )
+    .await;
+    session.bind_extensions(Default::default()).await;
+    write_settings(&setup, json!({"toolMode": "direct"}));
+    session.reload(ReloadOptions::default()).await.unwrap();
+    assert_eq!(
+        sorted(session.get_active_tool_names()),
+        strings(&["bash", "codemode", "edit", "find", "grep", "read", "write"])
+    );
+    session.dispose();
 }
 
 #[tokio::test]

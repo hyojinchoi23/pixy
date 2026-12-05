@@ -9,8 +9,8 @@ use indexmap::IndexMap;
 use pixy_agent::types::AgentTool;
 use pixy_ai::types::{ConstrainedSampling, ConstrainedSamplingConfig, GrammarVariants, Tool};
 use pixy_codemode::{
-    CODEMODE_SOURCE_GRAMMAR, RenderSignatureOptions, ToolView, declarations::tool_output_type,
-    render_tool_sample, resolve_schema_ref, to_codemode_identifier,
+    CODEMODE_SOURCE_GRAMMAR, RenderSignatureOptions, ToolView, render_tool_sample,
+    to_codemode_identifier,
 };
 use regex::Regex;
 use serde::Serialize;
@@ -22,6 +22,7 @@ use crate::core::{
         ToolReach,
     },
     settings_defaults,
+    settings_schema::ToolMode,
     tools::ToolName,
 };
 
@@ -30,6 +31,8 @@ use crate::utils::text::trim_js as js_trim;
 use super::execute::{CodemodeEnv, CodemodeWorkerLimiter, execute_codemode};
 
 pub const CODEMODE_TOOL_NAME: &str = "codemode";
+pub const DIRECT_TOOL_CALL_NOTICE: &str =
+    "Directly declared tools are unavailable as `tools.*` in scripts";
 pub const CODEMODE_STORE_ENTRY_TYPE: &str = "codemode-store";
 pub const DEFAULT_CODEMODE_INLINE_BUDGET: usize =
     settings_defaults::CODEMODE_INLINE_BUDGET as usize;
@@ -40,23 +43,6 @@ const DEFAULT_DOCS_PATH: &str = "docs/codemode.md";
 pub struct CodemodeStoreEntryData {
     pub set: Map<String, Value>,
     pub delete: Vec<String>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CodemodeMode {
-    On,
-    #[default]
-    Only,
-}
-
-impl CodemodeMode {
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "on" => Some(Self::On),
-            "only" => Some(Self::Only),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -103,7 +89,7 @@ pub struct CodemodeToolOptions {
     pub has_builtin_read: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub models: bool,
     pub append_entry: Option<AppendEntry>,
-    pub get_mode: Option<Arc<dyn Fn() -> CodemodeMode + Send + Sync>>,
+    pub get_tool_mode: Option<Arc<dyn Fn() -> ToolMode + Send + Sync>>,
     pub get_inline_budget: Option<Arc<dyn Fn() -> Option<usize> + Send + Sync>>,
     pub docs_path: Option<String>,
     pub limiter: Arc<CodemodeWorkerLimiter>,
@@ -111,6 +97,13 @@ pub struct CodemodeToolOptions {
 }
 
 impl CodemodeToolOptions {
+    pub(super) fn tool_mode(&self) -> ToolMode {
+        self.get_tool_mode
+            .as_ref()
+            .map(|get| get())
+            .unwrap_or_default()
+    }
+
     pub(super) fn is_builtin_read(&self, name: &str) -> bool {
         name == ToolName::Read.as_str() && self.has_builtin_read.as_ref().is_some_and(|get| get())
     }
@@ -425,163 +418,25 @@ pub fn create_codemode_description(
     sections.join("\n\n")
 }
 
-fn follow_ref(schema: &Value, root: &Value) -> Value {
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut current = schema.clone();
-    while let Some(reference) = current
-        .get("$ref")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-    {
-        if !current.is_object() || !seen.insert(reference.clone()) {
-            break;
-        }
-        match resolve_schema_ref(&reference, root) {
-            Some(target) => current = target,
-            None => break,
-        }
-    }
-    current
+pub(super) fn is_script_callable(name: &str, mode: ToolMode, declared: bool) -> bool {
+    name != CODEMODE_TOOL_NAME && (mode == ToolMode::Codemode || !declared)
 }
 
-fn describe_fields(schema: &Value, root: &Value, depth: usize) -> Option<String> {
-    let resolved = follow_ref(schema, root);
-    let object = resolved.as_object()?;
-    if object.get("type").and_then(Value::as_str) != Some("object") {
-        return None;
-    }
-    let properties = object.get("properties")?.as_object()?;
-    let required: HashSet<&str> = object
-        .get("required")
-        .and_then(Value::as_array)
-        .map(|names| names.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    let fields: Vec<String> = properties
-        .iter()
-        .map(|(name, field)| {
-            let const_value = follow_ref(field, root).get("const").cloned();
-            let nested = match const_value {
-                Some(value) => serde_json::to_string(&value).ok(),
-                None if depth > 0 => describe_fields(field, root, depth - 1),
-                None => None,
-            };
-            format!(
-                "{name}{}{}",
-                if required.contains(name.as_str()) {
-                    ""
-                } else {
-                    "?"
-                },
-                nested
-                    .map(|nested| format!(": {nested}"))
-                    .unwrap_or_default()
-            )
-        })
-        .collect();
-    Some(format!("{{ {} }}", fields.join(", ")))
-}
-
-fn describe_union_fields(schema: &Value, root: &Value) -> Option<String> {
-    let resolved = follow_ref(schema, root);
-    let object = resolved.as_object()?;
-    let variants = object
-        .get("anyOf")
-        .or_else(|| object.get("oneOf"))?
-        .as_array()?;
-    if variants.is_empty() {
-        return None;
-    }
-    let described: Option<Vec<String>> = variants
-        .iter()
-        .map(|variant| describe_fields(variant, root, 0))
-        .collect();
-    Some(described?.join(" | "))
-}
-
-fn describe_output(name: &str, schema: Option<&Value>) -> String {
-    let output_type = tool_output_type(schema);
-    if output_type.is_string() {
-        return "a string".to_owned();
-    }
-    let fields = schema.and_then(|schema| {
-        describe_fields(schema, schema, 1).or_else(|| describe_union_fields(schema, schema))
-    });
-    if let Some(fields) = fields {
-        return format!("`{fields}`");
-    }
-    if !output_type.is_multiline() {
-        return format!("`{output_type}`");
-    }
-    format!(
-        "a value; `await describeTool({})` shows its type",
-        serde_json::to_string(name).unwrap_or_default()
-    )
-}
-
-fn describe_script_call(tool: &CodemodeToolSpec) -> String {
-    let declaration = to_codemode_declaration(tool, &[]);
-    format!(
-        "{}\n\nCodemode: `tools.{}(args)` resolves to {}.",
-        js_trim(&tool.description),
-        to_codemode_identifier(&tool.name),
-        describe_output(&tool.name, Some(&declaration.output_schema))
-    )
-}
-
-fn prepare_codemode_loadout(
-    loadout: &ToolLoadout,
-    options: &CodemodeToolOptions,
-) -> ToolLoadoutChanges {
-    let mode = options
-        .get_mode
-        .as_ref()
-        .map(|get| get())
-        .unwrap_or_default();
-    let mut known: HashMap<&str, &ToolDefinition> = HashMap::new();
-    for tool in loadout
-        .declared
-        .iter()
-        .chain(&loadout.callable)
-        .chain(&loadout.registered)
-    {
-        known.entry(tool.name()).or_insert(tool.as_ref());
-    }
-    let exposure_of = |name: &str| {
-        known
-            .get(name)
-            .map(|tool| tool.options.exposure)
-            .unwrap_or_default()
-    };
-    let is_direct = |name: &str| exposure_of(name) == ToolExposure::Direct;
-    let callable: Vec<&Arc<ToolDefinition>> = loadout
+fn describe_codemode_loadout(loadout: &ToolLoadout, options: &CodemodeToolOptions) -> String {
+    let mode = options.tool_mode();
+    let declared_names: HashSet<&str> = loadout.declared.iter().map(|tool| tool.name()).collect();
+    let listed: Vec<&ToolDefinition> = loadout
         .callable
         .iter()
-        .filter(|tool| tool.name() != CODEMODE_TOOL_NAME)
-        .collect();
-    let callable_names: HashSet<&str> = callable.iter().map(|tool| tool.name()).collect();
-    let declared_names: HashSet<&str> = loadout.declared.iter().map(|tool| tool.name()).collect();
-    let mut descriptions: IndexMap<String, String> = IndexMap::new();
-    if mode == CodemodeMode::On {
-        for tool in &loadout.declared {
-            if callable_names.contains(tool.name()) {
-                descriptions.insert(
-                    tool.name().to_owned(),
-                    describe_script_call(&CodemodeToolSpec::from(tool.as_ref())),
-                );
-            }
-        }
-    }
-    let listed: Vec<&Arc<ToolDefinition>> = callable
-        .iter()
-        .copied()
-        .filter(|tool| mode == CodemodeMode::Only || !is_direct(tool.name()))
+        .map(Arc::as_ref)
+        .filter(|tool| is_script_callable(tool.name(), mode, declared_names.contains(tool.name())))
         .collect();
     let namespaces: HashMap<String, ToolNamespace> = listed
         .iter()
         .filter_map(|tool| {
-            known
-                .get(tool.name())
-                .and_then(|tool| tool.options.namespace.clone())
+            tool.options
+                .namespace
+                .clone()
                 .map(|namespace| (tool.name().to_owned(), namespace))
         })
         .collect();
@@ -590,56 +445,43 @@ fn prepare_codemode_loadout(
         .map(|tool| {
             (
                 tool.name().to_owned(),
-                known
-                    .get(tool.name())
-                    .map(|tool| tool.options.prompt_guidelines.clone())
-                    .unwrap_or_default(),
+                tool.options.prompt_guidelines.clone(),
             )
         })
         .collect();
     let deferred: HashSet<String> = listed
         .iter()
-        .filter(|tool| exposure_of(tool.name()) == ToolExposure::Deferred)
+        .filter(|tool| {
+            tool.options.exposure == ToolExposure::Deferred
+                && !(mode == ToolMode::Direct && tool.options.inline_in_direct_codemode)
+        })
         .map(|tool| tool.name().to_owned())
         .collect();
-    let specs: Vec<CodemodeToolSpec> = listed
-        .iter()
-        .map(|tool| CodemodeToolSpec::from(&***tool))
-        .collect();
-    descriptions.insert(
-        CODEMODE_TOOL_NAME.to_owned(),
-        create_codemode_description(
-            &specs,
-            &CodemodeDescriptionOptions {
-                models: options.models,
-                namespaces,
-                deferred,
-                guidelines,
-                inline_budget: Some(
-                    options
-                        .get_inline_budget
-                        .as_ref()
-                        .and_then(|get| get())
-                        .unwrap_or(DEFAULT_CODEMODE_INLINE_BUDGET),
-                ),
-                docs_path: options.docs_path.clone(),
-                builtin_read_callable: callable
-                    .iter()
-                    .any(|tool| options.is_builtin_read(tool.name())),
-            },
-        ),
-    );
-    ToolLoadoutChanges {
-        descriptions,
-        hidden_declarations: if mode == CodemodeMode::Only {
-            callable
+    let specs: Vec<CodemodeToolSpec> = listed.iter().copied().map(CodemodeToolSpec::from).collect();
+    let description = create_codemode_description(
+        &specs,
+        &CodemodeDescriptionOptions {
+            models: options.models,
+            namespaces,
+            deferred,
+            guidelines,
+            inline_budget: Some(
+                options
+                    .get_inline_budget
+                    .as_ref()
+                    .and_then(|get| get())
+                    .unwrap_or(DEFAULT_CODEMODE_INLINE_BUDGET),
+            ),
+            docs_path: options.docs_path.clone(),
+            builtin_read_callable: listed
                 .iter()
-                .filter(|tool| is_direct(tool.name()) && declared_names.contains(tool.name()))
-                .map(|tool| tool.name().to_owned())
-                .collect()
-        } else {
-            Vec::new()
+                .any(|tool| options.is_builtin_read(tool.name())),
         },
+    );
+    if mode == ToolMode::Direct {
+        format!("{DIRECT_TOOL_CALL_NOTICE} and must be called directly.\n\n{description}")
+    } else {
+        description
     }
 }
 
@@ -704,7 +546,18 @@ pub fn create_codemode_tool_definition(options: CodemodeToolOptions) -> ToolDefi
         prompt_guidelines: CODEMODE_GUIDELINES.map(str::to_owned).into(),
         exposure: ToolExposure::ModelOnly,
         prepare_loadout: Some(Arc::new(move |loadout| {
-            Some(prepare_codemode_loadout(loadout, &loadout_options))
+            (loadout_options.tool_mode() == ToolMode::Codemode).then(|| ToolLoadoutChanges {
+                hidden_declarations: loadout
+                    .declared
+                    .iter()
+                    .filter(|tool| tool.options.exposure == ToolExposure::Direct)
+                    .map(|tool| tool.name().to_owned())
+                    .collect(),
+                ..Default::default()
+            })
+        })),
+        describe_loadout: Some(Arc::new(move |loadout| {
+            describe_codemode_loadout(loadout, &options)
         })),
         reaches_tools: Some(Arc::new(|input| get_script_reach(input.get("code")))),
         ..ToolOptions::default()

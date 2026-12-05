@@ -2370,9 +2370,13 @@
     }
   },
   "test/suite/agent-session-codemode.test.ts": {
-    "AgentSession codemode tool > presents callable tools per codemode.mode": "tests/it/agent_session_codemode.rs::presents_callable_tools_per_codemode_mode",
-    "AgentSession codemode tool > summarizes union and multi-line output types instead of inlining them": "tests/it/agent_session_codemode.rs::summarizes_union_and_multi_line_output_types_instead_of_inlining_them",
-    "AgentSession codemode tool > summarizes output fields behind local schema references": "tests/it/agent_session_codemode.rs::summarizes_output_fields_behind_local_schema_references",
+    "AgentSession codemode tool > presents callable tools per codemode.mode": "tests/it/agent_session_codemode.rs::presents_callable_tools_per_tool_mode",
+    "AgentSession codemode tool > summarizes union and multi-line output types instead of inlining them": {
+      "excluded": "ADR-083에서 직접 선언된 도구의 codemode 호출 안내를 제거했다."
+    },
+    "AgentSession codemode tool > summarizes output fields behind local schema references": {
+      "excluded": "ADR-083에서 직접 선언된 도구의 codemode 호출 안내를 제거했다."
+    },
     "AgentSession codemode tool > shows the guidelines of tools that do not fit the inline budget through describeTool()": "tests/it/agent_session_codemode.rs::shows_the_guidelines_of_tools_that_do_not_fit_the_inline_budget_through_describe_tool",
     "AgentSession codemode tool > runs nested calls in parallel and returns only the script result": "tests/it/agent_session_codemode.rs::runs_nested_calls_in_parallel_and_returns_only_the_script_result",
     "AgentSession codemode tool > routes nested calls through extension hooks": "tests/it/agent_session_codemode.rs::routes_nested_calls_through_extension_hooks",
@@ -2867,7 +2871,9 @@
     "AgentSession MCP integration > treats codemode MCP tools as reachable through an active tool_search": "tests/it/agent_session_mcp.rs::treats_codemode_mcp_tools_as_reachable_through_an_active_tool_search",
     "AgentSession MCP integration > reaches deferred MCP tools through codemode when tool_search is not available": "tests/it/agent_session_mcp.rs::reaches_deferred_mcp_tools_through_codemode_when_tool_search_is_not_available",
     "AgentSession MCP integration > warns when deferred MCP tools have neither tool_search nor codemode": "tests/it/agent_session_mcp.rs::warns_when_deferred_mcp_tools_have_neither_tool_search_nor_codemode",
-    "AgentSession MCP integration > tells scripts what directly exposed MCP tools resolve to": "tests/it/agent_session_mcp.rs::tells_scripts_what_directly_exposed_mcp_tools_resolve_to",
+    "AgentSession MCP integration > tells scripts what directly exposed MCP tools resolve to": {
+      "excluded": "ADR-083에서 직접 선언된 도구의 codemode 호출 안내를 제거했다."
+    },
     "AgentSession MCP integration > activates another extension's codemode tool when it reaches other tools": "tests/it/agent_session_mcp.rs::activates_another_extension_s_codemode_tool_when_it_reaches_other_tools",
     "AgentSession MCP integration > does not activate another extension's tool named codemode": "tests/it/agent_session_mcp.rs::does_not_activate_another_extension_s_tool_named_codemode",
     "AgentSession MCP integration > does not hold the first prompt for codemode servers that are still connecting": "tests/it/agent_session_mcp.rs::does_not_hold_the_first_prompt_for_codemode_servers_that_are_still_connecting",

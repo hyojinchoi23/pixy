@@ -22,14 +22,14 @@ use crate::{
 
 pub use super::settings_schema::{
     BranchSummarySettings, CompactionSettings, ProviderRetrySettings, QuietStartup, RetrySettings,
-    Settings, TuiMode, WheelScrollLines,
+    Settings, ToolMode, TuiMode, WheelScrollLines,
 };
 use super::{
     auth_storage::file_lock::acquire_settings_sync,
     http_dispatcher::{DEFAULT_HTTP_IDLE_TIMEOUT_MS, parse_http_idle_timeout_ms},
     session_environment::SessionEnvironment,
     settings_defaults as defaults,
-    tools::DEFAULT_ACTIVE_TOOL_NAMES,
+    tools::{DEFAULT_ACTIVE_TOOL_NAMES, DEFAULT_DIRECT_TOOL_NAMES},
 };
 
 pub const CACHE_WARMING_MODES: &[&str] = &["off", "streaming", "idle"];
@@ -77,17 +77,14 @@ pub fn apply_tool_modifiers(base: &[String], entries: &[String]) -> Vec<String> 
     tools
 }
 
-fn resolve_default_tools(entries: Vec<String>) -> Vec<String> {
+fn resolve_default_tools(base: &[&str], entries: Vec<String>) -> Vec<String> {
     let mut tools: Vec<_> = entries
         .iter()
         .filter(|entry| !is_tool_modifier(entry))
         .cloned()
         .collect();
     if tools.is_empty() && !entries.is_empty() {
-        tools = DEFAULT_TOOL_NAMES
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect();
+        tools = base.iter().map(|name| (*name).to_owned()).collect();
     }
     apply_tool_modifiers(&tools, &entries)
 }
@@ -505,7 +502,21 @@ impl SettingsManager {
         layer.pending.clear();
         layer.load_failed = result.is_err();
         match result {
-            Ok(()) => layer.values = loaded,
+            Ok(()) => {
+                let invalid_tool_mode = loaded
+                    .get("toolMode")
+                    .is_some_and(|value| ToolMode::parse(value).is_none());
+                layer.values = loaded;
+                if invalid_tool_mode {
+                    self.record_error(
+                        scope,
+                        SettingsFailure::InvalidSetting(
+                            "toolMode must be \"codemode\" or \"direct\". An invalid value falls back to \"codemode\"."
+                                .to_owned(),
+                        ),
+                    );
+                }
+            }
             Err(error) => self.record_error(scope, error),
         }
     }
@@ -1105,9 +1116,42 @@ impl SettingsManager {
         self.list_setting("enabledModels")
     }
 
+    pub fn get_tool_mode(&self) -> ToolMode {
+        ToolMode::from_settings(&self.effective)
+    }
+
+    pub(crate) fn tool_mode_defaults(&self) -> &'static [&'static str] {
+        match self.get_tool_mode() {
+            ToolMode::Codemode => DEFAULT_TOOL_NAMES,
+            ToolMode::Direct => &DEFAULT_DIRECT_TOOL_NAMES,
+        }
+    }
+
+    pub(crate) fn get_default_tool_names(&self) -> Vec<String> {
+        self.get_default_tools().unwrap_or_else(|| {
+            self.tool_mode_defaults()
+                .iter()
+                .copied()
+                .map(str::to_owned)
+                .collect()
+        })
+    }
+
     pub fn get_default_tools(&self) -> Option<Vec<String>> {
+        self.resolve_default_tools(self.tool_mode_defaults())
+    }
+
+    pub(crate) fn explicit_default_tool_names(&self, modifiers: &[String]) -> Vec<String> {
+        apply_tool_modifiers(
+            &self.resolve_default_tools(&[]).unwrap_or_default(),
+            modifiers,
+        )
+    }
+
+    fn resolve_default_tools(&self, base: &[&str]) -> Option<Vec<String>> {
         self.effective.get("defaultTools").map(|value| {
             resolve_default_tools(
+                base,
                 value
                     .as_array()
                     .map_or_else(Vec::new, |entries| array_strings(entries)),

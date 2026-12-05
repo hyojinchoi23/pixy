@@ -169,6 +169,7 @@ pub struct ToolNamespace {
 pub type ExtensionToolExecute =
     AsyncCallback<(ToolExecution, ExtensionToolContext), ExtensionResult<AgentToolResult>>;
 pub type PrepareLoadout = Arc<dyn Fn(&ToolLoadout) -> Option<ToolLoadoutChanges> + Send + Sync>;
+pub type DescribeLoadout = Arc<dyn Fn(&ToolLoadout) -> String + Send + Sync>;
 pub type ReachesTools = Arc<dyn Fn(&Map<String, Value>) -> ToolReach + Send + Sync>;
 
 pub enum ToolReach {
@@ -195,6 +196,7 @@ pub struct ToolOptions {
     pub prompt_guidelines: Vec<String>,
     pub output_schema: Option<Value>,
     pub exposure: ToolExposure,
+    pub inline_in_direct_codemode: bool,
     pub namespace: Option<ToolNamespace>,
     pub annotations: Option<ToolAnnotations>,
     pub default_active: Option<bool>,
@@ -202,6 +204,7 @@ pub struct ToolOptions {
     pub prepare_arguments: Option<PrepareArguments>,
     pub reaches_tools: Option<ReachesTools>,
     pub prepare_loadout: Option<PrepareLoadout>,
+    pub describe_loadout: Option<DescribeLoadout>,
     pub renderers: ToolRenderers,
 }
 

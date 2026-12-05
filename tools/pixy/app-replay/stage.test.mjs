@@ -130,8 +130,7 @@ test('stages Pi tool settings only for Pixy replay', (t) => {
   assert.deepEqual(recorded, { transport: 'sse' });
   assert.deepEqual(JSON.parse(readFileSync(join(pixy, path), 'utf8')), {
     ...recorded,
-    defaultTools: ['read', 'bash', 'edit', 'write'],
-    codemode: { mode: 'on' },
+    toolMode: 'direct',
   });
   assert.deepEqual(readFileSync(join(pixy, `${id}.stdout`)), readFileSync(join(original, `${id}.stdout`)));
   const updateSettings = join('edge-update-extension-local.in', 'home', '.pixy', 'agent', 'settings.json');

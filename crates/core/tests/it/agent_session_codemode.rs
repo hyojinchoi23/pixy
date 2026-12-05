@@ -19,7 +19,8 @@ use pixy_core::{
     core::{
         agent_session::{AgentSessionEvent, ExtensionBindings, PromptOptions},
         extensions::{
-            ExtensionRunner, ToolCallEvent, ToolDefinition, ToolResultEvent, ToolResultEventResult,
+            ExtensionRunner, ToolCallEvent, ToolDefinition, ToolExposure, ToolLoadoutChanges,
+            ToolResultEvent, ToolResultEventResult,
         },
         sdk::{NoTools, ToolSelectionOptions, resolve_tool_selection},
         session_environment::SessionEnvironment,
@@ -31,7 +32,8 @@ use pixy_core::{
             create_codemode_extension,
             execute::{CodemodeWorkerLimiter, read_codemode_store},
             tool::{
-                CODEMODE_STORE_ENTRY_TYPE, CodemodeToolOptions, create_codemode_tool_definition,
+                CODEMODE_STORE_ENTRY_TYPE, CodemodeToolOptions, DIRECT_TOOL_CALL_NOTICE,
+                create_codemode_tool_definition,
             },
         },
     },
@@ -337,12 +339,12 @@ fn recording(seen: &Seen) -> FauxResponseStep {
     }))
 }
 
-fn set_codemode_settings(harness: &Harness, value: Value) {
+fn apply_settings(harness: &Harness, value: Value) {
     harness
         .session
         .settings_manager()
         .lock()
-        .apply_overrides(&settings(json!({ "codemode": value })));
+        .apply_overrides(&settings(value));
 }
 
 #[tokio::test]
@@ -353,22 +355,22 @@ async fn declares_initial_tools_from_defaults_and_cli_overrides() {
     for (args, config, active, declared) in [
         (&[][..], json!({}), enabled.as_slice(), &["codemode"][..]),
         (
-            &["--tools", "read,bash,edit,write"][..],
-            json!({}),
+            &["--tools", "read,find,codemode"][..],
+            json!({"toolMode": "direct"}),
+            &["read", "find", "codemode"],
+            &["read", "find", "codemode"],
+        ),
+        (
+            &[],
+            json!({"toolMode": "direct"}),
             direct.as_slice(),
             direct.as_slice(),
         ),
         (
             &[],
-            json!({"codemode": {"mode": "on"}}),
+            json!({"toolMode": "unknown"}),
             enabled.as_slice(),
-            enabled.as_slice(),
-        ),
-        (
-            &[],
-            json!({"codemode": {"mode": "unknown"}}),
-            enabled.as_slice(),
-            enabled.as_slice(),
+            &["codemode"],
         ),
         (
             &[],
@@ -382,8 +384,27 @@ async fn declares_initial_tools_from_defaults_and_cli_overrides() {
             &enabled[..6],
             &enabled[..6],
         ),
+        (
+            &[],
+            json!({"toolMode": "direct", "defaultTools": ["+find", "-write"]}),
+            &["read", "bash", "edit", "find"],
+            &["read", "bash", "edit", "find"],
+        ),
+        (
+            &[],
+            json!({"toolMode": "codemode"}),
+            enabled.as_slice(),
+            &["codemode"],
+        ),
         (&["--no-tools"], json!({}), &[], &[]),
         (&["--no-builtin-tools"], json!({}), &[], &[]),
+        (&["--no-tools"], json!({"toolMode": "direct"}), &[], &[]),
+        (
+            &["--no-builtin-tools"],
+            json!({"toolMode": "direct"}),
+            &[],
+            &[],
+        ),
     ] {
         let args = parse_args(args);
         let config = settings(config);
@@ -433,24 +454,113 @@ async fn declares_initial_tools_from_defaults_and_cli_overrides() {
 }
 
 #[tokio::test]
-async fn presents_callable_tools_per_codemode_mode() {
-    let harness = setup(Vec::new()).await;
+async fn low_level_session_resolves_default_tools_from_settings() {
+    let harness = create_harness(HarnessOptions {
+        uses_default_tools: true,
+        settings: Some(settings(json!({
+            "toolMode": "direct",
+            "defaultTools": ["+find", "-write"],
+        }))),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(
+        harness.session.get_active_tool_names(),
+        names(&["read", "bash", "edit", "find"])
+    );
+}
+
+#[tokio::test]
+async fn direct_scripts_can_discover_and_call_tools_hidden_by_another_loadout_hook() {
+    let harness = setup(vec![tools_factory(|| {
+        let mut hide = tool(
+            "hide_echo",
+            "Hide the echo declaration",
+            json!({"type": "object"}),
+            None,
+            |_| plain_result(Vec::new()),
+        );
+        hide.options.prepare_loadout = Some(Arc::new(|_| {
+            Some(ToolLoadoutChanges {
+                hidden_declarations: names(&["echo"]),
+                ..Default::default()
+            })
+        }));
+        vec![hide]
+    })])
+    .await;
+    apply_settings(&harness, json!({"toolMode": "direct"}));
+    harness
+        .session
+        .set_active_tools_by_name(&names(&["codemode", "echo", "hide_echo", "read"]));
+    let seen = Seen {
+        tools: Arc::default(),
+        prompts: Arc::default(),
+    };
+    harness.set_responses(vec![recording(&seen)]);
+    harness
+        .session
+        .prompt("inspect declarations", PromptOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        seen.tools.lock()[0],
+        names(&["codemode", "hide_echo", "read"])
+    );
+    let catalog = description(&harness, "codemode");
+    assert!(catalog.contains("### `echo`"));
+    for name in ["read", "hide_echo", "grep", "find"] {
+        assert!(!catalog.contains(&format!("### `{name}`")), "{name}");
+    }
+
+    let result = run(
+        &harness,
+        r#"const matches = await searchTools("echo");
+           return [matches.map(x => x.name), "read" in tools, "grep" in tools,
+                   "find" in tools, await tools.echo({text: "reachable"})];"#,
+    )
+    .await;
+    assert!(!result.is_error, "{:?}", result_text(&result));
+    let output: Value = serde_json::from_str(&result_text(&result)).unwrap();
+    assert_eq!(
+        output,
+        json!([["echo"], false, false, false, "echo: reachable"])
+    );
+}
+
+#[tokio::test]
+async fn presents_callable_tools_per_tool_mode() {
+    let harness = setup(vec![tools_factory(|| {
+        let mut definition = tool(
+            "nested",
+            "Script-only tool",
+            json!({"type": "object"}),
+            None,
+            |_| plain_result(vec![text("nested result")]),
+        );
+        definition.options.exposure = ToolExposure::Codemode;
+        vec![definition]
+    })])
+    .await;
     let seen = Seen {
         tools: Arc::default(),
         prompts: Arc::default(),
     };
 
-    set_codemode_settings(&harness, json!({ "mode": "on" }));
+    apply_settings(&harness, json!({ "toolMode": "direct" }));
     harness
         .session
         .set_active_tools_by_name(&names(&["read", "echo", "codemode"]));
-    assert!(description(&harness, "echo").contains("Codemode: `tools.echo(args)` resolves to"));
-    assert!(!description(&harness, "echo").contains("codemode tool declaration:"));
+    assert_eq!(
+        description(&harness, "echo"),
+        "Echo text back.\n\nSecond paragraph."
+    );
     assert!(!description(&harness, "codemode").contains("### `echo`"));
+    assert!(description(&harness, "codemode").contains(DIRECT_TOOL_CALL_NOTICE));
     harness.set_responses(vec![recording(&seen)]);
     harness
         .session
-        .prompt("on", PromptOptions::default())
+        .prompt("direct", PromptOptions::default())
         .await
         .unwrap();
     for name in ["read", "echo", "codemode"] {
@@ -458,17 +568,23 @@ async fn presents_callable_tools_per_codemode_mode() {
     }
     assert!(seen.prompts.lock()[0].contains("\n- read: "));
 
-    set_codemode_settings(&harness, json!({ "mode": "only" }));
+    assert!(description(&harness, "codemode").contains("### `nested`"));
+    let result = run(&harness, "return await tools.nested({});").await;
+    assert!(!result.is_error);
+    assert_eq!(result_text(&result), "nested result");
+
+    apply_settings(&harness, json!({ "toolMode": "codemode" }));
     harness
         .session
         .set_active_tools_by_name(&names(&["read", "echo", "codemode"]));
     assert!(!description(&harness, "echo").contains("Codemode: `tools.echo"));
     assert!(description(&harness, "codemode").contains("### `echo`"));
+    assert!(!description(&harness, "codemode").contains(DIRECT_TOOL_CALL_NOTICE));
     assert!(!description(&harness, "codemode").contains("### `stats`"));
     harness.set_responses(vec![recording(&seen)]);
     harness
         .session
-        .prompt("only", PromptOptions::default())
+        .prompt("codemode", PromptOptions::default())
         .await
         .unwrap();
     let (tools, prompts) = (seen.tools.lock().clone(), seen.prompts.lock().clone());
@@ -491,122 +607,10 @@ async fn presents_callable_tools_per_codemode_mode() {
     );
 }
 
-fn output_tool(name: &str, output_schema: Value) -> ToolDefinition {
-    tool(
-        name,
-        &format!("{name} tool"),
-        json!({ "type": "object", "properties": {} }),
-        Some(output_schema),
-        |_| plain_result(Vec::new()),
-    )
-}
-
-#[tokio::test]
-async fn summarizes_union_and_multi_line_output_types_instead_of_inlining_them() {
-    let harness = setup(vec![tools_factory(|| {
-        vec![
-            output_tool(
-                "process",
-                json!({ "anyOf": [
-                    { "type": "object", "properties": {
-                        "action": { "const": "start" },
-                        "process": { "type": "object", "properties": {
-                            "id": { "type": "string", "description": "Process id" },
-                            "pid": { "type": "integer" },
-                        }, "required": ["id", "pid"] },
-                    }, "required": ["action", "process"] },
-                    { "type": "object", "properties": {
-                        "action": { "const": "list" },
-                        "processes": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } },
-                        "truncated": { "type": "boolean" },
-                    }, "required": ["action", "processes"] },
-                ] }),
-            ),
-            output_tool(
-                "entries",
-                json!({ "type": "array", "items": { "type": "object", "properties": {
-                    "id": { "type": "string" }, "size": { "type": "integer" },
-                }, "required": ["id", "size"] } }),
-            ),
-            output_tool("count", json!({ "type": "number" })),
-            output_tool(
-                "title",
-                json!({ "allOf": [true, { "type": ["string", "string"] }] }),
-            ),
-        ]
-    })])
-    .await;
-    set_codemode_settings(&harness, json!({ "mode": "on" }));
-    harness.session.set_active_tools_by_name(&names(&[
-        "process", "entries", "count", "title", "codemode",
-    ]));
-    assert_eq!(
-        description(&harness, "process"),
-        "process tool\n\nCodemode: `tools.process(args)` resolves to `{ action: \"start\", process } | { action: \"list\", processes, truncated? }`."
-    );
-    assert_eq!(
-        description(&harness, "entries"),
-        "entries tool\n\nCodemode: `tools.entries(args)` resolves to a value; `await describeTool(\"entries\")` shows its type."
-    );
-    assert_eq!(
-        description(&harness, "count"),
-        "count tool\n\nCodemode: `tools.count(args)` resolves to `number`."
-    );
-    assert_eq!(
-        description(&harness, "title"),
-        "title tool\n\nCodemode: `tools.title(args)` resolves to a string."
-    );
-}
-
-#[tokio::test]
-async fn summarizes_output_fields_behind_local_schema_references() {
-    let harness = setup(vec![tools_factory(|| {
-        vec![
-            output_tool(
-                "report",
-                json!({
-                    "$ref": "#/$defs/Report",
-                    "$defs": {
-                        "Report": { "type": "object", "properties": {
-                            "kind": { "$ref": "#/$defs/Kind" },
-                            "summary": { "$ref": "#/$defs/Summary" },
-                        }, "required": ["kind", "summary"] },
-                        "Kind": { "const": "ledger" },
-                        "Summary": { "type": "object", "properties": { "total": { "type": "number" } }, "required": ["total"] },
-                    },
-                }),
-            ),
-            output_tool(
-                "result",
-                json!({
-                    "anyOf": [{ "$ref": "#/$defs/Ok" }, { "$ref": "#/$defs/Failed" }],
-                    "$defs": {
-                        "Ok": { "type": "object", "properties": { "value": { "type": "string" } }, "required": ["value"] },
-                        "Failed": { "type": "object", "properties": { "error": { "type": "string" } }, "required": ["error"] },
-                    },
-                }),
-            ),
-        ]
-    })])
-    .await;
-    set_codemode_settings(&harness, json!({ "mode": "on" }));
-    harness
-        .session
-        .set_active_tools_by_name(&names(&["report", "result", "codemode"]));
-    assert_eq!(
-        description(&harness, "report"),
-        "report tool\n\nCodemode: `tools.report(args)` resolves to `{ kind: \"ledger\", summary: { total } }`."
-    );
-    assert_eq!(
-        description(&harness, "result"),
-        "result tool\n\nCodemode: `tools.result(args)` resolves to `{ value } | { error }`."
-    );
-}
-
 #[tokio::test]
 async fn shows_the_guidelines_of_tools_that_do_not_fit_the_inline_budget_through_describe_tool() {
     let harness = setup(Vec::new()).await;
-    set_codemode_settings(&harness, json!({ "mode": "only", "inlineBudget": 0 }));
+    apply_settings(&harness, json!({ "codemode": { "inlineBudget": 0 } }));
     harness
         .session
         .set_active_tools_by_name(&names(&["read", "codemode"]));
@@ -1017,6 +1021,8 @@ async fn resolves_read_calls_to_text_for_text_files_and_to_image_blocks_that_ima
 }
 
 async fn direct_read(harness: &Harness, args: Value) -> Arc<ToolResultMessage> {
+    let previous = harness.session.get_active_tool_names();
+    harness.session.set_active_tools_by_name(&names(&["read"]));
     harness.set_responses(vec![
         faux_assistant_message(
             vec![faux_tool_call("read", args, None)],
@@ -1033,6 +1039,7 @@ async fn direct_read(harness: &Harness, args: Value) -> Arc<ToolResultMessage> {
         .prompt("direct", PromptOptions::default())
         .await
         .unwrap();
+    harness.session.set_active_tools_by_name(&previous);
     harness
         .session
         .messages()
@@ -1062,7 +1069,6 @@ fn read_text(result: &ToolResultMessage) -> String {
 #[tokio::test]
 async fn read_value_matches_direct_text_without_changing_images_or_errors() {
     let harness = plain_setup().await;
-    set_codemode_settings(&harness, json!({ "mode": "only" }));
     harness
         .session
         .set_active_tools_by_name(&names(&["codemode", "read"]));
@@ -1104,7 +1110,6 @@ async fn read_value_matches_direct_text_without_changing_images_or_errors() {
         })
     );
 
-    set_codemode_settings(&harness, json!({ "mode": "on" }));
     for (key, args) in [
         ("data", json!({ "path": "data.json" })),
         (
@@ -1162,12 +1167,12 @@ async fn read_value_note_appears_whenever_read_is_callable_and_restores_content(
     let harness = plain_setup().await;
     let expression = r#".replace(/^\d+\|/gm, "")"#;
     assert!(!description(&harness, "codemode").contains(expression));
-    set_codemode_settings(&harness, json!({ "mode": "on" }));
+    apply_settings(&harness, json!({ "toolMode": "direct" }));
     harness
         .session
         .set_active_tools_by_name(&names(&["read", "codemode"]));
-    assert!(description(&harness, "codemode").contains(expression));
-    set_codemode_settings(&harness, json!({ "mode": "only" }));
+    assert!(!description(&harness, "codemode").contains(expression));
+    apply_settings(&harness, json!({ "toolMode": "codemode" }));
     harness
         .session
         .set_active_tools_by_name(&names(&["read", "codemode"]));
@@ -1223,10 +1228,6 @@ async fn read_value_returns_the_direct_read_text_after_hooks_once() {
         &["codemode", "read"],
     )
     .await;
-    set_codemode_settings(&harness, json!({ "mode": "on" }));
-    harness
-        .session
-        .set_active_tools_by_name(&names(&["codemode", "read"]));
     for (path, suffix) in [("notes.txt", ""), ("annotated.txt", "\n[reviewed]")] {
         std::fs::write(harness.root.join("project").join(path), "one\ntwo\nthree").unwrap();
         let direct = direct_read(&harness, json!({ "path": path, "offset": 2, "limit": 1 })).await;

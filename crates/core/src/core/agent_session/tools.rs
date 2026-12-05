@@ -13,7 +13,7 @@ use pixy_ai::{
 use crate::core::{
     extensions::{RegisteredTool, ToolDefinition, ToolExposure, ToolLoadout},
     mcp_servers::is_mcp_tool_name,
-    settings_manager::{DEFAULT_TOOL_NAMES, apply_tool_modifiers},
+    settings_manager::apply_tool_modifiers,
     source_info::{
         BUILTIN_PATH_PREFIX, SourceInfo, SyntheticSourceOptions, create_synthetic_source_info,
         get_synthetic_path_source,
@@ -153,7 +153,7 @@ impl Inner {
                 ordered.push(name.clone());
             }
         }
-        let (tools, hooks, registered) = {
+        let (mut tools, hooks, registered) = {
             let state = self.state.lock();
             let tools: Vec<Arc<AgentTool>> = ordered
                 .iter()
@@ -168,11 +168,8 @@ impl Inner {
                 .iter()
                 .filter_map(|tool| {
                     let entry = state.tool_definitions.get(&tool.declaration().name)?;
-                    entry
-                        .definition
-                        .options
-                        .prepare_loadout
-                        .is_some()
+                    let options = &entry.definition.options;
+                    (options.prepare_loadout.is_some() || options.describe_loadout.is_some())
                         .then(|| entry.definition.clone())
                 })
                 .collect();
@@ -189,12 +186,12 @@ impl Inner {
             (tools, hooks, registered)
         };
         let mut hidden: HashSet<String> = HashSet::new();
-        let mut declared = tools.clone();
+        let mut declared_names = tools
+            .iter()
+            .map(|tool| tool.declaration().name.clone())
+            .collect::<HashSet<_>>();
         if !hooks.is_empty() {
-            let declared_names: HashSet<String> = tools
-                .iter()
-                .map(|tool| tool.declaration().name.clone())
-                .collect();
+            let mut descriptions: IndexMap<String, String> = IndexMap::new();
             let declared_definitions: Vec<Arc<ToolDefinition>> = {
                 let state = self.state.lock();
                 ordered
@@ -220,7 +217,7 @@ impl Inner {
                     })
                     .collect()
             };
-            let loadout = ToolLoadout {
+            let mut loadout = ToolLoadout {
                 declared: declared_definitions
                     .into_iter()
                     .filter(|definition| declared_names.contains(definition.name()))
@@ -228,7 +225,6 @@ impl Inner {
                 callable: callable_definitions,
                 registered,
             };
-            let mut descriptions: IndexMap<String, String> = IndexMap::new();
             for definition in &hooks {
                 if let Some(prepare) = &definition.options.prepare_loadout
                     && let Some(changes) = prepare(&loadout)
@@ -237,17 +233,29 @@ impl Inner {
                     hidden.extend(changes.hidden_declarations);
                 }
             }
-            declared = tools
-                .iter()
-                .map(|tool| match descriptions.get(&tool.declaration().name) {
-                    Some(description) => Arc::new(with_description(tool, description.clone())),
-                    None => tool.clone(),
-                })
-                .collect();
+            declared_names.retain(|name| !hidden.contains(name));
+            loadout
+                .declared
+                .retain(|tool| declared_names.contains(tool.name()));
+            for definition in &hooks {
+                if let Some(describe) = &definition.options.describe_loadout {
+                    descriptions
+                        .entry(definition.name().to_owned())
+                        .or_insert_with(|| describe(&loadout));
+                }
+            }
+            for tool in &mut tools {
+                if let Some(description) = descriptions.shift_remove(&tool.declaration().name) {
+                    *tool = Arc::new(with_description(tool, description));
+                }
+            }
         }
-        self.state.lock().hidden_declarations = hidden;
-        self.agent.set_tools(declared.clone());
-        declared
+        let mut state = self.state.lock();
+        state.declared_tool_names = declared_names;
+        state.hidden_declarations = hidden;
+        drop(state);
+        self.agent.set_tools(tools.clone());
+        tools
     }
 
     pub(super) fn set_active_tools(&self, tool_names: &[String]) {
@@ -585,19 +593,16 @@ impl Inner {
                 .collect()
             }
         };
-        let default_active: Vec<String> = match &self.base_tools_override {
-            Some(override_tools) => override_tools.keys().cloned().collect(),
-            None => DEFAULT_TOOL_NAMES
-                .iter()
-                .copied()
-                .map(str::to_owned)
-                .collect(),
-        };
+        let active_tool_names =
+            active_tool_names.unwrap_or_else(|| match &self.base_tools_override {
+                Some(override_tools) => override_tools.keys().cloned().collect(),
+                None => self.settings.lock().get_default_tool_names(),
+            });
         self.state.lock().base_tool_definitions = definitions;
         self.bind_extension_core().await;
         self.apply_extension_bindings();
         self.refresh_tool_registry(RefreshOptions {
-            active_tool_names: Some(active_tool_names.unwrap_or(default_active)),
+            active_tool_names: Some(active_tool_names),
             include_all_extension_tools,
         });
     }
@@ -667,6 +672,7 @@ impl Inner {
                 .cloned()
                 .collect();
             state.restored_tool_names = restored.into_iter().collect();
+            state.mode_default_tool_names.clear();
         }
         self.set_active_tools(&names);
     }
@@ -728,6 +734,9 @@ impl super::session::AgentSession {
         self.inner.set_active_tools(tool_names);
         let active: HashSet<String> = self.inner.active_tool_names().into_iter().collect();
         let mut state = self.inner.state.lock();
+        state
+            .mode_default_tool_names
+            .retain(|name| active.contains(name) && previous.contains(name));
         if previous
             .iter()
             .any(|name| !active.contains(name) && state.restored_tool_names.contains(name))

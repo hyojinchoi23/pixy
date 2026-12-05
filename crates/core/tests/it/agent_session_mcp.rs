@@ -866,15 +866,16 @@ async fn mcp_auto_enables_codemode_unless_an_explicit_tools_list_excludes_it() {
     let direct = ["read", "bash", "edit", "write"];
     let environment = SessionEnvironment::new("/", "/", |_| None);
     for (args, config, declared) in [
+        (&[][..], json!({"toolMode": "codemode"}), &["codemode"][..]),
         (&[][..], json!({"defaultTools": direct}), &["codemode"][..]),
         (
             &[],
-            json!({"defaultTools": direct, "codemode": {"mode": "on"}}),
+            json!({"toolMode": "direct"}),
             &["read", "bash", "edit", "write", "codemode"][..],
         ),
         (
             &["--tools", "read,bash,edit,write"][..],
-            json!({"defaultTools": direct}),
+            json!({"toolMode": "direct"}),
             direct.as_slice(),
         ),
     ] {
@@ -903,17 +904,59 @@ async fn mcp_auto_enables_codemode_unless_an_explicit_tools_list_excludes_it() {
             Arc::new(move |request| {
                 let first_request = first_request.clone();
                 async move {
-                    *first_request.lock() = get_current_tools(request.context.messages.iter())
-                        .iter()
-                        .map(|tool| tool.name.clone())
-                        .collect();
+                    *first_request.lock() = get_current_tools(request.context.messages.iter());
                     Ok(faux_assistant_message("ok", Default::default()))
                 }
                 .boxed()
             })
         })]);
         prompt(&mcp.harness, "first").await;
-        assert_eq!(*first_request.lock(), declared);
+        let tools = first_request.lock().clone();
+        assert_eq!(
+            tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect::<Vec<_>>(),
+            declared
+        );
+        if declared.contains(&"read") && declared.contains(&"codemode") {
+            let description = &tools
+                .iter()
+                .find(|tool| tool.name == "codemode")
+                .unwrap()
+                .description;
+            assert!(description.contains("mcp__docs__search"), "{description}");
+            assert!(!description.contains("### `read`"), "{description}");
+            assert!(
+                !description.contains("`tools.read` returns text"),
+                "{description}"
+            );
+
+            mcp.harness.set_responses(vec![
+                tool_use(
+                    "codemode",
+                    json!({"code": "return await tools.read({path: 'notes.txt'});"}),
+                ),
+                tool_use(
+                    "codemode",
+                    json!({"code": r#"
+                    const toolsSeen = ALL_TOOLS.map(tool => tool.name);
+                    if (toolsSeen.some(name => ["read", "bash", "edit", "write"].includes(name))) {
+                        throw new Error("direct tools were exposed to scripts");
+                    }
+                    return (await tools.mcp__docs__search({query: "pixy"})).structuredContent;
+                "#}),
+                ),
+                text("done"),
+            ]);
+            prompt(&mcp.harness, "try both routes").await;
+            let results = tool_results(&mcp.harness, "codemode");
+            assert_eq!(results.len(), 2);
+            assert!(results[0].is_error);
+            assert!(result_text(&results[0]).contains("tools.read does not exist"));
+            assert!(!results[1].is_error, "{}", result_text(&results[1]));
+            assert_eq!(*mcp.calls.lock(), [r#"search:{"query":"pixy"}"#]);
+        }
     }
 }
 
@@ -2541,34 +2584,6 @@ async fn does_not_declare_unnamed_mcp_tools_restored_from_the_transcript() {
         .unwrap();
     assert!(second.harness.session.get_active_tool_names().is_empty());
     assert!(tool_names(&second.harness).contains(&"mcp__docs__search".to_owned()));
-}
-
-#[tokio::test]
-async fn tells_scripts_what_directly_exposed_mcp_tools_resolve_to() {
-    let mcp = setup("direct", SetupOptions::default()).await;
-    mcp.harness
-        .session
-        .settings_manager()
-        .lock()
-        .apply_overrides(&settings(json!({ "codemode": { "mode": "on" } })));
-    let mut names = mcp.harness.session.get_active_tool_names();
-    names.push("codemode".to_owned());
-    mcp.harness.session.set_active_tools_by_name(&names);
-    let state = mcp.harness.session.state();
-    let description = |name: &str| {
-        state
-            .tools
-            .iter()
-            .find(|tool| tool.declaration().name == name)
-            .map(|tool| tool.declaration().description.clone())
-            .unwrap_or_default()
-    };
-    assert!(description("mcp__docs__search").contains(
-        "Codemode: `tools.mcp__docs__search(args)` resolves to `{ content, structuredContent?: { hits }, isError? }`."
-    ));
-    assert!(description("mcp__docs__fail").contains(
-        "Codemode: `tools.mcp__docs__fail(args)` resolves to `{ content, structuredContent?, isError? }`."
-    ));
 }
 
 fn other_codemode(reaches: bool) -> crate::session_support::Factory {

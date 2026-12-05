@@ -78,10 +78,12 @@ pub(super) struct State {
     pub tool_prompt_snippets: IndexMap<String, String>,
     pub tool_prompt_guidelines: IndexMap<String, Vec<String>>,
     pub hidden_declarations: HashSet<String>,
+    pub declared_tool_names: HashSet<String>,
     pub base_system_prompt_options: Option<NormalizedBuildSystemPromptOptions>,
     pub run_system_prompt_options: Option<NormalizedBuildSystemPromptOptions>,
     pub pending_tool_names: Vec<String>,
     pub restored_tool_names: HashSet<String>,
+    pub mode_default_tool_names: HashSet<String>,
     pub default_tool_modifiers: Vec<String>,
     pub uses_default_tools: bool,
     pub session_start_event: SessionStartEvent,
@@ -201,6 +203,20 @@ impl AgentSession {
         let allowlist_filters_mcp = config.allowed_tool_names.as_ref().is_some_and(|names| {
             names.is_empty() || names.iter().any(|entry| entry.starts_with("mcp__"))
         });
+        let uses_default_tools = config.uses_default_tools
+            || (config.initial_active_tool_names.is_none() && config.base_tools_override.is_none());
+        let mut mode_default_tool_names = HashSet::new();
+        if uses_default_tools {
+            let settings = config.settings_manager.lock();
+            let explicit = settings.explicit_default_tool_names(&config.default_tool_modifiers);
+            let selected = config
+                .initial_active_tool_names
+                .clone()
+                .unwrap_or_else(|| settings.get_default_tool_names());
+            mode_default_tool_names.extend(selected.into_iter().filter(|name| {
+                settings.tool_mode_defaults().contains(&name.as_str()) && !explicit.contains(name)
+            }));
+        }
         let state = State {
             is_agent_run_active: false,
             prompt_preflight_count: 0,
@@ -226,12 +242,14 @@ impl AgentSession {
             tool_prompt_snippets: IndexMap::new(),
             tool_prompt_guidelines: IndexMap::new(),
             hidden_declarations: HashSet::new(),
+            declared_tool_names: HashSet::new(),
             base_system_prompt_options: None,
             run_system_prompt_options: None,
             pending_tool_names: Vec::new(),
             restored_tool_names: HashSet::new(),
+            mode_default_tool_names,
             default_tool_modifiers: config.default_tool_modifiers,
-            uses_default_tools: config.uses_default_tools,
+            uses_default_tools,
             session_start_event: config.session_start_event.unwrap_or(SessionStartEvent {
                 reason: SessionStartReason::Startup,
                 previous_session_file: None,

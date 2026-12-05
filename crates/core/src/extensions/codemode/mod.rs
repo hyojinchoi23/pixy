@@ -6,13 +6,14 @@ use std::{path::PathBuf, sync::Arc};
 
 use crate::core::{
     extensions::{ExtensionAPI, ExtensionResult, ToolOptions},
+    settings_schema::ToolMode,
     source_info::BUILTIN_PATH_PREFIX,
     tools::ToolName,
 };
 
 use execute::{CodemodeEnv, CodemodeWorkerLimiter};
 use tool::{
-    AppendEntry, CodemodeMode, CodemodeToolOptions, GuidelinesGetter, NamespaceGetter,
+    AppendEntry, CodemodeToolOptions, GuidelinesGetter, NamespaceGetter,
     create_codemode_tool_definition,
 };
 
@@ -20,29 +21,11 @@ use tool::{
 /// scripts as `models` and defaults to `true`; `limiter` is shared by every session that passes the same one.
 #[derive(Clone, Default)]
 pub struct CodemodeExtensionOptions {
-    pub mode: Option<CodemodeMode>,
     pub inline_budget: Option<usize>,
     pub models: Option<bool>,
     pub limiter: Option<Arc<CodemodeWorkerLimiter>>,
     pub docs_path: Option<String>,
     pub env: Option<CodemodeEnv>,
-}
-
-fn read_mode(extension_api: &ExtensionAPI) -> CodemodeMode {
-    extension_api
-        .get_settings()
-        .ok()
-        .and_then(|settings| {
-            settings
-                .get("codemode")
-                .and_then(|codemode| codemode.get("mode"))
-                .map(|mode| {
-                    mode.as_str()
-                        .and_then(CodemodeMode::parse)
-                        .unwrap_or(CodemodeMode::On)
-                })
-        })
-        .unwrap_or_default()
 }
 
 fn read_inline_budget(extension_api: &ExtensionAPI) -> Option<usize> {
@@ -93,7 +76,6 @@ pub fn create_codemode_extension(
                     .collect()
             })
         };
-        let mode = options.mode;
         let inline_budget = options.inline_budget;
         let tool_options = CodemodeToolOptions {
             get_tool_namespace: Some(get_tool_namespace),
@@ -112,9 +94,14 @@ pub fn create_codemode_extension(
             }),
             models: options.models.unwrap_or(true),
             append_entry: Some(append_entry),
-            get_mode: Some({
+            get_tool_mode: Some({
                 let extension_api = extension_api.clone();
-                Arc::new(move || mode.unwrap_or_else(|| read_mode(&extension_api)))
+                Arc::new(move || {
+                    extension_api
+                        .get_settings()
+                        .map(|settings| ToolMode::from_settings(&settings))
+                        .unwrap_or_default()
+                })
             }),
             get_inline_budget: Some({
                 let extension_api = extension_api.clone();

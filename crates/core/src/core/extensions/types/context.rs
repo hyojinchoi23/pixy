@@ -379,6 +379,7 @@ pub struct ExtensionContextActions {
     pub set_system_prompt_options: Option<Action<SystemPromptOptions>>,
     pub execute_tool: Option<AsyncCallback<NestedToolRequest, AgentToolCallOutcome>>,
     pub get_callable_tools: Option<Getter<Vec<Arc<AgentTool>>>>,
+    pub get_declared_tool_names: Option<Getter<std::collections::HashSet<String>>>,
 }
 
 #[derive(Default)]

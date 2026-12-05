@@ -231,6 +231,12 @@ const fn tool_name_strings<const N: usize>(tools: [ToolName; N]) -> [&'static st
 const DEFAULT_ACTIVE_TOOLS: [ToolName; 6] = ordered_tools(ToolList::DefaultActive);
 const READ_ONLY_TOOLS: [ToolName; 4] = ordered_tools(ToolList::ReadOnly);
 pub(crate) const DEFAULT_ACTIVE_TOOL_NAMES: [&str; 6] = tool_name_strings(DEFAULT_ACTIVE_TOOLS);
+pub(crate) const DEFAULT_DIRECT_TOOL_NAMES: [&str; 4] = tool_name_strings([
+    ToolName::Read,
+    ToolName::Bash,
+    ToolName::Edit,
+    ToolName::Write,
+]);
 pub(crate) const DEFAULT_PROMPT_TOOL_NAMES: [&str; 4] =
     tool_name_strings(ordered_tools(ToolList::DefaultPrompt));
 

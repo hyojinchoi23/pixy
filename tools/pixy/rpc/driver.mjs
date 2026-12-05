@@ -87,8 +87,7 @@ function configure(caseRoot, agentDir, scenario, headers, pixy) {
 	writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(models, null, 2)}\n`);
 	const settings = { transport: "sse" };
 	if (pixy) {
-		settings.defaultTools = ["read", "bash", "edit", "write"];
-		settings.codemode = { mode: "on" };
+		settings.toolMode = "direct";
 	}
 	writeFileSync(join(agentDir, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`);
 }
