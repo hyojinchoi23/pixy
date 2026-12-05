@@ -706,7 +706,9 @@ fn keeps_default_tool_setting_order_with_a_no_op_modifier() {
         in_memory(json!({"defaultTools": ["+read"]}))
             .get_default_tools()
             .unwrap(),
-        ["read", "bash", "edit", "write", "grep", "find", "codemode"]
+        [
+            "read", "bash", "edit", "write", "grep", "find", "webfetch", "codemode"
+        ]
     );
 }
 
@@ -716,7 +718,9 @@ fn applies_tool_modifiers_to_the_default_selection() {
         in_memory(json!({"defaultTools": ["+ls", "-write"]}))
             .get_default_tools()
             .unwrap(),
-        ["read", "bash", "edit", "grep", "find", "codemode", "ls"]
+        [
+            "read", "bash", "edit", "grep", "find", "webfetch", "codemode", "ls"
+        ]
     );
     assert_eq!(
         in_memory(json!({"defaultTools": ["read", "+grep", "+read"]}))
@@ -753,7 +757,7 @@ fn applies_project_tool_modifiers_to_the_built_in_defaults_without_a_global_sett
     fixture.set_project(json!({"defaultTools": ["-codemode"]}));
     assert_eq!(
         fixture.create().get_default_tools().unwrap(),
-        ["read", "bash", "edit", "write", "grep", "find"]
+        ["read", "bash", "edit", "write", "grep", "find", "webfetch"]
     );
 }
 

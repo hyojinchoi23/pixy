@@ -197,3 +197,4 @@ mod two_writers;
 mod usage_totals;
 mod utils;
 mod virtual_models;
+mod webfetch;

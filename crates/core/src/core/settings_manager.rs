@@ -34,8 +34,17 @@ use super::{
 
 pub const CACHE_WARMING_MODES: &[&str] = &["off", "streaming", "idle"];
 pub const DEFAULT_TOOL_NAMES: &[&str] = &{
-    let [read, bash, edit, write, grep, find] = DEFAULT_ACTIVE_TOOL_NAMES;
-    [read, bash, edit, write, grep, find, CODEMODE_TOOL_NAME]
+    let [read, bash, edit, write, grep, find, webfetch] = DEFAULT_ACTIVE_TOOL_NAMES;
+    [
+        read,
+        bash,
+        edit,
+        write,
+        grep,
+        find,
+        webfetch,
+        CODEMODE_TOOL_NAME,
+    ]
 };
 
 pub fn is_tool_modifier(entry: &str) -> bool {

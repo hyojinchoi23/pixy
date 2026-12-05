@@ -378,7 +378,7 @@ index 0000000..39d6ec9
 @@ -0,0 +1 @@
 +{"openai-completions":{"chat:glm-4.7":{"id":"glm-4.7","name":"GLM-4.7","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":0.6,"output":2.2,"cacheRead":0.11,"cacheWrite":0},"contextWindow":202752,"maxTokens":131072,"compat":{"supportsStore":false,"supportsReasoningEffort":false,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5-turbo":{"id":"glm-5-turbo","name":"GLM-5-Turbo","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":1.2,"output":4,"cacheRead":0.24,"cacheWrite":0},"contextWindow":202752,"maxTokens":131072,"compat":{"supportsStore":false,"supportsReasoningEffort":false,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.2":{"id":"glm-5.2","name":"GLM-5.2","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":1.4,"output":4.4,"cacheRead":0.26,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":"none","minimal":null,"low":null,"medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.2-highspeed":{"id":"glm-5.2-highspeed","name":"GLM-5.2 Highspeed","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":"none","minimal":null,"low":null,"medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.3":{"id":"glm-5.3","name":"GLM-5.3","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":1.4,"output":4.4,"cacheRead":0.26,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.3-flash":{"id":"glm-5.3-flash","name":"GLM-5.3-Flash","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text","image"],"cost":{"input":0.15,"output":0.5,"cacheRead":0.03,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"},"chat:glm-5.3-highspeed":{"id":"glm-5.3-highspeed","name":"GLM-5.3 Highspeed","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.4":{"id":"glm-5.4","name":"GLM-5.4","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text","image"],"cost":{"input":1.4,"output":4.4,"cacheRead":0.26,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"}}}
 diff --git a/packages/coding-agent/docs/cli.md b/packages/coding-agent/docs/cli.md
-index 8308d78..117f1e0 100644
+index 8308d78..73be3b1 100644
 --- a/packages/coding-agent/docs/cli.md
 +++ b/packages/coding-agent/docs/cli.md
 @@ -129,11 +129,13 @@ See [Settings](settings.md#tools) for configuring the default tool selection.
@@ -386,7 +386,7 @@ index 8308d78..117f1e0 100644
    Starts with all built-in, extension, custom, and MCP tools disabled.
  
 -Default enabled tools are `read`, `bash`, `edit`, and `write`, unless `defaultTools` changes them. `--tools` with plain names replaces the whole selection, so name every tool you want. Like `defaultTools`, it also accepts a list of only `+name` and `-name` entries, which adds tools to or removes them from the default selection: `pi --tools +codemode,-write` keeps the other default tools, enables `codemode`, and disables `write`. These entries take exact tool names, not `*` patterns; use `--exclude-tools` to disable tools by pattern. Plain names and `+name`/`-name` entries cannot be mixed. `/reload` enables tools newly added to `defaultTools`, but a tool removed with `-name` stays removed.
-+With the default [`toolMode`](settings.md#tools) of `"codemode"`, the model sees `codemode` and calls `read`, `bash`, `edit`, `write`, `grep`, and `find` from scripts. Set `"toolMode": "direct"` to have the model call `read`, `bash`, `edit`, and `write` directly by default.
++With the default [`toolMode`](settings.md#tools) of `"codemode"`, the model sees `codemode` and calls `read`, `bash`, `edit`, `write`, `grep`, `find`, and `webfetch` from scripts. Set `"toolMode": "direct"` to have the model call `read`, `bash`, `edit`, and `write` directly by default. In direct mode, use `--tools +webfetch` to add `webfetch`.
 +
 +`--tools` with plain names replaces the selection. Like `defaultTools`, it also accepts a list of only `+name` and `-name` entries. For example, `pi --tools -write,+ls` replaces `write` with `ls` in the default selection. Modifiers take exact names. Use `--exclude-tools` for patterns. Plain names and modifiers cannot be mixed. On `/reload`, newly added tools in `defaultTools` are enabled. Changing `toolMode` between runs leaves a resumed session's recorded tool set in place unless you pass `--tools`.
  
@@ -397,16 +397,18 @@ index 8308d78..117f1e0 100644
  
  ```sh
  pi --tools read,bash,codemode,'mcp__radius__*'
-@@ -152,7 +154,7 @@ The MCP resource tools (`list_mcp_resources`, `list_mcp_resource_templates`, `re
+@@ -151,8 +153,9 @@ The MCP resource tools (`list_mcp_resources`, `list_mcp_resource_templates`, `re
+ | `grep` | Search file contents |
  | `find` | Find paths using glob patterns |
  | `ls` | List directory contents |
++| `webfetch` | Fetch an HTTP(S) page as main-content Markdown or plain text and continue at a byte offset |
  
 -Built-in extensions add two more tools. They are off by default; the MCP extension turns them on when an MCP server needs them (see [MCP](mcp.md#control-tool-exposure)). To enable them yourself, name them in `--tools` or `defaultTools`.
 +Built-in extensions provide `codemode` and `tool_search`. Only `toolMode: "codemode"` includes `codemode` in the default selection. The MCP extension can enable these tools when a server needs them. See [MCP](mcp.md#control-tool-exposure).
  
  | Built-in extension | Purpose |
  |---|---|
-@@ -161,19 +163,11 @@ Built-in extensions add two more tools. They are off by default; the MCP extensi
+@@ -161,19 +164,11 @@ Built-in extensions add two more tools. They are off by default; the MCP extensi
  
  ### Enable codemode
  
@@ -430,7 +432,7 @@ index 8308d78..117f1e0 100644
  Codemode is useful without MCP: scripts can run several tool calls in parallel, filter large output before it reaches the model, call decision models such as TypeSafe's Jev through `models.classify()` (see [Use decision models](models.md#use-decision-models)), and generate images through `models.generateImages()` (see [Use image models](models.md#use-image-models)).
  
 diff --git a/packages/coding-agent/docs/codemode.md b/packages/coding-agent/docs/codemode.md
-index 299516f..fe63bdd 100644
+index 299516f..4c4e0cc 100644
 --- a/packages/coding-agent/docs/codemode.md
 +++ b/packages/coding-agent/docs/codemode.md
 @@ -1,6 +1,6 @@
@@ -441,12 +443,13 @@ index 299516f..fe63bdd 100644
  
  ## Scripts
  
-@@ -42,14 +42,17 @@ What a call resolves to depends on the tool:
+@@ -42,14 +42,18 @@ What a call resolves to depends on the tool:
  
  - Tools with an output schema resolve to a structured value. `bash` resolves to `{ output, truncated, full_output_path?, full_output_error?, exit_code, wall_time_seconds }`, also for non-zero exit codes. Its `output` is not limited to the 2000 lines or 50KB the model sees: it holds up to 1 MiB, and longer output keeps its first and last 512 KiB around an omission marker, with `truncated` set and the full output in `full_output_path`. When the full output could not be saved (for example a full temp directory), `full_output_error` says why and `output` holds only the retained tail.
  - MCP tools resolve to their `CallToolResult`, including `isError` and `structuredContent`.
 -- `read` resolves to the file's text, or for an image to an image block `{ type: "image", data, mimeType, note }` that `image()` shows. `data` is the base64 image the model would see and `note` the text that goes with it, such as resize hints.
 +- `read` resolves to the same text shown by a direct read, or for an image to an image block `{ type: "image", data, mimeType, note }` that `image()` shows. `data` is the base64 image the model would see and `note` the text that goes with it, such as resize hints.
++- `webfetch` resolves to a string with the final URL and the page as Markdown or plain text. For HTML it selects the first `main`, `article`, or `role=main` region and falls back to the body. It omits navigation, headers, footers, and sidebars. Pass the suggested byte `offset` to continue a truncated result.
  - Other tools, such as `edit` and `write`, resolve to their text output.
  
 +Each text file line starts with its 1-based source line number and `|` (`N|`). Continuation notices and image notes have no line prefix. Use the numbered text as returned when showing or citing lines. When comparing or parsing file content in a script, strip the prefixes with `.replace(/^\d+\|/gm, "")`.
@@ -457,8 +460,8 @@ index 299516f..fe63bdd 100644
 +The `codemode` description lists tools with their TypeScript declarations, grouped by namespace (for example one MCP server). Listed declarations share a budget of 3000 estimated tokens (`codemode.inlineBudget` in [settings](settings.md#tools)). Scripts find other callable tools with `searchTools()`, `describeTool()`, `describeNamespace()`, or by filtering `ALL_TOOLS`. The description and discovery APIs include the tools' prompt guidelines.
  
 -While `codemode` is active, `codemode.mode` in [settings](settings.md#tools) decides how the other tools are presented. With `on` (default) declared tools stay declared, and their descriptions say how to call them from scripts. With `only` they are hidden from the model and listed in the `codemode` description instead, so the model calls them through scripts. Tool declarations in the `codemode` description, `describeTool()`, and `ALL_TOOLS` carry the tools' prompt guidelines, since the system prompt rules only cover declared tools.
-+- With `toolMode: "codemode"`, `codemode` is active by default and scripts can call active direct-exposure tools. Registered tools with `codemode` or `deferred` exposure are available through discovery, including tools that are also declared to the model.
-+- With `toolMode: "direct"`, scripts reach active, undeclared tools exposed to scripts. Registered tools with `codemode` or `deferred` exposure are active for scripting while they have no direct declaration. An active direct-exposure tool is also callable if a loadout hook hides its declaration. Inactive built-ins such as `grep` and `find` are unreachable. The inline description can include connected MCP tools configured for codemode exposure within the budget. MCP resource tools remain discovery-only when available to scripts.
++- With `toolMode: "codemode"`, `codemode` is active by default and scripts can call `read`, `bash`, `edit`, `write`, `grep`, `find`, and `webfetch`. Scripts can call other active direct-exposure tools as well. Registered tools with `codemode` or `deferred` exposure are available through discovery, including tools that are also declared to the model.
++- With `toolMode: "direct"`, scripts reach active, undeclared tools exposed to scripts. Registered tools with `codemode` or `deferred` exposure are active for scripting while they have no direct declaration. An active direct-exposure tool is also callable if a loadout hook hides its declaration. Inactive built-ins such as `grep`, `find`, and `webfetch` are unreachable. The inline description can include connected MCP tools configured for codemode exposure within the budget. MCP resource tools remain discovery-only when available to scripts.
  
  ## Store values
  
@@ -568,7 +571,7 @@ index e6316bb..0832b0b 100644
  See the focused examples for [models](../examples/sdk/02-custom-model.ts), [tools](../examples/sdk/05-tools.ts), [extensions](../examples/sdk/06-extensions.ts), and [full control](../examples/sdk/12-full-control.ts).
  
 diff --git a/packages/coding-agent/docs/settings.md b/packages/coding-agent/docs/settings.md
-index c9ac1e3..4d26e66 100644
+index c9ac1e3..065aa16 100644
 --- a/packages/coding-agent/docs/settings.md
 +++ b/packages/coding-agent/docs/settings.md
 @@ -2,7 +2,7 @@
@@ -587,11 +590,11 @@ index c9ac1e3..4d26e66 100644
 -| `defaultTools` | `string[]` | `read`, `bash`, `edit`, `write` | Tools enabled at startup. Plain names replace the defaults; `+name` adds a tool and `-name` removes one. An empty array disables all built-in tools but not extension or SDK tools. |
 -| `codemode.mode` | `"on"` \| `"only"` | `"on"` | How the `codemode` tool presents tools while it is active. `on`: declared tools get a note on calling them from scripts appended to their description, and `codemode` lists only tools that are not declared. `only`: `codemode` lists every tool scripts can call, and active built-in and extension tools are hidden from the model, so it reaches them through `codemode`. |
 +| `toolMode` | `"codemode"` \| `"direct"` | `"codemode"` | Chooses the default tool list and how the model calls tools. In `codemode` mode, the model calls active direct tools through scripts while `codemode` is active. In `direct` mode, the model calls declared tools directly. Invalid values warn and fall back to `"codemode"`. |
-+| `defaultTools` | `string[]` | In `codemode` mode, `read`, `bash`, `edit`, `write`, `grep`, `find`, `codemode`. In `direct` mode, `read`, `bash`, `edit`, `write`. | Tools enabled at startup. Plain names replace the defaults, `+name` adds a tool, and `-name` removes one. An empty array disables the default built-in selection while retaining extension and SDK tools. |
++| `defaultTools` | `string[]` | In `codemode` mode, `read`, `bash`, `edit`, `write`, `grep`, `find`, `webfetch`, `codemode`. In `direct` mode, `read`, `bash`, `edit`, `write`. | Tools enabled at startup. Plain names replace the defaults, `+name` adds a tool, and `-name` removes one. An empty array disables the default built-in selection while retaining extension and SDK tools. |
  | `codemode.inlineBudget` | number | `3000` | Estimated tokens (characters / 4) the `codemode` tool's description may spend on tool declarations. Tools that do not fit are left out and found with `searchTools()`. `0` lists only namespaces. |
  
 -Available built-in tools are `read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, and `ls`. `defaultTools` can also name `codemode` and `tool_search`, which built-in extensions register inactive, and other extension tools registered inactive.
-+Available built-in tools are `read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, and `ls`. `defaultTools` can also name `codemode` and `tool_search`, which are provided by built-in extensions, and other inactive extension tools.
++Available built-in tools are `read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, `ls`, and `webfetch`. `defaultTools` can also name `codemode` and `tool_search`, which are provided by built-in extensions, and other inactive extension tools.
  
 -A list of only `+name` and `-name` entries changes the inherited selection instead of replacing it. For example, this enables `codemode` next to the default tools:
 +To use the four direct tools by default, set:
@@ -604,7 +607,7 @@ index c9ac1e3..4d26e66 100644
  ```
  
 -This replaces `bash` with `powershell` and enables `grep`: `["-bash", "+powershell", "+grep"]`. Project settings apply on top of user settings: a project list with only `+name` and `-name` entries changes the user's selection, and a project list with a plain name replaces it. In one list, plain names form the selection, and `+name` and `-name` then apply in order.
-+Only `codemode` mode includes `codemode` in the default selection. In `direct` mode, MCP can activate it alongside the four tools when a server uses codemode exposure. Scripts reach active, undeclared tools exposed to scripts. Registered tools with `codemode` or `deferred` exposure are active for scripting while they have no direct declaration. An active direct-exposure tool also stays callable from scripts if an extension hides its declaration. Inactive built-ins such as `grep` and `find` are unreachable.
++Only `codemode` mode includes `codemode` in the default selection. In `direct` mode, MCP can activate it alongside the four tools when a server uses codemode exposure. Scripts reach active, undeclared tools exposed to scripts. Registered tools with `codemode` or `deferred` exposure are active for scripting while they have no direct declaration. An active direct-exposure tool also stays callable from scripts if an extension hides its declaration. Inactive built-ins such as `grep`, `find`, and `webfetch` are unreachable.
  
 -`/reload` enables tools newly added to `defaultTools`. It does not disable tools removed from it or re-enable unchanged tools you turned off. `--tools` with plain names, `--no-tools`, and `--no-builtin-tools` override `defaultTools`, also on reload.
 +In `codemode` mode, removing `codemode` with `"defaultTools": ["-codemode"]` or `--tools -codemode` changes the initial selection, and MCP auto-enable adds it back when a configured server uses codemode exposure. Set `"toolMode": "direct"` to leave it out of the defaults, and set `"autoEnableCodemode": false` beside `mcpServers` to prevent MCP auto-enable. A CLI invocation can also exclude it with `--exclude-tools codemode` or an explicit `--tools` list that omits it.

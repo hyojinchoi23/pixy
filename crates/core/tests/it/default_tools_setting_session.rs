@@ -185,7 +185,9 @@ async fn reloads_direct_to_the_fresh_codemode_tool_set() {
     assert_mode_reload_matches_fresh(
         "direct",
         "codemode",
-        &["bash", "codemode", "edit", "find", "grep", "read", "write"],
+        &[
+            "bash", "codemode", "edit", "find", "grep", "read", "webfetch", "write",
+        ],
     )
     .await;
 }
@@ -236,9 +238,11 @@ async fn activates_only_tools_newly_added_to_default_tools() {
     let session = file_session(&setup, ToolOptions::default()).await;
     assert_eq!(
         session.get_active_tool_names(),
-        strings(&["read", "bash", "edit", "write", "grep", "find"])
+        strings(&["read", "bash", "edit", "write", "grep", "find", "webfetch"])
     );
-    session.set_active_tools_by_name(&strings(&["read", "edit", "write", "grep", "find"]));
+    session.set_active_tools_by_name(&strings(&[
+        "read", "edit", "write", "grep", "find", "webfetch",
+    ]));
 
     write_settings(&setup, json!({"defaultTools": ["+inactive_tool", "+ls"]}));
     session.reload(ReloadOptions::default()).await.unwrap();
@@ -251,6 +255,7 @@ async fn activates_only_tools_newly_added_to_default_tools() {
             "inactive_tool",
             "ls",
             "read",
+            "webfetch",
             "write"
         ])
     );
@@ -266,6 +271,7 @@ async fn activates_only_tools_newly_added_to_default_tools() {
             "inactive_tool",
             "ls",
             "read",
+            "webfetch",
             "write"
         ])
     );
@@ -341,7 +347,15 @@ async fn keeps_explicit_tool_options_on_reload() {
     excluded.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(excluded.get_active_tool_names()),
-        strings(&["bash", "edit", "find", "inactive_tool", "read", "write"])
+        strings(&[
+            "bash",
+            "edit",
+            "find",
+            "inactive_tool",
+            "read",
+            "webfetch",
+            "write"
+        ])
     );
     excluded.dispose();
 }
@@ -588,6 +602,7 @@ async fn uses_the_default_tools_when_the_transcript_records_no_loadout() {
             "find",
             "grep",
             "read",
+            "webfetch",
             "write"
         ])
     );
@@ -624,7 +639,15 @@ async fn activates_an_inactive_extension_tool_with_plus_name() {
 
     assert_eq!(
         sorted(session.get_active_tool_names()),
-        strings(&["bash", "edit", "find", "grep", "inactive_tool", "read"])
+        strings(&[
+            "bash",
+            "edit",
+            "find",
+            "grep",
+            "inactive_tool",
+            "read",
+            "webfetch"
+        ])
     );
     session.dispose();
 }
@@ -691,7 +714,8 @@ async fn applies_plus_and_minus_name_tool_options_to_the_default_selection() {
             "grep",
             "inactive_tool",
             "ls",
-            "read"
+            "read",
+            "webfetch"
         ])
     );
     session.dispose();

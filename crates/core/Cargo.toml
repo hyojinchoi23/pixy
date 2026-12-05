@@ -49,6 +49,8 @@ tempfile = "3"
 unicode-normalization = "=0.1.25"
 uuid = { version = "1", features = ["v4", "v7"] }
 url = "2"
+htmd = "0.7"
+scraper = "0.29"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

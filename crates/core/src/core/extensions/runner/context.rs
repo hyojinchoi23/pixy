@@ -183,6 +183,10 @@ impl ExtensionContext {
         Ok(self.runner()?.inner.environment.clone())
     }
 
+    pub(crate) fn settings(&self) -> ExtensionResult<Settings> {
+        Ok(self.core()?.actions.get_settings.as_ref().ok_or(UNBOUND)?())
+    }
+
     pub fn home_dir(&self) -> ExtensionResult<PathBuf> {
         Ok(self.runner()?.inner.environment.home_dir().to_owned())
     }
@@ -634,13 +638,7 @@ impl ExtensionAPI {
     }
 
     pub fn get_settings(&self) -> ExtensionResult<Settings> {
-        Ok(self
-            .context()?
-            .core()?
-            .actions
-            .get_settings
-            .as_ref()
-            .ok_or(UNBOUND)?())
+        self.context()?.settings()
     }
 
     pub fn set_active_tools(&self, names: Vec<String>) -> ExtensionResult<()> {

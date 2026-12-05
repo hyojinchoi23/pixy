@@ -350,7 +350,9 @@ fn apply_settings(harness: &Harness, value: Value) {
 #[tokio::test]
 async fn declares_initial_tools_from_defaults_and_cli_overrides() {
     let direct = ["read", "bash", "edit", "write"];
-    let enabled = ["read", "bash", "edit", "write", "grep", "find", "codemode"];
+    let enabled = [
+        "read", "bash", "edit", "write", "grep", "find", "webfetch", "codemode",
+    ];
     let environment = SessionEnvironment::new("/", "/", |_| None);
     for (args, config, active, declared) in [
         (&[][..], json!({}), enabled.as_slice(), &["codemode"][..]),
@@ -379,10 +381,22 @@ async fn declares_initial_tools_from_defaults_and_cli_overrides() {
             direct.as_slice(),
         ),
         (
+            &["--tools", "webfetch,codemode"],
+            json!({}),
+            &["webfetch", "codemode"],
+            &["codemode"],
+        ),
+        (
+            &[],
+            json!({"defaultTools": ["webfetch", "codemode"]}),
+            &["webfetch", "codemode"],
+            &["codemode"],
+        ),
+        (
             &[],
             json!({"extensions": ["-builtin:codemode"]}),
-            &enabled[..6],
-            &enabled[..6],
+            &enabled[..7],
+            &enabled[..7],
         ),
         (
             &[],
@@ -451,6 +465,74 @@ async fn declares_initial_tools_from_defaults_and_cli_overrides() {
         assert_eq!(seen.tools.lock()[0], names(declared));
         assert_eq!(harness.session.get_active_tool_names(), names(active));
     }
+}
+
+#[tokio::test]
+async fn exposes_webfetch_to_codemode_only_when_enabled() {
+    let harness = create_harness(HarnessOptions {
+        extension_factories: vec![factory(create_codemode_extension(Default::default()))],
+        uses_default_tools: true,
+        settings: Some(settings(json!({"defaultTools": ["codemode"]}))),
+        ..Default::default()
+    })
+    .await;
+    harness
+        .session
+        .bind_extensions(ExtensionBindings::default())
+        .await;
+    assert!(
+        !harness
+            .session
+            .get_active_tool_names()
+            .contains(&"webfetch".to_owned())
+    );
+    assert!(!description(&harness, "codemode").contains("### `webfetch`"));
+    harness
+        .session
+        .set_active_tools_by_name(&names(&["webfetch", "codemode"]));
+    assert!(description(&harness, "codemode").contains("### `webfetch`"));
+
+    harness.set_responses(vec![
+        tool_use(r#"try { await tools.webfetch({url: "file:///tmp/fixture"}) } catch (error) { text(error.message) }"#),
+        faux_assistant_message("done", Default::default()).into(),
+    ]);
+    harness
+        .session
+        .prompt("fetch", PromptOptions::default())
+        .await
+        .unwrap();
+    assert!(result_text(&codemode_result(&harness)).contains("Invalid webfetch URL"));
+}
+
+#[tokio::test]
+async fn default_codemode_exposes_webfetch_and_default_direct_omits_it() {
+    let codemode = create_harness(HarnessOptions {
+        extension_factories: vec![factory(create_codemode_extension(Default::default()))],
+        uses_default_tools: true,
+        ..Default::default()
+    })
+    .await;
+    codemode
+        .session
+        .bind_extensions(ExtensionBindings::default())
+        .await;
+    assert!(description(&codemode, "codemode").contains("### `webfetch`"));
+
+    let direct = create_harness(HarnessOptions {
+        extension_factories: vec![factory(create_codemode_extension(Default::default()))],
+        uses_default_tools: true,
+        settings: Some(settings(json!({"toolMode": "direct"}))),
+        ..Default::default()
+    })
+    .await;
+    direct
+        .session
+        .bind_extensions(ExtensionBindings::default())
+        .await;
+    assert_eq!(
+        direct.session.get_active_tool_names(),
+        names(&["read", "bash", "edit", "write"])
+    );
 }
 
 #[tokio::test]

@@ -192,7 +192,7 @@ async fn declares_the_prompt_and_tools_once_and_reuses_them_across_resume() {
     assert_eq!(sections, ["preamble", "tools", "rules", "docs", "cwd"]);
     assert_eq!(
         names(&head["toolsAdded"]),
-        ["read", "bash", "edit", "write", "grep", "find"]
+        ["read", "bash", "edit", "write", "grep", "find", "webfetch"]
     );
     assert_eq!(text_of(head), harness.session.system_prompt());
 }

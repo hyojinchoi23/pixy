@@ -1,0 +1,115 @@
+use std::{sync::Arc, time::Duration};
+
+use pixy_agent::types::ToolExecution;
+use pixy_ai::types::InputContent;
+use serde_json::json;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
+
+use crate::session_support::{HarnessOptions, create_harness};
+
+#[tokio::test]
+async fn fetches_and_checks_redirects_status_and_body_limits() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    let waiting = Arc::new(tokio::sync::Notify::new());
+    let timeout_started = waiting.clone();
+    let server_task = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = server.accept().await {
+            let timeout_started = timeout_started.clone();
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                let mut buffer = [0; 1024];
+                while !request.ends_with(b"\r\n\r\n") {
+                    let count = stream.read(&mut buffer).await.unwrap();
+                    if count == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&buffer[..count]);
+                }
+                let request = std::str::from_utf8(&request).unwrap();
+                let mut start_line = request.split_whitespace();
+                assert_eq!(start_line.next(), Some("GET"));
+                let path = start_line.next().unwrap();
+                let (status, headers, body) = match path {
+                    "/start" => ("302 Found", "Location: /docs/final\r\n".to_owned(), String::new()),
+                    "/bad-redirect" => ("302 Found", "Location: ftp://example.test/fixture\r\n".to_owned(), String::new()),
+                    "/docs/final" => (
+                        "200 OK",
+                        "Content-Type: text/html\r\n".to_owned(),
+                        "<title>Test page</title><header>Outside</header><main><nav>Menu</nav><a href='next'>Next</a></main>".to_owned(),
+                    ),
+                    "/declared-too-large" => (
+                        "200 OK",
+                        "Content-Type: text/plain\r\nContent-Length: 5242881\r\n".to_owned(),
+                        String::new(),
+                    ),
+                    "/stream-too-large" => (
+                        "200 OK",
+                        "Content-Type: text/plain\r\n".to_owned(),
+                        "a".repeat(5242881),
+                    ),
+                    "/timeout" => {
+                        timeout_started.notify_one();
+                        tokio::time::sleep(Duration::from_secs(60)).await;
+                        ("200 OK", "Content-Type: text/plain\r\n".to_owned(), String::new())
+                    }
+                    _ => ("404 Not Found", String::new(), String::new()),
+                };
+                let head = format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n");
+                if stream.write_all(head.as_bytes()).await.is_ok() {
+                    let _ = stream.write_all(body.as_bytes()).await;
+                }
+            });
+        }
+    });
+
+    let harness = create_harness(HarnessOptions {
+        initial_active_tool_names: Some(vec!["webfetch".to_owned()]),
+        ..Default::default()
+    })
+    .await;
+    let state = harness.session.state();
+    let tool = state
+        .tools
+        .iter()
+        .find(|tool| tool.declaration().name == "webfetch")
+        .unwrap();
+    let fetch = |path: &str| {
+        (tool.execute)(ToolExecution {
+            tool_call_id: "fetch".to_owned(),
+            args: json!({"url": format!("{origin}{path}")}),
+            signal: None,
+            on_update: Arc::new(|_| {}),
+        })
+    };
+    let result = fetch("/start").await.unwrap();
+    let expected =
+        format!("URL: {origin}/docs/final\nTitle: Test page\n\n[Next]({origin}/docs/next)");
+    let Some([InputContent::Text(direct)]) = result.content.as_deref() else {
+        panic!("expected a single text result");
+    };
+    assert_eq!(direct.text, expected);
+    for (path, message) in [
+        ("/missing", "HTTP 404 Not Found"),
+        ("/declared-too-large", "too large"),
+        ("/stream-too-large", "too large"),
+        ("/bad-redirect", "Invalid webfetch URL"),
+    ] {
+        let error = fetch(path).await.unwrap_err();
+        assert!(error.message.contains(message), "{path}: {error}");
+    }
+    let (timeout, ()) = tokio::join!(fetch("/timeout"), async {
+        waiting.notified().await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(31)).await;
+    });
+    assert!(timeout.unwrap_err().message.contains("timed out"));
+    tokio::time::resume();
+    server_task.abort();
+    server_task.await.unwrap_err();
+    let error = fetch("/start").await.unwrap_err();
+    assert!(error.message.starts_with("Webfetch network failure:"));
+}

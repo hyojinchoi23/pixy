@@ -135,7 +135,7 @@ async fn sends_default_builtin_tools_to_the_model_in_order() {
 
     assert_eq!(
         *request_tools.lock(),
-        ["read", "bash", "edit", "write", "grep", "find"]
+        ["read", "bash", "edit", "write", "grep", "find", "webfetch"]
     );
 }
 
@@ -352,7 +352,9 @@ async fn selects_codemode_by_default_and_tool_search_when_named() {
     assert!(all.iter().any(|name| name == "tool_search"), "{all:?}");
     assert_eq!(
         plain.session.get_active_tool_names(),
-        ["read", "bash", "edit", "write", "grep", "find", "codemode"]
+        [
+            "read", "bash", "edit", "write", "grep", "find", "webfetch", "codemode"
+        ]
     );
 
     let allowed = create_harness(HarnessOptions {

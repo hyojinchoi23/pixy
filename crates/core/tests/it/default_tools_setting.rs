@@ -62,6 +62,7 @@ fn uses_the_configured_list_as_the_initial_built_in_selection() {
             "ls",
             "powershell",
             "read",
+            "webfetch",
             "write"
         ])
     );
@@ -163,6 +164,7 @@ fn applies_through_service_based_session_creation() {
             "ls",
             "powershell",
             "read",
+            "webfetch",
             "write"
         ])
     );
@@ -182,7 +184,16 @@ fn applies_plus_and_minus_modifiers_to_the_default_selection() {
 
     assert_eq!(
         session.get_active_tool_names(),
-        strings(&["read", "bash", "edit", "grep", "find", "powershell", "ls"])
+        strings(&[
+            "read",
+            "bash",
+            "edit",
+            "grep",
+            "find",
+            "webfetch",
+            "powershell",
+            "ls"
+        ])
     );
 }
 
