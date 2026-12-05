@@ -569,6 +569,15 @@ impl ExtensionAPI {
             .ok_or(UNBOUND)?((custom_type.into(), data))
     }
 
+    pub fn append_usage(&self, record: UsageRecord) -> ExtensionResult<()> {
+        self.context()?
+            .core()?
+            .actions
+            .append_usage
+            .as_ref()
+            .ok_or(UNBOUND)?(record)
+    }
+
     pub fn set_session_name(&self, name: impl Into<String>) -> ExtensionResult<()> {
         self.context()?
             .core()?

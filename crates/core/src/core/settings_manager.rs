@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     config::{expand_tilde_path, get_agent_dir},
+    extensions::codemode::tool::CODEMODE_TOOL_NAME,
     utils::{
         json::stringify_object,
         paths::resolve_path,
@@ -32,7 +33,10 @@ use super::{
 };
 
 pub const CACHE_WARMING_MODES: &[&str] = &["off", "streaming", "idle"];
-pub const DEFAULT_TOOL_NAMES: &[&str] = &DEFAULT_ACTIVE_TOOL_NAMES;
+pub const DEFAULT_TOOL_NAMES: &[&str] = &{
+    let [read, bash, edit, write, grep, find] = DEFAULT_ACTIVE_TOOL_NAMES;
+    [read, bash, edit, write, grep, find, CODEMODE_TOOL_NAME]
+};
 
 pub fn is_tool_modifier(entry: &str) -> bool {
     entry.starts_with(['+', '-'])

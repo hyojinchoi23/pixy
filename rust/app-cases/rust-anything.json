@@ -62,6 +62,7 @@
     "edge-auth-check-missing",
     "edge-auth-check-args",
     "edge-auth-print-api-key",
+    "edge-auth-print-api-key-model-config",
     "edge-auth-logout-unknown",
     "edge-mcp-list",
     "edge-print-file-arg",

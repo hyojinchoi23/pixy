@@ -9,11 +9,11 @@ use serde_json::{Map, Value};
 
 use crate::core::{
     extensions::{
-        AppendEntryAction, CompactOptions, CoreBindings, CustomMessage, ExtensionActions,
-        ExtensionContextActions, MessageContent, NestedToolRequest, ProviderActions,
-        RegisterNativeProvider, RegisterProvider, RegisterVirtualModel, RegisteredTool,
-        ResourcesDiscoverEvent, SendMessageOptions, SendUserMessageOptions, SessionStartEvent,
-        SlashCommandInfo, UnregisterProvider, UnregisterVirtualModel,
+        AppendEntryAction, AppendUsageAction, CompactOptions, CoreBindings, CustomMessage,
+        ExtensionActions, ExtensionContextActions, MessageContent, NestedToolRequest,
+        ProviderActions, RegisterNativeProvider, RegisterProvider, RegisterVirtualModel,
+        RegisteredTool, ResourcesDiscoverEvent, SendMessageOptions, SendUserMessageOptions,
+        SessionStartEvent, SlashCommandInfo, UnregisterProvider, UnregisterVirtualModel,
     },
     model_registry::ModelRegistry,
     model_runtime::{SharedRefreshOptions, VirtualRoute, refresh_shared},
@@ -237,6 +237,25 @@ impl Inner {
             Ok(())
         });
         let w = weak.clone();
+        let append_usage: AppendUsageAction = Arc::new(move |record| {
+            let inner = w
+                .upgrade()
+                .ok_or_else(|| "The session is no longer running".to_owned())?;
+            let entry = inner
+                .session_manager
+                .lock()
+                .append_usage(
+                    &record.kind,
+                    &record.provider,
+                    &record.model,
+                    &record.usage,
+                    record.note.as_deref(),
+                )
+                .map_err(|error| error.to_string())?;
+            inner.emit(AgentSessionEvent::EntryAppended { entry });
+            Ok(())
+        });
+        let w = weak.clone();
         let set_session_name: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |name| {
             if let Some(session) = session(&w) {
                 session.set_session_name(&name);
@@ -387,6 +406,7 @@ impl Inner {
             send_message: Some(send_message),
             send_user_message: Some(send_user_message),
             append_entry: Some(append_entry),
+            append_usage: Some(append_usage),
             set_session_name: Some(set_session_name),
             get_session_name: Some(get_session_name),
             set_label: Some(set_label),

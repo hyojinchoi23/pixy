@@ -13,7 +13,7 @@ use pixy_ai::{
 use crate::core::{
     extensions::{RegisteredTool, ToolDefinition, ToolExposure, ToolLoadout},
     mcp_servers::is_mcp_tool_name,
-    settings_manager::apply_tool_modifiers,
+    settings_manager::{DEFAULT_TOOL_NAMES, apply_tool_modifiers},
     source_info::{
         BUILTIN_PATH_PREFIX, SourceInfo, SyntheticSourceOptions, create_synthetic_source_info,
         get_synthetic_path_source,
@@ -23,10 +23,7 @@ use crate::core::{
         build_normalized_system_prompt_sections, diff_system_prompt_sections,
         normalize_build_system_prompt_options,
     },
-    tools::{
-        BashToolOptions, DEFAULT_ACTIVE_TOOL_NAMES, ReadToolOptions, ToolsOptions,
-        create_all_tool_definitions,
-    },
+    tools::{BashToolOptions, ReadToolOptions, ToolsOptions, create_all_tool_definitions},
 };
 use crate::extensions::tool_search::tool::TOOL_SEARCH_TOOL_NAME;
 
@@ -590,7 +587,11 @@ impl Inner {
         };
         let default_active: Vec<String> = match &self.base_tools_override {
             Some(override_tools) => override_tools.keys().cloned().collect(),
-            None => DEFAULT_ACTIVE_TOOL_NAMES.map(str::to_owned).into(),
+            None => DEFAULT_TOOL_NAMES
+                .iter()
+                .copied()
+                .map(str::to_owned)
+                .collect(),
         };
         self.state.lock().base_tool_definitions = definitions;
         self.bind_extension_core().await;

@@ -42,9 +42,7 @@ jobs:
           npm run build:offline
 
       - name: codebase checks
-        run: |
-          node tools/pixy/checks/codebase.mjs
-          node --test tools/pixy/app-replay/*.test.mjs
+        run: node tools/pixy/checks/codebase.mjs
 
       - name: rust crates (clippy, test)
         timeout-minutes: 45

@@ -484,6 +484,15 @@ fn extension_call(shared: &Arc<ExtShared>, name: &str, arg: Value) -> Reply {
             api.append_entry(required_text(&arg, "customType")?, data)?;
             Ok(Value::Null)
         }
+        identity::EXTENSION_BRIDGE_APPEND_USAGE => {
+            if !arg.is_object() || !arg["usage"].is_object() || !arg["usage"]["cost"].is_object() {
+                return Err(
+                    "Invalid usage record: expected record, usage, and cost objects".into(),
+                );
+            }
+            api.append_usage(decode(arg, "usage record")?)?;
+            Ok(Value::Null)
+        }
         identity::EXTENSION_BRIDGE_SET_SESSION_NAME => {
             api.set_session_name(arg.as_str().unwrap_or_default())?;
             Ok(Value::Null)

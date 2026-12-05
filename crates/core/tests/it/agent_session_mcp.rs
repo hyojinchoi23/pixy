@@ -8,12 +8,18 @@ use pixy_ai::{
         FauxAssistantMessageOptions, FauxResponseStep, faux_assistant_message, faux_tool_call,
     },
     types::{InputContent, Message, StopReason, ToolResultMessage},
+    utils::transcript::get_current_tools,
 };
 use pixy_core::{
+    cli::args::parse_args,
     core::{
         agent_session::{ExtensionBindings, PromptOptions},
         extensions::{ExtensionMode, ExtensionUIContext, NotificationLevel},
         mcp_servers::{is_mcp_tool_name, validate_mcp_server_config},
+        sdk::{ToolSelectionOptions, resolve_tool_selection},
+        session_environment::SessionEnvironment,
+        settings_manager::SettingsManager,
+        settings_schema::Settings,
     },
     extensions::{
         codemode::create_codemode_extension,
@@ -41,7 +47,10 @@ use pixy_mcp::{
 };
 use serde_json::{Value, json};
 
-use crate::session_support::{Harness, HarnessOptions, create_harness, factory};
+use crate::{
+    agent_session_compaction::settings,
+    session_support::{Harness, HarnessOptions, create_harness, factory},
+};
 
 const TINY_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 const SLOW_RESOURCE_SERVER: &str = "slow";
@@ -513,6 +522,7 @@ async fn manager_menu_shows_tools_changes_exposure_signs_out_and_reconnects() {
 #[derive(Default)]
 struct SetupOptions {
     auto_enable_codemode: Option<bool>,
+    settings: Option<Settings>,
     built_in_tools: Option<Vec<String>>,
     allowed_tool_names: Option<Vec<String>>,
     excluded_tool_names: Option<Vec<String>>,
@@ -554,11 +564,14 @@ fn tool_names(harness: &Harness) -> Vec<String> {
         .collect()
 }
 
-async fn setup(exposure: &str, options: SetupOptions) -> Mcp {
+async fn setup<'a>(exposure: impl Into<Option<&'a str>>, options: SetupOptions) -> Mcp {
     let calls: Arc<Mutex<Vec<String>>> = Arc::default();
     let servers: Arc<Mutex<Vec<InMemoryTransport>>> = Arc::default();
     let notifications: Arc<Mutex<Vec<String>>> = Arc::default();
-    let mut config = json!({ "url": "http://unused.invalid", "exposure": exposure });
+    let mut config = json!({ "url": "http://unused.invalid" });
+    if let Some(exposure) = exposure.into() {
+        config["exposure"] = json!(exposure);
+    }
     if let Some(tool_exposure) = &options.tool_exposure {
         config["toolExposure"] = tool_exposure.clone();
     }
@@ -626,6 +639,7 @@ async fn setup(exposure: &str, options: SetupOptions) -> Mcp {
         excluded_tool_names: options.excluded_tool_names.clone(),
         session_manager: options.session_manager.clone(),
         extension_factories,
+        settings: options.settings,
         ..Default::default()
     })
     .await;
@@ -845,6 +859,62 @@ async fn lets_tool_search_declare_unnamed_mcp_tools_when_tools_names_it() {
         mcp.harness.session.get_active_tool_names(),
         ["tool_search", "mcp__docs__search"]
     );
+}
+
+#[tokio::test]
+async fn mcp_auto_enables_codemode_unless_an_explicit_tools_list_excludes_it() {
+    let direct = ["read", "bash", "edit", "write"];
+    let environment = SessionEnvironment::new("/", "/", |_| None);
+    for (args, config, declared) in [
+        (&[][..], json!({"defaultTools": direct}), &["codemode"][..]),
+        (
+            &[],
+            json!({"defaultTools": direct, "codemode": {"mode": "on"}}),
+            &["read", "bash", "edit", "write", "codemode"][..],
+        ),
+        (
+            &["--tools", "read,bash,edit,write"][..],
+            json!({"defaultTools": direct}),
+            direct.as_slice(),
+        ),
+    ] {
+        let config = settings(config);
+        let selection = resolve_tool_selection(
+            &SettingsManager::in_memory(&environment, config.clone(), Default::default()),
+            &ToolSelectionOptions {
+                tools: parse_args(args).tools,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mcp = setup(
+            None,
+            SetupOptions {
+                built_in_tools: Some(selection.initial_active_tool_names),
+                allowed_tool_names: selection.allowed_tool_names,
+                settings: Some(config),
+                ..Default::default()
+            },
+        )
+        .await;
+        let first_request = Arc::new(Mutex::new(Vec::new()));
+        mcp.harness.set_responses(vec![FauxResponseStep::Factory({
+            let first_request = first_request.clone();
+            Arc::new(move |request| {
+                let first_request = first_request.clone();
+                async move {
+                    *first_request.lock() = get_current_tools(request.context.messages.iter())
+                        .iter()
+                        .map(|tool| tool.name.clone())
+                        .collect();
+                    Ok(faux_assistant_message("ok", Default::default()))
+                }
+                .boxed()
+            })
+        })]);
+        prompt(&mcp.harness, "first").await;
+        assert_eq!(*first_request.lock(), declared);
+    }
 }
 
 #[tokio::test]
@@ -2476,6 +2546,11 @@ async fn does_not_declare_unnamed_mcp_tools_restored_from_the_transcript() {
 #[tokio::test]
 async fn tells_scripts_what_directly_exposed_mcp_tools_resolve_to() {
     let mcp = setup("direct", SetupOptions::default()).await;
+    mcp.harness
+        .session
+        .settings_manager()
+        .lock()
+        .apply_overrides(&settings(json!({ "codemode": { "mode": "on" } })));
     let mut names = mcp.harness.session.get_active_tool_names();
     names.push("codemode".to_owned());
     mcp.harness.session.set_active_tools_by_name(&names);

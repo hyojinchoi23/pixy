@@ -153,22 +153,38 @@ async fn activates_only_tools_newly_added_to_default_tools() {
     let session = file_session(&setup, ToolOptions::default()).await;
     assert_eq!(
         session.get_active_tool_names(),
-        strings(&["read", "bash", "edit", "write"])
+        strings(&["read", "bash", "edit", "write", "grep", "find"])
     );
-    session.set_active_tools_by_name(&strings(&["read", "edit", "write"]));
+    session.set_active_tools_by_name(&strings(&["read", "edit", "write", "grep", "find"]));
 
-    write_settings(&setup, json!({"defaultTools": ["+inactive_tool", "+grep"]}));
+    write_settings(&setup, json!({"defaultTools": ["+inactive_tool", "+ls"]}));
     session.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(session.get_active_tool_names()),
-        strings(&["edit", "grep", "inactive_tool", "read", "write"])
+        strings(&[
+            "edit",
+            "find",
+            "grep",
+            "inactive_tool",
+            "ls",
+            "read",
+            "write"
+        ])
     );
 
     write_settings(&setup, json!({"defaultTools": ["-read"]}));
     session.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(session.get_active_tool_names()),
-        strings(&["edit", "grep", "inactive_tool", "read", "write"])
+        strings(&[
+            "edit",
+            "find",
+            "grep",
+            "inactive_tool",
+            "ls",
+            "read",
+            "write"
+        ])
     );
     session.dispose();
 }
@@ -242,7 +258,7 @@ async fn keeps_explicit_tool_options_on_reload() {
     excluded.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(excluded.get_active_tool_names()),
-        strings(&["bash", "edit", "inactive_tool", "read", "write"])
+        strings(&["bash", "edit", "find", "inactive_tool", "read", "write"])
     );
     excluded.dispose();
 }
@@ -482,7 +498,15 @@ async fn uses_the_default_tools_when_the_transcript_records_no_loadout() {
     let session = resume(&setup, manager, ToolOptions::default()).await;
     assert_eq!(
         sorted(session.get_active_tool_names()),
-        strings(&["active_tool", "bash", "edit", "read", "write"])
+        strings(&[
+            "active_tool",
+            "bash",
+            "edit",
+            "find",
+            "grep",
+            "read",
+            "write"
+        ])
     );
     session.dispose();
 }
@@ -517,7 +541,7 @@ async fn activates_an_inactive_extension_tool_with_plus_name() {
 
     assert_eq!(
         sorted(session.get_active_tool_names()),
-        strings(&["bash", "edit", "inactive_tool", "read"])
+        strings(&["bash", "edit", "find", "grep", "inactive_tool", "read"])
     );
     session.dispose();
 }
@@ -566,7 +590,7 @@ async fn applies_plus_and_minus_name_tool_options_to_the_default_selection() {
     let setup = setup();
     let session = default_tools_session(
         &setup,
-        &["+grep"],
+        &["+ls"],
         ToolOptions {
             tools: Some(strings(&["+inactive_tool", "-write"])),
             ..Default::default()
@@ -580,8 +604,10 @@ async fn applies_plus_and_minus_name_tool_options_to_the_default_selection() {
             "active_tool",
             "bash",
             "edit",
+            "find",
             "grep",
             "inactive_tool",
+            "ls",
             "read"
         ])
     );

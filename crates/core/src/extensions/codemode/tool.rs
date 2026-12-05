@@ -22,6 +22,7 @@ use crate::core::{
         ToolReach,
     },
     settings_defaults,
+    tools::ToolName,
 };
 
 use crate::utils::text::trim_js as js_trim;
@@ -43,8 +44,8 @@ pub struct CodemodeStoreEntryData {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CodemodeMode {
-    #[default]
     On,
+    #[default]
     Only,
 }
 
@@ -99,6 +100,7 @@ pub type AppendEntry =
 pub struct CodemodeToolOptions {
     pub get_tool_namespace: Option<NamespaceGetter>,
     pub get_tool_guidelines: Option<GuidelinesGetter>,
+    pub has_builtin_read: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub models: bool,
     pub append_entry: Option<AppendEntry>,
     pub get_mode: Option<Arc<dyn Fn() -> CodemodeMode + Send + Sync>>,
@@ -109,6 +111,10 @@ pub struct CodemodeToolOptions {
 }
 
 impl CodemodeToolOptions {
+    pub(super) fn is_builtin_read(&self, name: &str) -> bool {
+        name == ToolName::Read.as_str() && self.has_builtin_read.as_ref().is_some_and(|get| get())
+    }
+
     pub fn docs_path(&self) -> &str {
         self.docs_path.as_deref().unwrap_or(DEFAULT_DOCS_PATH)
     }
@@ -249,6 +255,7 @@ pub struct CodemodeDescriptionOptions {
     pub guidelines: HashMap<String, Vec<String>>,
     pub inline_budget: Option<usize>,
     pub docs_path: Option<String>,
+    pub builtin_read_callable: bool,
 }
 
 fn render_tool_section(declaration: &CodemodeDeclaration) -> String {
@@ -374,6 +381,12 @@ pub fn create_codemode_description(
         DESCRIPTION_INTRO.to_owned(),
         describe_globals(options.models, docs_path),
     ];
+    if options.builtin_read_callable {
+        sections.push(
+            r#"`tools.read` returns text whose every line starts with its 1-based line number and `|` (`N|`). Show or cite lines from that text as is and use those numbers; only in code that compares or parses file content, strip the prefixes first with `.replace(/^\d+\|/gm, "")`."#
+                .to_owned(),
+        );
+    }
     if declarations.is_empty() {
         return sections.join("\n\n");
     }
@@ -546,6 +559,7 @@ fn prepare_codemode_loadout(
         .filter(|tool| tool.name() != CODEMODE_TOOL_NAME)
         .collect();
     let callable_names: HashSet<&str> = callable.iter().map(|tool| tool.name()).collect();
+    let declared_names: HashSet<&str> = loadout.declared.iter().map(|tool| tool.name()).collect();
     let mut descriptions: IndexMap<String, String> = IndexMap::new();
     if mode == CodemodeMode::On {
         for tool in &loadout.declared {
@@ -557,15 +571,11 @@ fn prepare_codemode_loadout(
             }
         }
     }
-    let listed: Vec<&Arc<ToolDefinition>> = if mode == CodemodeMode::Only {
-        callable.clone()
-    } else {
-        callable
-            .iter()
-            .copied()
-            .filter(|tool| !is_direct(tool.name()))
-            .collect()
-    };
+    let listed: Vec<&Arc<ToolDefinition>> = callable
+        .iter()
+        .copied()
+        .filter(|tool| mode == CodemodeMode::Only || !is_direct(tool.name()))
+        .collect();
     let namespaces: HashMap<String, ToolNamespace> = listed
         .iter()
         .filter_map(|tool| {
@@ -613,10 +623,12 @@ fn prepare_codemode_loadout(
                         .unwrap_or(DEFAULT_CODEMODE_INLINE_BUDGET),
                 ),
                 docs_path: options.docs_path.clone(),
+                builtin_read_callable: callable
+                    .iter()
+                    .any(|tool| options.is_builtin_read(tool.name())),
             },
         ),
     );
-    let declared_names: HashSet<&str> = loadout.declared.iter().map(|tool| tool.name()).collect();
     ToolLoadoutChanges {
         descriptions,
         hidden_declarations: if mode == CodemodeMode::Only {

@@ -2,11 +2,13 @@ pub mod execute;
 pub mod renderer;
 pub mod tool;
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
-use serde_json::Value;
-
-use crate::core::extensions::{ExtensionAPI, ExtensionResult, ToolOptions};
+use crate::core::{
+    extensions::{ExtensionAPI, ExtensionResult, ToolOptions},
+    source_info::BUILTIN_PATH_PREFIX,
+    tools::ToolName,
+};
 
 use execute::{CodemodeEnv, CodemodeWorkerLimiter};
 use tool::{
@@ -27,17 +29,20 @@ pub struct CodemodeExtensionOptions {
 }
 
 fn read_mode(extension_api: &ExtensionAPI) -> CodemodeMode {
-    let mode = extension_api.get_settings().ok().and_then(|settings| {
-        settings
-            .get("codemode")
-            .and_then(|codemode| codemode.get("mode"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    });
-    match mode.as_deref() {
-        Some("only") => CodemodeMode::Only,
-        _ => CodemodeMode::On,
-    }
+    extension_api
+        .get_settings()
+        .ok()
+        .and_then(|settings| {
+            settings
+                .get("codemode")
+                .and_then(|codemode| codemode.get("mode"))
+                .map(|mode| {
+                    mode.as_str()
+                        .and_then(CodemodeMode::parse)
+                        .unwrap_or(CodemodeMode::On)
+                })
+        })
+        .unwrap_or_default()
 }
 
 fn read_inline_budget(extension_api: &ExtensionAPI) -> Option<usize> {
@@ -93,6 +98,18 @@ pub fn create_codemode_extension(
         let tool_options = CodemodeToolOptions {
             get_tool_namespace: Some(get_tool_namespace),
             get_tool_guidelines: Some(get_tool_guidelines),
+            has_builtin_read: Some({
+                let extension_api = extension_api.clone();
+                let read = ToolName::Read.as_str();
+                let source = PathBuf::from(format!("{BUILTIN_PATH_PREFIX}{read}"));
+                Arc::new(move || {
+                    extension_api.get_all_tools().is_ok_and(|tools| {
+                        tools.iter().any(|tool| {
+                            tool.definition.name() == read && tool.extension_path == source
+                        })
+                    })
+                })
+            }),
             models: options.models.unwrap_or(true),
             append_entry: Some(append_entry),
             get_mode: Some({

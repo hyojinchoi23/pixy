@@ -54,7 +54,7 @@ fn every_bundled_catalog_entry_parses_and_matches_its_file_counts() {
     }
     assert_eq!(
         (get_builtin_providers().len(), chat, image, classifier),
-        (42, 1617, 69, 83)
+        (42, 1617, 69, 94)
     );
     assert!(model_data_generated_at().is_some_and(|generated_at| generated_at > 1_700_000_000_000));
 }
@@ -127,8 +127,19 @@ fn uses_api_equivalent_reference_costs_for_coding_plan_models() {
     let cost = |provider, id| serde_json::to_value(&builtin(provider, id).cost).expect("cost");
     assert_eq!(cost("zai", "glm-5.2"), expected);
     for provider in ["zai", "zai-coding-cn"] {
-        assert_eq!(cost(provider, "glm-5.3"), expected);
+        for id in ["glm-5.3", "glm-5.4"] {
+            assert_eq!(cost(provider, id), expected, "{provider}/{id}");
+        }
     }
+}
+
+#[test]
+fn keeps_zero_costs_for_coding_plan_models_without_a_matching_api_price() {
+    let model = builtin("zai", "glm-5.2-highspeed");
+    assert_eq!(
+        serde_json::to_value(&model.cost).expect("cost"),
+        json!({"input": 0.0, "output": 0.0, "cacheRead": 0.0, "cacheWrite": 0.0})
+    );
 }
 
 #[test]

@@ -524,7 +524,7 @@ async fn filters_built_in_and_extension_tools_from_available_and_active_tools() 
     assert!(all.contains(&"dynamic_tool".to_owned()));
     assert_eq!(
         active_names(&harness),
-        ["bash", "dynamic_tool", "edit", "write"]
+        ["bash", "dynamic_tool", "edit", "find", "grep", "write"]
     );
     let prompt = harness.session.system_prompt();
     assert!(!prompt.contains("- read:"));

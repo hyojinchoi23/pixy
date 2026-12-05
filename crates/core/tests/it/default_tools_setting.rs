@@ -172,7 +172,7 @@ fn applies_through_service_based_session_creation() {
 #[test]
 fn applies_plus_and_minus_modifiers_to_the_default_selection() {
     let session = create_session(
-        &["+grep"],
+        &["+powershell"],
         ToolSelectionOptions {
             tools: Some(strings(&["-write", "+ls"])),
             ..ToolSelectionOptions::default()
@@ -182,7 +182,7 @@ fn applies_plus_and_minus_modifiers_to_the_default_selection() {
 
     assert_eq!(
         session.get_active_tool_names(),
-        strings(&["read", "bash", "edit", "grep", "ls"])
+        strings(&["read", "bash", "edit", "grep", "find", "powershell", "ls"])
     );
 }
 

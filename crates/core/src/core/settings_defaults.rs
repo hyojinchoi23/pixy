@@ -41,7 +41,6 @@ pub const NOTICE_KEYS: [&str; 4] = [
     "compactionCosts",
     "reasoningDrops",
 ];
-pub const CODEMODE_MODE: &str = "on";
 pub const CODEMODE_INLINE_BUDGET: u64 = 3_000;
 pub const CACHE_WARMING: &str = "idle";
 pub const TUI_MODE: TuiMode = TuiMode::Fullscreen;

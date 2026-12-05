@@ -133,7 +133,10 @@ async fn sends_default_builtin_tools_to_the_model_in_order() {
         .await
         .unwrap();
 
-    assert_eq!(*request_tools.lock(), ["read", "bash", "edit", "write"]);
+    assert_eq!(
+        *request_tools.lock(),
+        ["read", "bash", "edit", "write", "grep", "find"]
+    );
 }
 
 #[tokio::test]
@@ -322,7 +325,7 @@ async fn leaves_results_without_nested_calls_unchanged() {
 }
 
 #[tokio::test]
-async fn registers_codemode_and_tool_search_inactive_until_they_are_named() {
+async fn selects_codemode_by_default_and_tool_search_when_named() {
     use pixy_core::extensions::{
         codemode::create_codemode_extension, tool_search::create_tool_search_extension,
     };
@@ -349,7 +352,7 @@ async fn registers_codemode_and_tool_search_inactive_until_they_are_named() {
     assert!(all.iter().any(|name| name == "tool_search"), "{all:?}");
     assert_eq!(
         plain.session.get_active_tool_names(),
-        ["read", "bash", "edit", "write"]
+        ["read", "bash", "edit", "write", "grep", "find", "codemode"]
     );
 
     let allowed = create_harness(HarnessOptions {

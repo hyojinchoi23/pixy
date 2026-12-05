@@ -1056,9 +1056,7 @@
   "test/zai-coding-plan-models.test.ts": {
     "exposes GLM-5.3-Flash on the China Coding Plan catalog": "tests/it/model_catalog.rs::exposes_glm_5_3_flash_on_the_china_coding_plan_catalog",
     "uses API-equivalent reference costs for Coding Plan models": "tests/it/model_catalog.rs::uses_api_equivalent_reference_costs_for_coding_plan_models",
-    "keeps zero costs for Coding Plan models without a matching API price": {
-      "deferred": "원본 시험이 기준 커밋 데이터에서 이미 실패한다(glm-5.4가 zai 제공자에서 비용 0이 아님, vitest 직접 확인). 원본 데이터나 시험이 고쳐지면 옮김"
-    }
+    "keeps zero costs for Coding Plan models without a matching API price": "tests/it/model_catalog.rs::keeps_zero_costs_for_coding_plan_models_without_a_matching_api_price"
   },
   "test/oauth-device-code.test.ts": {
     "OAuth device-code polling > polls immediately and returns the completed value": "tests/it/oauth_device_code.rs::polls_immediately_and_returns_the_completed_value",
@@ -2704,6 +2702,7 @@
     "openai-completions tool_choice > omits strict when compat disables strict mode": "tests/it/openai_completions_tool_choice.rs::omits_strict_when_compat_disables_strict_mode",
     "openai-completions tool_choice > defaults unknown OpenAI-compatible endpoints to non-strict tools": "tests/it/openai_completions_tool_choice.rs::defaults_unknown_open_ai_compatible_endpoints_to_non_strict_tools",
     "openai-completions tool_choice > preserves strict tools for capable built-in Chat Completions models": "tests/it/openai_completions_tool_choice.rs::preserves_strict_tools_for_capable_built_in_chat_completions_models",
+    "openai-completions tool_choice > sends non-strict tools to Groq, which does not constrain tool call arguments": "tests/it/openai_completions_tool_choice.rs::sends_non_strict_tools_to_groq",
     "openai-completions tool_choice > keeps normal reasoning_effort for groq models without compat mapping": "tests/it/openai_completions_tool_choice.rs::keeps_normal_reasoning_effort_for_groq_models_without_compat_mapping",
     "openai-completions tool_choice > enables tool_stream for supported z.ai models with tools": "tests/it/openai_completions_tool_choice.rs::enables_tool_stream_for_supported_z_ai_models_with_tools",
     "openai-completions tool_choice > stores z.ai tool_stream support in model compat metadata": "tests/it/openai_completions_tool_choice.rs::stores_z_ai_tool_stream_support_in_model_compat_metadata",
@@ -2870,9 +2869,10 @@
       "excluded": "Rust의 classify는 ClassifierModel 타입만 받으므로 채팅 모델을 넘기는 호출이 컴파일되지 않는다. TS 런타임 가드를 타입이 대신한다."
     },
     "Models with classifier models > exposes Jev only through classifier catalog accessors": "tests/it/classifier_models.rs::exposes_jev_only_through_classifier_catalog_accessors",
-    "Models with classifier models > routes vercel-ai-gateway Jev (typesafe-ai/jev) to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_vercel_ai_gateway_jev_to_its_type_safe_compatible_endpoint",
-    "Models with classifier models > routes opencode Jev (jev-1.13) to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_opencode_jev_to_its_type_safe_compatible_endpoint",
-    "Models with classifier models > routes opencode Jev (jev-1.13-free) to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_opencode_free_jev_to_its_type_safe_compatible_endpoint",
+    "Models with classifier models > routes vercel-ai-gateway typesafe-ai/jev to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_vercel_ai_gateway_jev_to_its_type_safe_compatible_endpoint",
+    "Models with classifier models > routes opencode jev-1.13 to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_opencode_jev_to_its_type_safe_compatible_endpoint",
+    "Models with classifier models > routes opencode-go jev-1.14 to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_opencode_go_jev_to_its_system_one_endpoint_with_images",
+    "Models with classifier models > routes baseten decision-models/baseten-elephant-9b-latest to its TypeSafe-compatible endpoint": "tests/it/classifier_models.rs::routes_baseten_elephant_to_its_system_one_endpoint_with_images",
     "Models with classifier models > rejects images for classifier models without image input before calling the provider": "tests/it/classifier_models.rs::rejects_images_for_classifier_models_without_image_input_before_calling_the_provider",
     "Models with classifier models > routes OpenAI GPT-6 Luna through the Decisions API with images": "tests/it/classifier_models.rs::routes_openai_gpt_6_luna_through_the_decisions_api_with_images",
     "Models with classifier models > lists OpenAI Decisions models only for API key credentials": "tests/it/classifier_models.rs::lists_openai_decisions_models_only_for_api_key_credentials",
@@ -3139,6 +3139,21 @@
     },
     "Cloudflare Workers AI image classification > classifies images with typesafe/jev-1.14.0": {
       "excluded": "실제 공급자 호출이 필요한 live 시험이다(API 키나 OAuth 자격 증명이 없으면 vitest가 건너뛰어 열거하지 않는다). 이 프로젝트의 시험은 실제 자격 증명·네트워크 호출을 쓰지 않으므로 옮기지 않고, 같은 동작은 모의 서버로 확인한 시험이 맡는다"
+    },
+    "OpenCode Zen image classification > classifies images with jev-1.13": {
+      "excluded": "실제 공급자 호출이 필요한 live 시험이다. Rust에서는 모의 전송으로 이미지 상태와 헤더를 검증한다."
+    },
+    "OpenCode Zen image classification > classifies images with jev-1.13-free": {
+      "excluded": "실제 공급자 호출이 필요한 live 시험이다. Rust에서는 모의 전송으로 이미지 상태와 헤더를 검증한다."
+    },
+    "OpenCode Zen image classification > classifies images with jev-1.14": {
+      "excluded": "실제 공급자 호출이 필요한 live 시험이다. Rust에서는 같은 System One 이미지 형식을 모의 전송으로 검증한다."
+    },
+    "OpenCode Zen image classification > classifies images with gemini-decision-1": {
+      "excluded": "실제 공급자 호출이 필요한 live 시험이다. Rust에서는 같은 System One 이미지 형식을 모의 전송으로 검증한다."
+    },
+    "OpenCode Zen image classification > classifies images with gpt-6-luna-decision": {
+      "excluded": "실제 공급자 호출이 필요한 live 시험이다. Rust에서는 같은 System One 이미지 형식을 모의 전송으로 검증한다."
     },
     "OpenRouter image classification > classifies images with typesafe/jev-1.14": {
       "excluded": "실제 공급자 호출이 필요한 live 시험이다(API 키나 OAuth 자격 증명이 없으면 vitest가 건너뛰어 열거하지 않는다). 이 프로젝트의 시험은 실제 자격 증명·네트워크 호출을 쓰지 않으므로 옮기지 않고, 같은 동작은 모의 서버로 확인한 시험이 맡는다"

@@ -44,6 +44,10 @@
       "digest": "996319829ea9ade8c692c587f3d0a8d3ab77a6a04a128f9f5743750abc3d7c0c",
       "wild": []
     },
+    "edge-auth-print-api-key-model-config": {
+      "digest": "ce5f67f42447c4174597518c58935373a3b7175d83f6480d9695e331d56bec64",
+      "wild": []
+    },
     "edge-config-help": {
       "digest": "7510f7d344232a73bbd415bd4625ddbe0b9459ac093ebe8429e480613f7d2203",
       "wild": []
@@ -193,7 +197,7 @@
       "wild": []
     },
     "edge-version": {
-      "digest": "c311fbcabf4b7c1d2d694b7a1e468a25288fd579145c6fd5c12b8a44e160affd",
+      "digest": "43d4aed42cc23f07b125ed84cf61f8e5f86895038afd0cd35ee4042a84079feb",
       "wild": []
     },
     "example-001": {

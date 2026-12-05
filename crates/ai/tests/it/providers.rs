@@ -450,7 +450,7 @@ fn enables_mid_conversation_system_messages_only_for_verified_models() {
         ("github-copilot", "kimi-k3"),
         ("github-copilot", "gpt-5.3-codex"),
         ("github-copilot", "mai-code-2-flash"),
-        ("deepseek", "deepseek-v4-pro"),
+        ("deepseek", "deepseek-flash"),
         ("openrouter", "openai/gpt-5.6-terra"),
     ];
     let unsupported = [
@@ -463,7 +463,7 @@ fn enables_mid_conversation_system_messages_only_for_verified_models() {
         ("opencode", "claude-sonnet-4-5"),
         ("github-copilot", "claude-sonnet-4.6"),
         ("github-copilot", "grok-4.7"),
-        ("deepseek", "deepseek-flash"),
+        ("deepseek", "deepseek-v4-pro"),
         ("openrouter", "anthropic/claude-opus-5"),
         ("openrouter", "moonshotai/kimi-k3"),
         ("openrouter", "openai/gpt-5.6-terra:batch"),

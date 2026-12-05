@@ -155,7 +155,7 @@ fn keeps_default_builtin_tool_definition_lists_in_order() {
 
     assert_eq!(
         names(create_coding_tool_definitions(&options)),
-        ["read", "bash", "edit", "write"]
+        ["read", "bash", "edit", "write", "grep", "find"]
     );
     assert_eq!(
         names(create_read_only_tool_definitions(&options)),

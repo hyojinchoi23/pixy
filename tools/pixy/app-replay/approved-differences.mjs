@@ -4,10 +4,10 @@ import { originalName, productName } from '../identity/names.mjs';
 export const localHtmlFile = 'edge-export.out/home/exported-session.html';
 const sidebarWidth = 'export.sidebarWidthStorageKey';
 
-function replaceOnce(source, before, after, file) {
+function replaceOnce(source, before, after, file, adr = 'ADR-073') {
   const position = source.indexOf(before);
   if (position === -1 || source.indexOf(before, position + before.length) !== -1) {
-    throw new Error(`${file}: ADR-073 expected one occurrence of ${JSON.stringify(before)}`);
+    throw new Error(`${file}: ${adr} expected one occurrence of ${JSON.stringify(before)}`);
   }
   return source.slice(0, position) + after + source.slice(position + before.length);
 }
@@ -76,7 +76,7 @@ const localMessageLink = [
 
 export function deriveApprovedDifference(file, source, active) {
   if (file === 'edge-version.stdout') {
-    const recordedVersion = '1.7.0\n';
+    const recordedVersion = '1.8.0\n';
     if (source !== recordedVersion) {
       throw new Error(`${file}: ADR-075 expected ${JSON.stringify(recordedVersion)}`);
     }
@@ -88,7 +88,13 @@ export function deriveApprovedDifference(file, source, active) {
     return replaceOnce(source, ', radius, ', ', ', file);
   }
   if (file === 'edge-help.stdout') {
-    return replaceOnce(replaceOnce(source, shareHelp, '', file), radiusToolExample, '', file);
+    const help = replaceOnce(replaceOnce(source, shareHelp, '', file), radiusToolExample, '', file);
+    const exe = productName('app.executable');
+    return replaceOnce(help,
+      `  # Add codemode to the default tools\n  ${exe} --tools +codemode\n`,
+      `  # Restore the four direct tools\n  ${exe} --tools read,bash,edit,write\n`,
+      file, 'ADR-082',
+    );
   }
   if (file !== localHtmlFile) return source;
 

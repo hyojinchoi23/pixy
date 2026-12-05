@@ -68,7 +68,18 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
     const files = new Set([toml, `${id}.stdout`, `${id}.stderr`, `${id}.in/pkg/package.json`, `${id}.out/home/session.jsonl`]);
     if (config) files.add(config);
     if (id === 'edge-export') files.add(localHtmlFile);
+    const settings = join(destination, `${id}.in`, 'home', '.pixy', 'agent', 'settings.json');
     let caseChanged = false;
+    if (/^(?:edge-)?(?:print|json|rpc)-/.test(id) && existsSync(settings)) {
+      const recorded = JSON.parse(readFileSync(settings, 'utf8'));
+      const compatible = {
+        defaultTools: ['read', 'bash', 'edit', 'write'],
+        ...recorded,
+        codemode: { mode: 'on', ...recorded.codemode },
+      };
+      writeFileSync(settings, JSON.stringify(compatible, null, 2) + '\n');
+      caseChanged = true;
+    }
     for (const file of files) {
       const path = join(destination, file);
       if (!existsSync(path)) continue;

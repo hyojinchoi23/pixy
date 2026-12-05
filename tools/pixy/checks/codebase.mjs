@@ -196,4 +196,11 @@ if (violations.length > 0) {
 	console.error(`\n${violations.length} violation(s). 규칙: rust/RULES.md, 예외·기준 목록: tools/pixy/checks/{allow,pi-name-exceptions,pi-name-baseline,dispatch-baseline}.json`);
 	process.exit(1);
 }
+const tests = ["tools/pixy/app-replay/*.test.mjs"];
+if (process.platform === "win32") {
+	console.log("Skipping E5/E2 harness tests on Windows.");
+} else if (existsSync(join(root, "tools", "pixy", "e5"))) {
+	tests.unshift("tools/pixy/e5/*.test.mjs");
+}
+execFileSync(process.execPath, ["--test", ...tests], { cwd: root, stdio: "inherit" });
 console.log("codebase checks passed");

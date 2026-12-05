@@ -539,9 +539,18 @@ async fn truncate_output(
 fn to_script_value(
     spec: &CodemodeToolSpec,
     outcome: &AgentToolCallOutcome,
+    builtin_read: bool,
 ) -> Result<Option<Value>, String> {
     let result = &outcome.result;
+    let use_model_text = builtin_read
+        && !outcome.is_error
+        && !result
+            .content
+            .iter()
+            .flatten()
+            .any(|block| matches!(block, InputContent::Image(_)));
     if spec.output_schema.is_some()
+        && !use_model_text
         && let Some(structured) = &result.structured_content
     {
         return Ok(Some(structured.clone()));
@@ -1356,6 +1365,7 @@ fn nested_tool(
     calls: Arc<Mutex<Vec<CodemodeNestedCall>>>,
     publish: Arc<dyn Fn() + Send + Sync>,
     ctx: Option<ExtensionToolContext>,
+    builtin_read: bool,
 ) -> CodemodeTool {
     let tool_call_id = tool_call_id.to_owned();
     CodemodeTool::asynchronous(spec.name.clone(), move |args, context| {
@@ -1417,7 +1427,7 @@ fn nested_tool(
                 }
             }
             publish();
-            to_script_value(&spec, &outcome)
+            to_script_value(&spec, &outcome, builtin_read)
         }
     })
     .with_description(description)
@@ -1495,6 +1505,7 @@ pub async fn execute_codemode(
                 calls.clone(),
                 publish.clone(),
                 ctx.clone(),
+                options.is_builtin_read(&spec.name),
             )
         })
         .collect();
