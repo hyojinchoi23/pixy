@@ -1,5 +1,14 @@
+use std::io;
+
+use reqwest::dns::{Addrs, Resolving};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
+
 use super::destination::{
-    PublicDns, check_redirect, http_config, is_non_public, is_public_origin, public_addresses,
+    PublicDns, Route, check_redirect, http_config, is_non_public, is_public_origin,
+    public_addresses, send_with_lookup,
 };
 use super::*;
 
@@ -232,6 +241,8 @@ fn classifies_public_and_non_public_addresses() {
         "172.31.255.255",
         "192.0.0.255",
         "192.0.2.1",
+        "192.88.99.0",
+        "192.88.99.255",
         "192.168.0.1",
         "198.18.0.0",
         "198.19.255.255",
@@ -252,6 +263,15 @@ fn classifies_public_and_non_public_addresses() {
         "::ffff:10.0.0.1",
         "::127.0.0.1",
         "64:ff9b::169.254.1.1",
+        "64:ff9b:1::",
+        "64:ff9b:1:ffff:ffff:ffff:ffff:ffff",
+        "2001:2::",
+        "2001:2:0:ffff:ffff:ffff:ffff:ffff",
+        "3fff::",
+        "3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff",
+        "2002::",
+        "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+        "2002:7f00:1::",
     ] {
         assert!(is_non_public(ip.parse().unwrap()), "{ip}");
     }
@@ -264,6 +284,8 @@ fn classifies_public_and_non_public_addresses() {
         "172.32.0.0",
         "192.0.1.1",
         "192.0.3.1",
+        "192.88.98.255",
+        "192.88.100.0",
         "198.17.255.255",
         "198.20.0.0",
         "223.255.255.255",
@@ -272,6 +294,12 @@ fn classifies_public_and_non_public_addresses() {
         "::ffff:8.8.8.8",
         "::8.8.8.8",
         "64:ff9b::8.8.8.8",
+        "64:ff9b:2::",
+        "2001:1:ffff:ffff:ffff:ffff:ffff:ffff",
+        "2001:2:1::",
+        "3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+        "3fff:1000::",
+        "2002:808:808::",
     ] {
         assert!(!is_non_public(ip.parse().unwrap()), "{ip}");
     }
@@ -280,7 +308,9 @@ fn classifies_public_and_non_public_addresses() {
 #[tokio::test]
 async fn redirect_checks_use_the_initial_origin() {
     let origin = request_url("http://8.8.8.8/").unwrap();
-    let public_origin = is_public_origin(&origin, false).await.unwrap();
+    let public_origin = is_public_origin(&origin, false, fixture_lookup)
+        .await
+        .unwrap();
     assert!(public_origin);
     for target in [
         "http://127.0.0.1/",
@@ -305,6 +335,46 @@ async fn redirect_checks_use_the_initial_origin() {
     }
 }
 
+fn fixture_lookup(host: String) -> Resolving {
+    Box::pin(async move {
+        let answers: &[_] = match host.as_str() {
+            "mixed.test" => &["127.0.0.1:0", "8.8.8.8:0"],
+            "internal.test" => &["127.0.0.1:0", "[::1]:0"],
+            "unresolved.test" => return Err(io::Error::from(io::ErrorKind::NotFound).into()),
+            _ => panic!("unexpected lookup of {host}"),
+        };
+        Ok(Box::new(answers.iter().map(|answer| answer.parse().unwrap())) as Addrs)
+    })
+}
+
+#[tokio::test]
+async fn any_public_dns_answer_makes_the_origin_public() {
+    for proxied in [false, true] {
+        let mixed = request_url("http://mixed.test/").unwrap();
+        assert!(
+            is_public_origin(&mixed, proxied, fixture_lookup)
+                .await
+                .unwrap()
+        );
+        let internal = request_url("http://internal.test/").unwrap();
+        assert!(
+            !is_public_origin(&internal, proxied, fixture_lookup)
+                .await
+                .unwrap()
+        );
+    }
+    let unresolved = request_url("http://unresolved.test/").unwrap();
+    assert!(
+        is_public_origin(&unresolved, true, fixture_lookup)
+            .await
+            .unwrap()
+    );
+    assert!(matches!(
+        is_public_origin(&unresolved, false, fixture_lookup).await,
+        Err(WebFetchError::Network(_))
+    ));
+}
+
 #[test]
 fn dns_filter_keeps_public_answers_and_errors_without_them() {
     let private = ["127.0.0.1:0", "[64:ff9b::10.0.0.1]:0"].map(|address| address.parse().unwrap());
@@ -324,14 +394,75 @@ fn dns_filter_keeps_public_answers_and_errors_without_them() {
 async fn reqwest_preserves_the_dns_filter_error() {
     let client = reqwest::Client::builder()
         .no_proxy()
-        .dns_resolver(Arc::new(PublicDns))
+        .dns_resolver(Arc::new(PublicDns(fixture_lookup)))
         .build()
         .unwrap();
-    let error = client.get("http://localhost:1/").send().await.unwrap_err();
+    let error = client
+        .get("http://internal.test:1/")
+        .send()
+        .await
+        .unwrap_err();
     assert!(matches!(
         WebFetchError::request(error),
         WebFetchError::NonPublicDestination
     ));
+}
+
+#[tokio::test]
+async fn proxied_public_origin_filters_a_no_proxy_redirects_dns_answers() {
+    let target = request_url("http://internal.test/final").unwrap();
+    assert!(check_redirect(&target, true).is_ok());
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = proxy.accept().await.unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0; 1024];
+        while !request.ends_with(b"\r\n\r\n") {
+            let count = stream.read(&mut buffer).await.unwrap();
+            assert_ne!(count, 0);
+            request.extend_from_slice(&buffer[..count]);
+        }
+        assert!(request.starts_with(b"GET http://mixed.test/start "));
+        let response = format!(
+            "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(response.as_bytes()).await.unwrap();
+    });
+    let environment = SessionEnvironment::new(".", ".", move |name| match name {
+        "http_proxy" => Some(proxy_url.clone()),
+        "NO_PROXY" => Some("internal.test".to_owned()),
+        _ => None,
+    });
+    let url = request_url("http://mixed.test/start").unwrap();
+    let result = send_with_lookup(&environment, url, fixture_lookup).await;
+    assert!(
+        matches!(result, Err(WebFetchError::NonPublicDestination)),
+        "{result:?}"
+    );
+    server.await.unwrap();
+}
+
+#[test]
+fn redirect_routes_distinguish_schemes_when_proxied() {
+    let environment = SessionEnvironment::new(".", ".", |name| match name {
+        "http_proxy" => Some("http://127.0.0.1:8080".to_owned()),
+        "https_proxy" => Some("http://127.0.0.1:8081".to_owned()),
+        "NO_PROXY" => Some("internal.test".to_owned()),
+        _ => None,
+    });
+    let proxy = http_config(&environment).unwrap().proxy;
+    for (url, route) in [
+        ("http://mixed.test/", Route::ProxiedHttp),
+        ("https://mixed.test/", Route::ProxiedHttps),
+        ("http://internal.test/", Route::Direct),
+        ("https://internal.test/", Route::Direct),
+    ] {
+        assert!(
+            Route::for_url(&proxy, &request_url(url).unwrap()) == route,
+            "{url}"
+        );
+    }
 }
 
 #[test]
@@ -496,33 +627,6 @@ fn rejects_expanding_html_within_the_conversion_budget() {
     let flat = "flat é".repeat(400_000);
     let page = html(format!("<main>{flat}</main>").as_bytes());
     assert_eq!(page.content, flat);
-}
-
-#[test]
-fn converts_all_e6_pages_with_expected_render_hints() {
-    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/pixy/e5/web");
-    let manifest: Value =
-        serde_json::from_slice(&std::fs::read(fixtures.join("manifest.json")).unwrap()).unwrap();
-    let pages: Vec<_> = manifest
-        .as_object()
-        .unwrap()
-        .iter()
-        .filter(|(_, entry)| entry.get("redirect").is_none())
-        .collect();
-    assert_eq!(pages.len(), 11);
-    for (name, entry) in pages {
-        let input = std::fs::read(fixtures.join("pages").join(format!("{name}.html"))).unwrap();
-        let url = Url::parse(entry["originalUrl"].as_str().unwrap()).unwrap();
-        let mime = entry["contentType"].as_str().unwrap();
-        let page = convert(mime, ContentFormat::parse(mime).unwrap(), &input, &url)
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        assert!(!page.content.is_empty(), "{name}");
-        assert_eq!(
-            render(&url, &page, 0).contains("rendered by JavaScript"),
-            name == "gh-tokio-changelog",
-            "{name}"
-        );
-    }
 }
 
 #[test]

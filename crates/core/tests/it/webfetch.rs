@@ -9,13 +9,24 @@ use pixy_core::core::{
 use serde_json::json;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
 };
 
 use crate::{
     session_support::{HarnessOptions, create_harness},
     tool_support::{ToolHarness, run_tool},
 };
+
+async fn read_request(stream: &mut TcpStream) -> String {
+    let mut request = Vec::new();
+    let mut buffer = [0; 1024];
+    while !request.ends_with(b"\r\n\r\n") {
+        let count = stream.read(&mut buffer).await.unwrap();
+        assert_ne!(count, 0);
+        request.extend_from_slice(&buffer[..count]);
+    }
+    String::from_utf8(request).unwrap()
+}
 
 #[tokio::test]
 async fn fetches_and_checks_redirects_status_and_body_limits() {
@@ -132,13 +143,7 @@ async fn fetches_and_checks_redirects_status_and_body_limits() {
     server_task.await.unwrap_err();
     let error = fetch("/start").await.unwrap_err();
     assert!(error.message.starts_with("Webfetch network failure:"));
-    assert!(
-        error
-            .message
-            .to_ascii_lowercase()
-            .contains("connection refused"),
-        "{error}"
-    );
+    assert!(error.message.contains("tcp connect error"), "{error}");
 }
 
 #[tokio::test]
@@ -179,18 +184,68 @@ async fn public_origin_blocks_loopback_redirect_from_a_proxy() {
 }
 
 #[tokio::test]
-async fn cross_origin_redirect_does_not_send_a_referer() {
-    async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
-        let mut request = Vec::new();
-        let mut buffer = [0; 1024];
-        while !request.ends_with(b"\r\n\r\n") {
-            let count = stream.read(&mut buffer).await.unwrap();
-            assert_ne!(count, 0);
-            request.extend_from_slice(&buffer[..count]);
+async fn redirect_limit_is_cumulative_across_proxy_and_direct_clients() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let direct = format!("http://{address}");
+    let proxied = "http://127.0.0.2";
+    let server = tokio::spawn(async move {
+        for redirects in [10, 11] {
+            for hop in 0..=10 {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let request = read_request(&mut stream).await;
+                let via_proxy = hop < 5 || hop == redirects;
+                let prefix = if via_proxy { proxied } else { "" };
+                assert!(request.starts_with(&format!("GET {prefix}/{redirects}/{hop} ")));
+                let has_proxy_auth = request.lines().any(|line| {
+                    line.split_once(':')
+                        .is_some_and(|(name, _)| name.eq_ignore_ascii_case("proxy-authorization"))
+                });
+                assert_eq!(has_proxy_auth, via_proxy, "{redirects}/{hop}");
+                let response = if hop == redirects {
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK".to_owned()
+                } else {
+                    let next = hop + 1;
+                    let origin = if next < 5 || next == redirects {
+                        proxied
+                    } else {
+                        &direct
+                    };
+                    format!(
+                        "HTTP/1.1 302 Found\r\nLocation: {origin}/{redirects}/{next}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                };
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
         }
-        String::from_utf8(request).unwrap()
-    }
+    });
 
+    let environment = SessionEnvironment::new(".", ".", move |name| match name {
+        "http_proxy" => Some(format!("http://test-user:test-password@{address}")),
+        "NO_PROXY" => Some("127.0.0.1".to_owned()),
+        _ => None,
+    });
+    let harness = ToolHarness::with_environment(environment);
+    let tool = harness.tool(create_tool_definition(
+        ToolName::Webfetch,
+        &Default::default(),
+    ));
+    let result = run_tool(&tool, json!({"url": format!("{proxied}/10/0")}), None)
+        .await
+        .unwrap();
+    let Some([InputContent::Text(page)]) = result.content.as_deref() else {
+        panic!("expected a single text result");
+    };
+    assert_eq!(page.text, format!("URL: {proxied}/10/10\n\nOK"));
+    let error = run_tool(&tool, json!({"url": format!("{proxied}/11/0")}), None)
+        .await
+        .unwrap_err();
+    assert!(error.message.contains("too many redirects"), "{error}");
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn cross_origin_redirect_does_not_send_a_referer() {
     let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let destination = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!(
