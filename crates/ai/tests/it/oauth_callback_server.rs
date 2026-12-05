@@ -52,6 +52,7 @@ async fn start(
 fn client() -> Result<Client, reqwest::Error> {
     Client::builder()
         .no_proxy()
+        .pool_max_idle_per_host(0)
         .timeout(Duration::from_secs(4))
         .build()
 }
