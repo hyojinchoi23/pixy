@@ -35,7 +35,10 @@ async fn fetches_and_checks_redirects_status_and_body_limits() {
                 let path = start_line.next().unwrap();
                 let (status, headers, body) = match path {
                     "/start" => ("302 Found", "Location: /docs/final\r\n".to_owned(), String::new()),
-                    "/bad-redirect" => ("302 Found", "Location: ftp://example.test/fixture\r\n".to_owned(), String::new()),
+                    "/ftp-redirect" => ("302 Found", "Location: ftp://example.test/fixture\r\n".to_owned(), String::new()),
+                    "/file-redirect" => ("302 Found", "Location: file:///tmp/fixture\r\n".to_owned(), String::new()),
+                    "/data-redirect" => ("302 Found", "Location: data:text/plain,fixture\r\n".to_owned(), String::new()),
+                    "/loop" => ("302 Found", "Location: /loop\r\n".to_owned(), String::new()),
                     "/docs/final" => (
                         "200 OK",
                         "Content-Type: text/html\r\n".to_owned(),
@@ -96,7 +99,10 @@ async fn fetches_and_checks_redirects_status_and_body_limits() {
         ("/missing", "HTTP 404 Not Found"),
         ("/declared-too-large", "too large"),
         ("/stream-too-large", "too large"),
-        ("/bad-redirect", "Invalid webfetch URL"),
+        ("/ftp-redirect", "Invalid webfetch URL"),
+        ("/file-redirect", "Invalid webfetch URL"),
+        ("/data-redirect", "Invalid webfetch URL"),
+        ("/loop", "too many redirects"),
     ] {
         let error = fetch(path).await.unwrap_err();
         assert!(error.message.contains(message), "{path}: {error}");
@@ -112,4 +118,71 @@ async fn fetches_and_checks_redirects_status_and_body_limits() {
     server_task.await.unwrap_err();
     let error = fetch("/start").await.unwrap_err();
     assert!(error.message.starts_with("Webfetch network failure:"));
+    assert!(
+        error
+            .message
+            .to_ascii_lowercase()
+            .contains("connection refused"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn cross_origin_redirect_does_not_send_a_referer() {
+    async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
+        let mut request = Vec::new();
+        let mut buffer = [0; 1024];
+        while !request.ends_with(b"\r\n\r\n") {
+            let count = stream.read(&mut buffer).await.unwrap();
+            assert_ne!(count, 0);
+            request.extend_from_slice(&buffer[..count]);
+        }
+        String::from_utf8(request).unwrap()
+    }
+
+    let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let destination = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "http://{}/private?query=fixture",
+        origin.local_addr().unwrap()
+    );
+    let target = format!("http://{}/final", destination.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut first, _) = origin.accept().await.unwrap();
+        let request = read_request(&mut first).await;
+        assert!(request.starts_with("GET /private?query=fixture "));
+        first.write_all(format!("HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+        let (mut second, _) = destination.accept().await.unwrap();
+        let request = read_request(&mut second).await;
+        assert!(request.starts_with("GET /final "));
+        second.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK").await.unwrap();
+        request
+    });
+
+    let harness = create_harness(HarnessOptions {
+        initial_active_tool_names: Some(vec!["webfetch".to_owned()]),
+        ..Default::default()
+    })
+    .await;
+    let state = harness.session.state();
+    let tool = state
+        .tools
+        .iter()
+        .find(|tool| tool.declaration().name == "webfetch")
+        .unwrap();
+    (tool.execute)(ToolExecution {
+        tool_call_id: "fetch".to_owned(),
+        args: json!({"url": url}),
+        signal: None,
+        on_update: Arc::new(|_| {}),
+    })
+    .await
+    .unwrap();
+    let request = server.await.unwrap();
+    assert!(
+        !request.lines().any(|line| line
+            .split_once(':')
+            .is_some_and(|(name, _)| name.eq_ignore_ascii_case("referer"))),
+        "{request}"
+    );
 }

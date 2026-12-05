@@ -51,6 +51,8 @@ uuid = { version = "1", features = ["v4", "v7"] }
 url = "2"
 htmd = "0.7"
 scraper = "0.29"
+html5ever = "0.40"
+encoding_rs = "0.8"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

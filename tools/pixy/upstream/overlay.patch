@@ -378,7 +378,7 @@ index 0000000..39d6ec9
 @@ -0,0 +1 @@
 +{"openai-completions":{"chat:glm-4.7":{"id":"glm-4.7","name":"GLM-4.7","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":0.6,"output":2.2,"cacheRead":0.11,"cacheWrite":0},"contextWindow":202752,"maxTokens":131072,"compat":{"supportsStore":false,"supportsReasoningEffort":false,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5-turbo":{"id":"glm-5-turbo","name":"GLM-5-Turbo","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":1.2,"output":4,"cacheRead":0.24,"cacheWrite":0},"contextWindow":202752,"maxTokens":131072,"compat":{"supportsStore":false,"supportsReasoningEffort":false,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.2":{"id":"glm-5.2","name":"GLM-5.2","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":1.4,"output":4.4,"cacheRead":0.26,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":"none","minimal":null,"low":null,"medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.2-highspeed":{"id":"glm-5.2-highspeed","name":"GLM-5.2 Highspeed","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":"none","minimal":null,"low":null,"medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.3":{"id":"glm-5.3","name":"GLM-5.3","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":1.4,"output":4.4,"cacheRead":0.26,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.3-flash":{"id":"glm-5.3-flash","name":"GLM-5.3-Flash","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text","image"],"cost":{"input":0.15,"output":0.5,"cacheRead":0.03,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"},"chat:glm-5.3-highspeed":{"id":"glm-5.3-highspeed","name":"GLM-5.3 Highspeed","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"type":"chat"},"chat:glm-5.4":{"id":"glm-5.4","name":"GLM-5.4","api":"openai-completions","provider":"zai","baseUrl":"https://api.z.ai/api/coding/paas/v4","reasoning":true,"input":["text","image"],"cost":{"input":1.4,"output":4.4,"cacheRead":0.26,"cacheWrite":0},"contextWindow":1000000,"maxTokens":131072,"thinkingLevelMap":{"off":null,"minimal":null,"low":"low","medium":null,"high":"high","xhigh":null,"max":"max"},"compat":{"supportsStore":false,"supportsReasoningEffort":true,"maxTokensField":"max_tokens","thinkingFormat":"zai","supportsStrictMode":true,"zaiToolStream":true},"inputLimits":{"images":{"resize":{"maxWidth":2000,"maxHeight":2000,"maxBytes":4718592,"jpegQuality":80}}},"type":"chat"}}}
 diff --git a/packages/coding-agent/docs/cli.md b/packages/coding-agent/docs/cli.md
-index 8308d78..73be3b1 100644
+index 8308d78..d7fef03 100644
 --- a/packages/coding-agent/docs/cli.md
 +++ b/packages/coding-agent/docs/cli.md
 @@ -129,11 +129,13 @@ See [Settings](settings.md#tools) for configuring the default tool selection.
@@ -397,18 +397,20 @@ index 8308d78..73be3b1 100644
  
  ```sh
  pi --tools read,bash,codemode,'mcp__radius__*'
-@@ -151,8 +153,9 @@ The MCP resource tools (`list_mcp_resources`, `list_mcp_resource_templates`, `re
+@@ -151,8 +153,11 @@ The MCP resource tools (`list_mcp_resources`, `list_mcp_resource_templates`, `re
  | `grep` | Search file contents |
  | `find` | Find paths using glob patterns |
  | `ls` | List directory contents |
 +| `webfetch` | Fetch an HTTP(S) page as main-content Markdown or plain text and continue at a byte offset |
++
++`webfetch` runs on the Pixy host. It accepts only HTTP and HTTPS, follows up to 10 redirects, and has a 30-second deadline for fetching and conversion. Response bodies are limited to 5 MiB. It converts `text/html` and `application/xhtml+xml` to Markdown and returns other `text/*` types, `application/json`, `application/xml`, and types ending in `+json` or `+xml` as text. Results show up to 50 KB of converted content per window. Pass the suggested byte `offset` with the same URL to continue. Use `--tools -webfetch` to disable it. The default tool selection for `toolMode: "direct"` omits it.
  
 -Built-in extensions add two more tools. They are off by default; the MCP extension turns them on when an MCP server needs them (see [MCP](mcp.md#control-tool-exposure)). To enable them yourself, name them in `--tools` or `defaultTools`.
 +Built-in extensions provide `codemode` and `tool_search`. Only `toolMode: "codemode"` includes `codemode` in the default selection. The MCP extension can enable these tools when a server needs them. See [MCP](mcp.md#control-tool-exposure).
  
  | Built-in extension | Purpose |
  |---|---|
-@@ -161,19 +164,11 @@ Built-in extensions add two more tools. They are off by default; the MCP extensi
+@@ -161,19 +166,11 @@ Built-in extensions add two more tools. They are off by default; the MCP extensi
  
  ### Enable codemode
  
@@ -432,7 +434,7 @@ index 8308d78..73be3b1 100644
  Codemode is useful without MCP: scripts can run several tool calls in parallel, filter large output before it reaches the model, call decision models such as TypeSafe's Jev through `models.classify()` (see [Use decision models](models.md#use-decision-models)), and generate images through `models.generateImages()` (see [Use image models](models.md#use-image-models)).
  
 diff --git a/packages/coding-agent/docs/codemode.md b/packages/coding-agent/docs/codemode.md
-index 299516f..4c4e0cc 100644
+index 299516f..a8ecd81 100644
 --- a/packages/coding-agent/docs/codemode.md
 +++ b/packages/coding-agent/docs/codemode.md
 @@ -1,6 +1,6 @@
@@ -449,7 +451,7 @@ index 299516f..4c4e0cc 100644
  - MCP tools resolve to their `CallToolResult`, including `isError` and `structuredContent`.
 -- `read` resolves to the file's text, or for an image to an image block `{ type: "image", data, mimeType, note }` that `image()` shows. `data` is the base64 image the model would see and `note` the text that goes with it, such as resize hints.
 +- `read` resolves to the same text shown by a direct read, or for an image to an image block `{ type: "image", data, mimeType, note }` that `image()` shows. `data` is the base64 image the model would see and `note` the text that goes with it, such as resize hints.
-+- `webfetch` resolves to a string with the final URL and the page as Markdown or plain text. For HTML it selects the first `main`, `article`, or `role=main` region and falls back to the body. It omits navigation, headers, footers, and sidebars. Pass the suggested byte `offset` to continue a truncated result.
++- `webfetch` resolves to a string with the final URL and the page as Markdown or plain text. For HTML it selects the first `main` or `[role=main]` region. Without either landmark it uses a sole `article` or falls back to the body. It omits navigation, headers, footers, and sidebars. Pass the suggested byte `offset` to continue a 50 KB window. See [webfetch limits](cli.md#tools).
  - Other tools, such as `edit` and `write`, resolve to their text output.
  
 +Each text file line starts with its 1-based source line number and `|` (`N|`). Continuation notices and image notes have no line prefix. Use the numbered text as returned when showing or citing lines. When comparing or parsing file content in a script, strip the prefixes with `.replace(/^\d+\|/gm, "")`.
@@ -465,8 +467,28 @@ index 299516f..4c4e0cc 100644
  
  ## Store values
  
+diff --git a/packages/coding-agent/docs/containerization.md b/packages/coding-agent/docs/containerization.md
+index f65b94e..d402d0d 100644
+--- a/packages/coding-agent/docs/containerization.md
++++ b/packages/coding-agent/docs/containerization.md
+@@ -11,7 +11,7 @@ You can isolate the complete Pi process or keep Pi on the host and route selecte
+ | Plain Docker | Container | Pi, built-in tools, `!` commands, and extensions | Credentials passed into the container | A straightforward local container boundary |
+ | Docker Sandboxes | Managed sandbox | Pi, built-in tools, `!` commands, and extensions | Provider credentials remain on the host and are substituted by the proxy | Managed local isolation without exposing the real provider key |
+ | OpenShell | Local or remote sandbox | Pi, built-in tools, `!` commands, and extensions | Policy-controlled credentials and inference routing | Filesystem, process, network, and credential policies |
+-| Gondolin extension | Host | Built-in tools and `!` commands | Stored Pi credentials remain on the host, but commands inherit host environment variables | A local micro-VM for tool execution while retaining the host interface |
++| Gondolin extension | Host | Selected built-in tools and `!` commands | Stored Pi credentials remain on the host, but commands inherit host environment variables | A local micro-VM for tool execution while retaining the host interface |
+ 
+ The method changes where extensions run. When the complete Pi process runs inside an isolated environment, its extensions run there too. When host Pi delegates built-in tools through Gondolin, other extension tools still run on the host unless they also delegate their work.
+ 
+@@ -180,4 +180,6 @@ pi -e ~/.pi/agent/extensions/gondolin
+ 
+ The extension mounts the host working folder at `/workspace` in the VM and overrides `read`, `write`, `edit`, `bash`, `grep`, `find`, and `ls`. File changes under `/workspace` write through to the host.
+ 
++Pixy’s built-in `webfetch` runs on the Pixy host. The example removes it from the active tool set. For other tool-only setups, disable it with `--tools -webfetch` or use the default tool selection for `toolMode: "direct"`.
++
+ Other extension tools still run on the host unless they explicitly delegate their operations. Review the [Gondolin example](../examples/extensions/gondolin/) before adding tools that could bypass the VM boundary.
 diff --git a/packages/coding-agent/docs/extensions.md b/packages/coding-agent/docs/extensions.md
-index a03839f..adc9c4b 100644
+index a03839f..bda8240 100644
 --- a/packages/coding-agent/docs/extensions.md
 +++ b/packages/coding-agent/docs/extensions.md
 @@ -1700,7 +1700,7 @@ pi.on("session_start", async (_event, ctx) => {
@@ -487,7 +509,18 @@ index a03839f..adc9c4b 100644
  
  ### pi.setModel(model)
  
-@@ -2779,7 +2779,7 @@ When `search_tools` adds a match, the model receives the complete updated tool l
+@@ -2374,7 +2374,9 @@ pi.registerTool({
+ 
+ ### Overriding Built-in Tools
+ 
+-Extensions can override built-in tools (`read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, `ls`) by registering a tool with the same name. The extension tool replaces the built-in without a warning.
++Extensions can override built-in tools (`read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, `ls`, `webfetch`) by registering a tool with the same name. The extension tool replaces the built-in without a warning.
++
++Pixy’s built-in `webfetch` runs on the Pixy host. An extension that delegates tools to an isolated environment can remove it from the active tool set, as the Gondolin example does. Users can disable it with `--tools -webfetch`. The default tool selection for `toolMode: "direct"` omits it.
+ 
+ ```bash
+ # Extension's read tool replaces built-in read
+@@ -2779,7 +2781,7 @@ When `search_tools` adds a match, the model receives the complete updated tool l
  - `direct` (default): declared to the model while active, and callable while active.
  - `model-only`: declared to the model while active, never callable. Use it for tools that orchestrate other tools or ask the user.
  - `codemode`: callable whenever registered, and listed by the `codemode` tool. Not declared to the model unless activated explicitly.
@@ -570,6 +603,19 @@ index e6316bb..0832b0b 100644
  
  See the focused examples for [models](../examples/sdk/02-custom-model.ts), [tools](../examples/sdk/05-tools.ts), [extensions](../examples/sdk/06-extensions.ts), and [full control](../examples/sdk/12-full-control.ts).
  
+diff --git a/packages/coding-agent/docs/security.md b/packages/coding-agent/docs/security.md
+index 4f0dc29..db3a224 100644
+--- a/packages/coding-agent/docs/security.md
++++ b/packages/coding-agent/docs/security.md
+@@ -18,6 +18,8 @@ Different ways of running Pi place different limits on what generated commands c
+ 
+ The working folder controls resource discovery and the default location for tools, but it does not prevent commands from accessing other paths available to the Pi process.
+ 
++Pixy’s built-in `webfetch` makes HTTP requests from the Pixy host, including calls made through `codemode`. Use `--tools -webfetch` to disable it when using tool-only isolation. The default tool selection for `toolMode: "direct"` also omits it.
++
+ Whichever option you choose, only provide the files and services required for the task. Keep credentials outside the environment where possible, or use narrowly scoped, short-lived credentials. Restrict network access when commands do not need it.
+ 
+ For setup instructions and the limitations of each isolation method, see [Run Pi in an isolated environment](containerization.md).
 diff --git a/packages/coding-agent/docs/settings.md b/packages/coding-agent/docs/settings.md
 index c9ac1e3..065aa16 100644
 --- a/packages/coding-agent/docs/settings.md
@@ -621,6 +667,32 @@ index c9ac1e3..065aa16 100644
  
  ## Sessions and context
  
+diff --git a/packages/coding-agent/examples/extensions/gondolin/index.ts b/packages/coding-agent/examples/extensions/gondolin/index.ts
+index 4a9b968..1a4628d 100644
+--- a/packages/coding-agent/examples/extensions/gondolin/index.ts
++++ b/packages/coding-agent/examples/extensions/gondolin/index.ts
+@@ -404,7 +404,13 @@ export default function (pi: ExtensionAPI) {
+ 		return vmStarting;
+ 	}
+ 
++	function disableHostWebfetch() {
++		const tools = pi.getActiveTools();
++		if (tools.includes("webfetch")) pi.setActiveTools(tools.filter((name) => name !== "webfetch"));
++	}
++
+ 	pi.on("session_start", async (_event, ctx) => {
++		disableHostWebfetch();
+ 		await ensureVm(ctx);
+ 	});
+ 
+@@ -518,6 +524,7 @@ export default function (pi: ExtensionAPI) {
+ 
+ 	pi.on("before_agent_start", async (event, ctx) => {
+ 		await ensureVm(ctx);
++		disableHostWebfetch();
+ 		const localLine = `Current working directory: ${localCwd}`;
+ 		const guestLine = `Current working directory: ${GUEST_WORKSPACE} (Gondolin VM; host workspace mounted from ${localCwd})`;
+ 		const systemPrompt = event.systemPrompt.includes(localLine)
 diff --git a/packages/coding-agent/examples/sdk/14-codemode-mcp.ts b/packages/coding-agent/examples/sdk/14-codemode-mcp.ts
 index 9559eb9..2aa65ad 100644
 --- a/packages/coding-agent/examples/sdk/14-codemode-mcp.ts

@@ -98,10 +98,21 @@ impl std::fmt::Debug for HttpConfig {
 }
 
 fn parse_proxy_url(raw: &str) -> Result<reqwest::Url, StreamError> {
-    reqwest::Url::parse(raw)
-        .ok()
-        .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
-        .ok_or_else(|| StreamError::named("TypeError", "Invalid proxy URL"))
+    let url = reqwest::Url::parse(raw)
+        .map_err(|cause| StreamError::named("TypeError", format!("Invalid proxy URL: {cause}")))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(StreamError::named(
+            "TypeError",
+            format!("Invalid proxy URL: unsupported scheme {}", url.scheme()),
+        ));
+    }
+    if !url.has_host() {
+        return Err(StreamError::named(
+            "TypeError",
+            "Invalid proxy URL: missing host",
+        ));
+    }
+    Ok(url)
 }
 
 fn parse_no_proxy(value: &str) -> Vec<NoProxyEntry> {

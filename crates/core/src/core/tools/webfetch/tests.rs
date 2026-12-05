@@ -4,8 +4,28 @@ fn example_url() -> Url {
     Url::parse("https://example.test/docs/index.html").unwrap()
 }
 
+fn budget() -> ConversionBudget {
+    ConversionBudget {
+        deadline: WallClock::now() + CONVERSION_TIMEOUT,
+        cancelled: CancellationToken::new(),
+    }
+}
+
+fn convert(
+    content_type: &str,
+    format: ContentFormat,
+    body: &[u8],
+    url: &Url,
+) -> Result<Page, WebFetchError> {
+    convert_with_budget(content_type, format, body, url, &budget())
+}
+
+fn convert_html(body: &[u8], content_type: &str, url: &Url) -> Result<Page, WebFetchError> {
+    convert(content_type, ContentFormat::Html, body, url)
+}
+
 fn html(input: &[u8]) -> Page {
-    html::convert(input, "text/html", &example_url()).unwrap()
+    convert_html(input, "text/html", &example_url()).unwrap()
 }
 
 #[test]
@@ -48,19 +68,23 @@ fn renders_markdown_with_absolute_links_and_text_in_place_of_images() {
 }
 
 #[test]
-fn selects_first_landmark_or_falls_back_to_body() {
+fn prefers_main_then_a_single_article_then_body() {
     let input = b"<body><header>site header</header><p>surrounding text</p>
         <main><header>section header</header><nav>links</nav><p>main text</p>
         <aside>sidebar</aside><footer>end</footer></main><article>second</article></body>";
     assert_eq!(html(input).content, "main text");
     for input in [
-        "<article>first</article><main>second</main>",
+        "<article>second</article><main>first</main>",
+        "<article>second</article><div role=main>first</div>",
+        "<p>second</p><article>first</article>",
         "<div role='main'>first</div><article>second</article>",
         "<nav><article>menu</article></nav><aside role='main'>sidebar</aside><main>first</main>",
         "<header>second</header><nav>second</nav><p>first</p><aside>second</aside><footer>second</footer>",
     ] {
         assert_eq!(html(input.as_bytes()).content, "first");
     }
+    let multiple = b"<p>overview</p><article>one</article><article>two</article>";
+    assert_eq!(html(multiple).content, "overview\n\none\n\ntwo");
 }
 
 #[test]
@@ -70,7 +94,7 @@ fn decodes_http_charset_meta_charset_and_utf8_fallback() {
     let pragma =
         b"<meta http-equiv='Content-Type' content='text/html; charset=windows-1252'><p>caf\xe9</p>";
     assert_eq!(html(pragma).content, "café");
-    let header = html::convert(
+    let header = convert_html(
         b"<meta charset='utf-8'><p>caf\xe9</p>",
         "text/html; CHARSET = \"iso-8859-1\"",
         &example_url(),
@@ -78,7 +102,7 @@ fn decodes_http_charset_meta_charset_and_utf8_fallback() {
     .unwrap();
     assert_eq!(header.content, "café");
     assert_eq!(html(b"<p>caf\xe9</p>").content, "caf�");
-    let japanese = html::convert(
+    let japanese = convert_html(
         b"<p>\x93\xfa\x96\x7b</p>",
         "text/html; charset=shift_jis",
         &example_url(),
@@ -95,6 +119,9 @@ fn preserves_text_types_and_rejects_missing_or_unsupported_types() {
         "text/plain",
         "text/markdown",
         "application/json",
+        "application/xml",
+        "application/problem+json",
+        "image/svg+xml",
         "TEXT/CSV; charset=utf-8",
     ] {
         let format = ContentFormat::parse(content_type).unwrap();
@@ -125,6 +152,7 @@ fn limits_windows_on_line_boundaries_and_uses_body_byte_offsets() {
     let header = format!("URL: {url}\nTitle: Window\n\n");
     let page = Page {
         script_bytes: 0,
+        visible_bytes: 0,
         title: Some("Window".to_owned()),
         content: format!("{}last", "é\n".repeat(2000)),
     };
@@ -137,6 +165,7 @@ fn limits_windows_on_line_boundaries_and_uses_body_byte_offsets() {
     let line = "a".repeat(50 * 1024 - 2);
     let page = Page {
         script_bytes: 0,
+        visible_bytes: 0,
         title: None,
         content: format!("{line}\nnext"),
     };
@@ -147,17 +176,24 @@ fn limits_windows_on_line_boundaries_and_uses_body_byte_offsets() {
 
     let page = Page {
         script_bytes: 0,
+        visible_bytes: 0,
         title: None,
-        content: format!("{line}long\nnext"),
+        content: format!("{line}界next"),
     };
     let first = render(&url, &page, 0);
-    assert!(first.contains("Skipped a line longer than 50 KB."));
-    assert!(first.ends_with("Use offset=51203 to continue.]"));
-    assert_eq!(render(&url, &page, 51203), format!("URL: {url}\n\nnext"));
+    assert!(first.starts_with(&format!("URL: {url}\n\n{line}")));
+    assert!(first.ends_with("Use offset=51198 to continue.]"));
+    assert_eq!(render(&url, &page, 51198), format!("URL: {url}\n\n界next"));
+
+    let full_window = Page {
+        content: format!("{}\n", "x".repeat(50 * 1024)),
+        ..page
+    };
+    assert!(!render(&url, &full_window, 0).contains("Use offset="));
 }
 
 #[test]
-fn distinguishes_invalid_urls_and_bounds_html_nesting() {
+fn distinguishes_invalid_urls() {
     for input in [
         "/relative",
         "http://",
@@ -167,11 +203,6 @@ fn distinguishes_invalid_urls_and_bounds_html_nesting() {
         assert!(matches!(request_url(input), Err(WebFetchError::InvalidUrl)));
     }
     assert!(request_url("https://example.test").is_ok());
-    let deep = format!("{}deep{}", "<div>".repeat(129), "</div>".repeat(129));
-    assert!(matches!(
-        html::convert(deep.as_bytes(), "text/html", &example_url()),
-        Err(WebFetchError::Conversion(_))
-    ));
 }
 
 #[test]
@@ -192,4 +223,207 @@ fn hints_at_script_rendered_pages_only_when_script_data_dominates() {
     );
     let page = html(article.as_bytes());
     assert!(!render(&example_url(), &page, 0).contains("rendered by JavaScript"));
+    let decoy = format!(
+        "<main>Read me<!-- <script>{script}</script> --><scripture>{script}</scripture></main>"
+    );
+    assert_eq!(html(decoy.as_bytes()).script_bytes, 0);
+
+    let outside = format!(
+        "<script>{script}</script><p>{script}</p><main><style>{script}</style><p>Read me</p></main>"
+    );
+    assert!(
+        render(&example_url(), &html(outside.as_bytes()), 0).contains("rendered by JavaScript")
+    );
+}
+
+#[test]
+fn resolves_links_against_the_first_base_href() {
+    let page = html(b"<base><base href='../assets/'><base href='/ignored/'><main><a href='next'>Next</a> <a href='ftp://example.test/file'>File</a></main>");
+    assert_eq!(
+        page.content,
+        "[Next](https://example.test/assets/next) File"
+    );
+    let page =
+        html(b"<base href='ftp://example.test/'><base href='/ignored/'><a href='next'>Next</a>");
+    assert_eq!(page.content, "Next");
+    let page = html(b"<template><base href='/ignored/'></template><nav><base href='/assets/'></nav><a href='next'>Next</a>");
+    assert_eq!(page.content, "[Next](https://example.test/assets/next)");
+}
+
+#[test]
+fn bom_overrides_charset_and_utf16_meta_without_bom_uses_utf8() {
+    fn utf16(text: &str, little_endian: bool) -> Vec<u8> {
+        let mut bytes = if little_endian {
+            vec![0xff, 0xfe]
+        } else {
+            vec![0xfe, 0xff]
+        };
+        for unit in text.encode_utf16() {
+            bytes.extend(if little_endian {
+                unit.to_le_bytes()
+            } else {
+                unit.to_be_bytes()
+            });
+        }
+        bytes
+    }
+
+    for input in [
+        [b"\xef\xbb\xbf".as_slice(), "<p>café</p>".as_bytes()].concat(),
+        utf16("<p>café</p>", true),
+        utf16("<p>café</p>", false),
+    ] {
+        let page = convert_html(&input, "text/html; charset=windows-1252", &example_url()).unwrap();
+        assert_eq!(page.content, "café");
+    }
+    for input in [
+        [b"\xef\xbb\xbf".as_slice(), "café".as_bytes()].concat(),
+        utf16("café", true),
+        utf16("café", false),
+    ] {
+        let page = convert(
+            "text/plain; charset=windows-1252",
+            ContentFormat::Text,
+            &input,
+            &example_url(),
+        )
+        .unwrap();
+        assert_eq!(page.content, "café");
+    }
+    for input in [
+        "<meta charset=utf-16><p>café</p>",
+        "<meta http-equiv=content-type content='text/html; charset=utf-16be'><p>café</p>",
+    ] {
+        assert_eq!(html(input.as_bytes()).content, "café");
+    }
+}
+
+#[test]
+fn caps_title_and_url_without_changing_the_body_offset() {
+    let url = Url::parse(&format!("https://example.test/{}", "a".repeat(4096))).unwrap();
+    let page = html(
+        format!(
+            "<title>{}</title><p>first</p><p>second</p>",
+            "界".repeat(300)
+        )
+        .as_bytes(),
+    );
+    let result = render(&url, &page, 8);
+    let mut lines = result.lines();
+    let url_line = lines.next().unwrap();
+    assert!(url_line.starts_with("URL: https://example.test/"));
+    assert!(url_line.ends_with('…'));
+    assert_eq!(url_line.chars().count(), "URL: ".len() + 2048);
+    assert_eq!(
+        lines.next().unwrap(),
+        format!("Title: {}…", "界".repeat(199))
+    );
+    assert_eq!(lines.collect::<Vec<_>>(), ["", "second"]);
+}
+
+#[test]
+fn rejects_expanding_html_within_the_conversion_budget() {
+    let deep = format!("{}deep{}", "<div>".repeat(32_000), "</div>".repeat(32_000));
+    let formatting = format!(
+        "{}{}",
+        (0..100).map(|i| format!("<b a={i}>")).collect::<String>(),
+        "<p>x".repeat(40_000),
+    );
+    let ragged = format!(
+        "<table><tr>{}</tr>{}</table>",
+        "<th>x</th>".repeat(800),
+        "<tr><td>x</td></tr>".repeat(800),
+    );
+    let cumulative = format!(
+        "<table><tr>{}</tr>{}</table>",
+        "<th>x</th>".repeat(400),
+        "<tr><td>x</td></tr>".repeat(400),
+    )
+    .repeat(2);
+    let nested_text = format!(
+        "{}<pre>{}</pre>{}",
+        "<blockquote>".repeat(100),
+        "x\n".repeat(10_000),
+        "</blockquote>".repeat(100),
+    );
+    for (input, reason) in [
+        (deep, "nesting"),
+        (formatting, "nodes"),
+        (ragged, "cells"),
+        (cumulative, "cells"),
+        (nested_text, "weighted"),
+    ] {
+        let start = std::time::Instant::now();
+        let error = convert_html(input.as_bytes(), "text/html", &example_url()).err();
+        assert!(
+            matches!(error, Some(WebFetchError::Conversion(message)) if message.contains(reason))
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "{reason}: {:?}",
+            start.elapsed()
+        );
+    }
+    let flat = "flat é".repeat(400_000);
+    let page = html(format!("<main>{flat}</main>").as_bytes());
+    assert_eq!(page.content, flat);
+}
+
+#[test]
+fn converts_all_e6_pages_with_expected_render_hints() {
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/pixy/e5/web");
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(fixtures.join("manifest.json")).unwrap()).unwrap();
+    let pages: Vec<_> = manifest
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, entry)| entry.get("redirect").is_none())
+        .collect();
+    assert_eq!(pages.len(), 11);
+    for (name, entry) in pages {
+        let input = std::fs::read(fixtures.join("pages").join(format!("{name}.html"))).unwrap();
+        let url = Url::parse(entry["originalUrl"].as_str().unwrap()).unwrap();
+        let mime = entry["contentType"].as_str().unwrap();
+        let page = convert(mime, ContentFormat::parse(mime).unwrap(), &input, &url)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(!page.content.is_empty(), "{name}");
+        assert_eq!(
+            render(&url, &page, 0).contains("rendered by JavaScript"),
+            name == "gh-tokio-changelog",
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn conversion_honors_cancellation_and_deadline() {
+    let cancelled = budget();
+    cancelled.cancelled.cancel();
+    let expired = ConversionBudget {
+        deadline: WallClock::now(),
+        ..budget()
+    };
+    for budget in [cancelled, expired] {
+        assert!(matches!(
+            convert_with_budget(
+                "text/html",
+                ContentFormat::Html,
+                b"<main>page</main>",
+                &example_url(),
+                &budget
+            ),
+            Err(WebFetchError::Conversion(_))
+        ));
+    }
+}
+
+#[test]
+fn unsupported_proxy_reports_its_scheme_without_credentials() {
+    let environment = SessionEnvironment::new(".", ".", |name| {
+        (name == "http_proxy").then(|| "socks5://user:password@localhost:1080".to_owned())
+    });
+    let error = create_client(&environment).unwrap_err().to_string();
+    assert!(error.contains("unsupported scheme socks5"), "{error}");
+    assert!(!error.contains("password"), "{error}");
 }
