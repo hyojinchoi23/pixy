@@ -6,11 +6,7 @@ use std::{
 
 use pixy_agent::types::ToolExecution;
 use pixy_ai::types::ConstrainedSampling;
-use reqwest::{
-    Client, StatusCode, Url,
-    header::{CONTENT_TYPE, LOCATION},
-    redirect::Policy,
-};
+use reqwest::{StatusCode, Url, header::CONTENT_TYPE};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 use tokio::time::Instant;
@@ -27,7 +23,10 @@ use crate::core::{
     session_environment::SessionEnvironment,
 };
 
+mod destination;
 mod html;
+
+use destination::{request_url, send};
 
 const MAX_BODY_BYTES: usize = 5 * 1024 * 1024;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -40,6 +39,8 @@ const MAX_TITLE_CHARS: usize = 200;
 enum WebFetchError {
     #[error("Invalid webfetch URL. Use an absolute http or https URL.")]
     InvalidUrl,
+    #[error("Webfetch blocked a redirect or address to a non-public network address.")]
+    NonPublicDestination,
     #[error("HTTP {0}")]
     Status(StatusCode),
     #[error("Webfetch timed out.")]
@@ -63,8 +64,10 @@ impl WebFetchError {
         let mut details = error.to_string();
         let mut cause = error.source();
         while let Some(error) = cause {
-            if matches!(error.downcast_ref::<Self>(), Some(Self::InvalidUrl)) {
-                return Self::InvalidUrl;
+            match error.downcast_ref::<Self>() {
+                Some(Self::InvalidUrl) => return Self::InvalidUrl,
+                Some(Self::NonPublicDestination) => return Self::NonPublicDestination,
+                _ => {}
             }
             details.push_str(": ");
             details.push_str(&error.to_string());
@@ -107,54 +110,12 @@ fn is_web_url(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
 }
 
-fn request_url(input: &str) -> Result<Url, WebFetchError> {
-    Url::parse(input)
-        .ok()
-        .filter(is_web_url)
-        .ok_or(WebFetchError::InvalidUrl)
-}
-
-fn create_client(environment: &SessionEnvironment) -> Result<Client, WebFetchError> {
-    let fallback_proxy = environment
-        .http_proxy_setting()
-        .map(str::to_owned)
-        .or_else(|| environment.env("all_proxy"))
-        .or_else(|| environment.env("ALL_PROXY"));
-    let environment = environment.clone().with_http(fallback_proxy, Some(0));
-    let config = environment
-        .http_config()
-        .map_err(|error| WebFetchError::Network(error.to_string()))?;
-    config
-        .client_builder()
-        .timeout(FETCH_TIMEOUT)
-        .referer(false)
-        .redirect(Policy::custom(|attempt| {
-            if is_web_url(attempt.url()) {
-                Policy::limited(MAX_REDIRECTS).redirect(attempt)
-            } else {
-                attempt.error(WebFetchError::InvalidUrl)
-            }
-        }))
-        .build()
-        .map_err(WebFetchError::request)
-}
-
-async fn fetch(client: &Client, url: Url, deadline: Instant) -> Result<(Url, Page), WebFetchError> {
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(WebFetchError::request)?;
-    if response.status().is_redirection()
-        && response
-            .headers()
-            .get(LOCATION)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|location| response.url().join(location).ok())
-            .is_some_and(|url| !is_web_url(&url))
-    {
-        return Err(WebFetchError::InvalidUrl);
-    }
+async fn fetch(
+    environment: &SessionEnvironment,
+    url: Url,
+    deadline: Instant,
+) -> Result<(Url, Page), WebFetchError> {
+    let mut response = send(environment, url).await?;
     if !response.status().is_success() {
         return Err(WebFetchError::Status(response.status()));
     }
@@ -363,9 +324,7 @@ pub(super) fn create_webfetch_tool_definition() -> ToolDefinition {
                 abortable(execution.signal.as_ref(), async {
                     let deadline = Instant::now() + FETCH_TIMEOUT;
                     tokio::time::timeout_at(deadline, async {
-                        let client = create_client(&context.session.environment()?)
-                            .map_err(|error| error.to_string())?;
-                        let (url, page) = fetch(&client, url, deadline)
+                        let (url, page) = fetch(&context.session.environment()?, url, deadline)
                             .await
                             .map_err(|error| error.to_string())?;
                         Ok(text_result(render(&url, &page, offset), Map::new()))

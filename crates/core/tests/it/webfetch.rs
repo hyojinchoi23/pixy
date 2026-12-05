@@ -2,18 +2,26 @@ use std::{sync::Arc, time::Duration};
 
 use pixy_agent::types::ToolExecution;
 use pixy_ai::types::InputContent;
+use pixy_core::core::{
+    session_environment::SessionEnvironment,
+    tools::{ToolName, create_tool_definition},
+};
 use serde_json::json;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
 };
 
-use crate::session_support::{HarnessOptions, create_harness};
+use crate::{
+    session_support::{HarnessOptions, create_harness},
+    tool_support::{ToolHarness, run_tool},
+};
 
 #[tokio::test]
 async fn fetches_and_checks_redirects_status_and_body_limits() {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", server.local_addr().unwrap());
+    let address = server.local_addr().unwrap();
+    let origin = format!("http://{address}");
     let waiting = Arc::new(tokio::sync::Notify::new());
     let timeout_started = waiting.clone();
     let server_task = tokio::spawn(async move {
@@ -38,6 +46,7 @@ async fn fetches_and_checks_redirects_status_and_body_limits() {
                     "/ftp-redirect" => ("302 Found", "Location: ftp://example.test/fixture\r\n".to_owned(), String::new()),
                     "/file-redirect" => ("302 Found", "Location: file:///tmp/fixture\r\n".to_owned(), String::new()),
                     "/data-redirect" => ("302 Found", "Location: data:text/plain,fixture\r\n".to_owned(), String::new()),
+                    "/userinfo-redirect" => ("302 Found", format!("Location: http://user:test-password@{address}/docs/final\r\n"), String::new()),
                     "/loop" => ("302 Found", "Location: /loop\r\n".to_owned(), String::new()),
                     "/docs/final" => (
                         "200 OK",
@@ -95,6 +104,11 @@ async fn fetches_and_checks_redirects_status_and_body_limits() {
         panic!("expected a single text result");
     };
     assert_eq!(direct.text, expected);
+    let error = fetch("/userinfo-redirect").await.unwrap_err();
+    assert_eq!(
+        error.message,
+        "Invalid webfetch URL. Use an absolute http or https URL."
+    );
     for (path, message) in [
         ("/missing", "HTTP 404 Not Found"),
         ("/declared-too-large", "too large"),
@@ -125,6 +139,43 @@ async fn fetches_and_checks_redirects_status_and_body_limits() {
             .contains("connection refused"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn public_origin_blocks_loopback_redirect_from_a_proxy() {
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_url = format!("http://localhost:{}", proxy.local_addr().unwrap().port());
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = proxy.accept().await.unwrap();
+        let mut request = Vec::new();
+        let mut buffer = [0; 1024];
+        while !request.ends_with(b"\r\n\r\n") {
+            let count = stream.read(&mut buffer).await.unwrap();
+            assert_ne!(count, 0);
+            request.extend_from_slice(&buffer[..count]);
+        }
+        assert!(request.starts_with(b"GET http://8.8.8.8/start "));
+        stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+    });
+
+    let environment = SessionEnvironment::new(".", ".", move |name| match name {
+        "http_proxy" => Some(proxy_url.clone()),
+        "no_proxy" => Some("127.0.0.1".to_owned()),
+        _ => None,
+    });
+    let harness = ToolHarness::with_environment(environment);
+    let tool = harness.tool(create_tool_definition(
+        ToolName::Webfetch,
+        &Default::default(),
+    ));
+    let error = run_tool(&tool, json!({"url": "http://8.8.8.8/start"}), None)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.message,
+        "Webfetch blocked a redirect or address to a non-public network address."
+    );
+    server.await.unwrap();
 }
 
 #[tokio::test]

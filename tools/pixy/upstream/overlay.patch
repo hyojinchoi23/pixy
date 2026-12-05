@@ -434,7 +434,7 @@ index 8308d78..d7fef03 100644
  Codemode is useful without MCP: scripts can run several tool calls in parallel, filter large output before it reaches the model, call decision models such as TypeSafe's Jev through `models.classify()` (see [Use decision models](models.md#use-decision-models)), and generate images through `models.generateImages()` (see [Use image models](models.md#use-image-models)).
  
 diff --git a/packages/coding-agent/docs/codemode.md b/packages/coding-agent/docs/codemode.md
-index 299516f..a8ecd81 100644
+index 299516f..f9bbab0 100644
 --- a/packages/coding-agent/docs/codemode.md
 +++ b/packages/coding-agent/docs/codemode.md
 @@ -1,6 +1,6 @@
@@ -451,7 +451,7 @@ index 299516f..a8ecd81 100644
  - MCP tools resolve to their `CallToolResult`, including `isError` and `structuredContent`.
 -- `read` resolves to the file's text, or for an image to an image block `{ type: "image", data, mimeType, note }` that `image()` shows. `data` is the base64 image the model would see and `note` the text that goes with it, such as resize hints.
 +- `read` resolves to the same text shown by a direct read, or for an image to an image block `{ type: "image", data, mimeType, note }` that `image()` shows. `data` is the base64 image the model would see and `note` the text that goes with it, such as resize hints.
-+- `webfetch` resolves to a string with the final URL and the page as Markdown or plain text. For HTML it selects the first `main` or `[role=main]` region. Without either landmark it uses a sole `article` or falls back to the body. It omits navigation, headers, footers, and sidebars. Pass the suggested byte `offset` to continue a 50 KB window. See [webfetch limits](cli.md#tools).
++- `webfetch` resolves to a string with the final URL and the page as Markdown or plain text. For HTML it selects the first `main` or `[role=main]` region. Without either landmark it uses a sole `article` or falls back to the body. It omits navigation, headers, footers, and sidebars. Pass the suggested byte `offset` to continue a 50 KB window. Requests that start at a public address block redirects to non-public destinations, with proxied destinations subject to the [proxy policy caveat](security.md#choose-how-to-run-pi). See [webfetch limits](cli.md#tools).
  - Other tools, such as `edit` and `write`, resolve to their text output.
  
 +Each text file line starts with its 1-based source line number and `|` (`N|`). Continuation notices and image notes have no line prefix. Use the numbered text as returned when showing or citing lines. When comparing or parsing file content in a script, strip the prefixes with `.replace(/^\d+\|/gm, "")`.
@@ -604,14 +604,16 @@ index e6316bb..0832b0b 100644
  See the focused examples for [models](../examples/sdk/02-custom-model.ts), [tools](../examples/sdk/05-tools.ts), [extensions](../examples/sdk/06-extensions.ts), and [full control](../examples/sdk/12-full-control.ts).
  
 diff --git a/packages/coding-agent/docs/security.md b/packages/coding-agent/docs/security.md
-index 4f0dc29..db3a224 100644
+index 4f0dc29..fd1c716 100644
 --- a/packages/coding-agent/docs/security.md
 +++ b/packages/coding-agent/docs/security.md
-@@ -18,6 +18,8 @@ Different ways of running Pi place different limits on what generated commands c
+@@ -18,6 +18,10 @@ Different ways of running Pi place different limits on what generated commands c
  
  The working folder controls resource discovery and the default location for tools, but it does not prevent commands from accessing other paths available to the Pi process.
  
 +Pixy’s built-in `webfetch` makes HTTP requests from the Pixy host, including calls made through `codemode`. Use `--tools -webfetch` to disable it when using tool-only isolation. The default tool selection for `toolMode: "direct"` also omits it.
++
++`webfetch` rejects credentials in initial and redirect URLs, allows requests that start at a non-public address, and blocks requests that start at a public address from following redirects to non-public addresses. For proxied requests from a public origin, Pixy blocks redirects to non-public IP literals and `localhost` names and relies on the proxy to enforce policy on resolved addresses.
 +
  Whichever option you choose, only provide the files and services required for the task. Keep credentials outside the environment where possible, or use narrowly scoped, short-lived credentials. Restrict network access when commands do not need it.
  

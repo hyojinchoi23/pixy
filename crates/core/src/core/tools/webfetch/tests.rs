@@ -1,3 +1,6 @@
+use super::destination::{
+    PublicDns, check_redirect, http_config, is_non_public, is_public_origin, public_addresses,
+};
 use super::*;
 
 fn example_url() -> Url {
@@ -203,6 +206,132 @@ fn distinguishes_invalid_urls() {
         assert!(matches!(request_url(input), Err(WebFetchError::InvalidUrl)));
     }
     assert!(request_url("https://example.test").is_ok());
+}
+
+#[test]
+fn rejects_urls_with_userinfo() {
+    for input in [
+        "http://user@example.test/",
+        "http://:test-password@example.test/",
+        "https://user:test-password@example.test/",
+    ] {
+        assert!(matches!(request_url(input), Err(WebFetchError::InvalidUrl)));
+    }
+}
+
+#[test]
+fn classifies_public_and_non_public_addresses() {
+    for ip in [
+        "0.255.255.255",
+        "10.0.0.1",
+        "100.64.0.0",
+        "100.127.255.255",
+        "127.0.0.1",
+        "169.254.0.1",
+        "172.16.0.0",
+        "172.31.255.255",
+        "192.0.0.255",
+        "192.0.2.1",
+        "192.168.0.1",
+        "198.18.0.0",
+        "198.19.255.255",
+        "198.51.100.1",
+        "203.0.113.1",
+        "224.0.0.0",
+        "239.255.255.255",
+        "240.0.0.0",
+        "255.255.255.255",
+        "::",
+        "::1",
+        "fc00::",
+        "fdff::1",
+        "fe80::",
+        "febf::1",
+        "ff02::1",
+        "2001:db8::1",
+        "::ffff:10.0.0.1",
+        "::127.0.0.1",
+        "64:ff9b::169.254.1.1",
+    ] {
+        assert!(is_non_public(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in [
+        "1.0.0.0",
+        "100.63.255.255",
+        "100.128.0.0",
+        "169.253.255.255",
+        "172.15.255.255",
+        "172.32.0.0",
+        "192.0.1.1",
+        "192.0.3.1",
+        "198.17.255.255",
+        "198.20.0.0",
+        "223.255.255.255",
+        "2001:db9::1",
+        "2606:4700::1111",
+        "::ffff:8.8.8.8",
+        "::8.8.8.8",
+        "64:ff9b::8.8.8.8",
+    ] {
+        assert!(!is_non_public(ip.parse().unwrap()), "{ip}");
+    }
+}
+
+#[tokio::test]
+async fn redirect_checks_use_the_initial_origin() {
+    let origin = request_url("http://8.8.8.8/").unwrap();
+    let public_origin = is_public_origin(&origin, false).await.unwrap();
+    assert!(public_origin);
+    for target in [
+        "http://127.0.0.1/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://localhost/",
+        "http://docs.Localhost./",
+    ] {
+        let target = origin.join(target).unwrap();
+        assert!(matches!(
+            check_redirect(&target, public_origin),
+            Err(WebFetchError::NonPublicDestination)
+        ));
+        assert!(check_redirect(&target, false).is_ok());
+    }
+    assert!(check_redirect(&example_url(), public_origin).is_ok());
+    let userinfo = origin.join("//user:test-password@127.0.0.1/").unwrap();
+    for public_origin in [true, false] {
+        assert!(matches!(
+            check_redirect(&userinfo, public_origin),
+            Err(WebFetchError::InvalidUrl)
+        ));
+    }
+}
+
+#[test]
+fn dns_filter_keeps_public_answers_and_errors_without_them() {
+    let private = ["127.0.0.1:0", "[64:ff9b::10.0.0.1]:0"].map(|address| address.parse().unwrap());
+    let public = ["8.8.8.8:0", "[2606:4700::1111]:0"].map(|address| address.parse().unwrap());
+    let mixed = private
+        .into_iter()
+        .zip(public)
+        .flat_map(|(private, public)| [private, public]);
+    assert_eq!(public_addresses(mixed).unwrap().collect::<Vec<_>>(), public);
+    assert!(matches!(
+        public_addresses(private.into_iter()),
+        Err(WebFetchError::NonPublicDestination)
+    ));
+}
+
+#[tokio::test]
+async fn reqwest_preserves_the_dns_filter_error() {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .dns_resolver(Arc::new(PublicDns))
+        .build()
+        .unwrap();
+    let error = client.get("http://localhost:1/").send().await.unwrap_err();
+    assert!(matches!(
+        WebFetchError::request(error),
+        WebFetchError::NonPublicDestination
+    ));
 }
 
 #[test]
@@ -423,7 +552,7 @@ fn unsupported_proxy_reports_its_scheme_without_credentials() {
     let environment = SessionEnvironment::new(".", ".", |name| {
         (name == "http_proxy").then(|| "socks5://user:password@localhost:1080".to_owned())
     });
-    let error = create_client(&environment).unwrap_err().to_string();
+    let error = http_config(&environment).unwrap_err().to_string();
     assert!(error.contains("unsupported scheme socks5"), "{error}");
     assert!(!error.contains("password"), "{error}");
 }
