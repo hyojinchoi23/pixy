@@ -83,7 +83,12 @@ impl AgentSession {
         }
         let previous = inner.current_model();
         let level = inner.thinking_level_for_model_switch(&model, None);
-        let model_changed = inner.apply_model_selection(&model, previous.as_ref())?;
+        inner.agent.set_model(model.clone());
+        inner
+            .session_manager
+            .lock()
+            .append_model_change(&model.provider, &model.id)
+            .map_err(|error| error.to_string())?;
         if options.persist {
             inner
                 .settings
@@ -91,7 +96,8 @@ impl AgentSession {
                 .set_default_model_and_provider(&model.provider, &model.id);
             inner.add_persisted_default_to_non_empty_scope(&model);
         }
-        self.publish_model_selection(level, model_changed).await;
+        self.set_thinking_level_ordered(level, ModelMutationOptions::default())
+            .await;
         inner
             .emit_model_select(model, previous, ModelSelectSource::Set)
             .await;
@@ -148,7 +154,12 @@ impl AgentSession {
         };
 
         let level = inner.thinking_level_for_model_switch(&next, explicit_level);
-        let model_changed = inner.apply_model_selection(&next, current.as_ref())?;
+        inner.agent.set_model(next.clone());
+        inner
+            .session_manager
+            .lock()
+            .append_model_change(&next.provider, &next.id)
+            .map_err(|error| error.to_string())?;
         if options.persist {
             inner
                 .settings
@@ -156,7 +167,8 @@ impl AgentSession {
                 .set_default_model_and_provider(&next.provider, &next.id);
             inner.add_persisted_default_to_non_empty_scope(&next);
         }
-        self.publish_model_selection(level, model_changed).await;
+        self.set_thinking_level_ordered(level, ModelMutationOptions::default())
+            .await;
         inner
             .emit_model_select(next.clone(), current, ModelSelectSource::Cycle)
             .await;
@@ -181,12 +193,12 @@ impl AgentSession {
         });
     }
 
-    async fn publish_model_selection(&self, level: ThinkingLevel, model_changed: bool) {
-        let event = self.apply_thinking_level(level, ModelMutationOptions::default());
-        if model_changed || event.is_some() {
-            self.inner.publish_model_change();
-        }
-        let Some(event) = event else {
+    async fn set_thinking_level_ordered(
+        &self,
+        level: ThinkingLevel,
+        options: ModelMutationOptions,
+    ) {
+        let Some(event) = self.apply_thinking_level(level, options) else {
             return;
         };
         let runner = self.inner.runner();
@@ -280,24 +292,6 @@ impl AgentSession {
 }
 
 impl Inner {
-    fn apply_model_selection(
-        self: &Arc<Self>,
-        model: &Arc<Model>,
-        previous: Option<&Arc<Model>>,
-    ) -> Result<bool, String> {
-        let changed = previous.is_none_or(|previous| !Arc::ptr_eq(previous, model));
-        self.agent.set_model(model.clone());
-        let recorded = self
-            .session_manager
-            .lock()
-            .append_model_change(&model.provider, &model.id);
-        if recorded.is_err() && changed {
-            self.publish_model_change();
-        }
-        recorded.map_err(|error| error.to_string())?;
-        Ok(changed)
-    }
-
     pub(super) fn sync_queue_modes_from_settings(&self) {
         let (steering, follow_up) = {
             let settings = self.settings.lock();

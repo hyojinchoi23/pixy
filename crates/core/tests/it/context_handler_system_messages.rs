@@ -151,7 +151,6 @@ async fn harness_with(factories: Vec<Factory>) -> Harness {
     let harness = create_harness(HarnessOptions {
         extension_factories: factories,
         uses_default_tools: true,
-        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;

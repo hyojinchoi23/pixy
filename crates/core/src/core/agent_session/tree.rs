@@ -86,25 +86,11 @@ impl AgentSession {
         target_id: &str,
         options: NavigateTreeOptions,
     ) -> Result<NavigateTreeResult, String> {
-        self.navigate_tree_with_confirmation(target_id, options, None)
-            .await
-    }
-
-    pub(crate) async fn navigate_tree_with_confirmation(
-        &self,
-        target_id: &str,
-        options: NavigateTreeOptions,
-        confirmed: Option<&mut (dyn FnMut() + Send)>,
-    ) -> Result<NavigateTreeResult, String> {
         let inner = &self.inner;
         let cancel = CancellationToken::new();
         let guard_id = {
             let mut state = inner.state.lock();
-            if state.is_agent_run_active
-                || state.prompt_preflight_count > 0
-                || (confirmed.is_some()
-                    && (state.is_emitting_agent_settled || state.draining_deferred_actions > 0))
-            {
+            if state.is_agent_run_active || state.prompt_preflight_count > 0 {
                 return Err(
                     "Wait for the current response to finish before navigating the session tree."
                         .to_owned(),
@@ -179,7 +165,7 @@ impl AgentSession {
             label: options.label.clone(),
         };
 
-        self.navigate_with_summary(&options, &cancel, preparation, plan, confirmed)
+        self.navigate_with_summary(&options, &cancel, preparation, plan)
             .await
     }
 
@@ -189,7 +175,6 @@ impl AgentSession {
         cancel: &CancellationToken,
         preparation: TreePreparation,
         plan: TreePlan,
-        confirmed: Option<&mut (dyn FnMut() + Send)>,
     ) -> Result<NavigateTreeResult, String> {
         let inner = &self.inner;
         let TreePlan {
@@ -298,18 +283,11 @@ impl AgentSession {
             summary_usage = extension_summary.usage;
         }
 
-        if cancel.is_cancelled() && confirmed.is_some() {
-            return Ok(NavigateTreeResult {
-                cancelled: true,
-                aborted: true,
-                ..Default::default()
-            });
-        }
         let mut summary_entry: Option<SessionEntry> = None;
         let has_summary = summary_text.as_deref().is_some_and(|text| !text.is_empty());
-        let (current_leaf, label_result) = {
+        {
             let mut manager = inner.session_manager.lock();
-            let label_target = if has_summary {
+            if has_summary {
                 let summary_id = manager
                     .branch_with_summary(
                         new_leaf_id.as_deref(),
@@ -322,36 +300,33 @@ impl AgentSession {
                     )
                     .map_err(|error| error.to_string())?;
                 summary_entry = manager.get_entry(&summary_id).cloned();
-                summary_id
+                if let Some(label) = label.as_deref().filter(|label| !label.is_empty()) {
+                    manager
+                        .append_label_change(&summary_id, Some(label))
+                        .map_err(|error| error.to_string())?;
+                }
             } else {
                 match new_leaf_id.as_deref() {
                     Some(id) => manager.branch(id).map_err(|error| error.to_string())?,
                     None => manager.reset_leaf(),
                 }
-                target_id.to_owned()
-            };
-            let label_result = label
-                .as_deref()
-                .filter(|label| !label.is_empty())
-                .map(|label| manager.append_label_change(&label_target, Some(label)))
-                .transpose()
-                .map_err(|error| error.to_string());
-            (manager.get_leaf_id().map(str::to_owned), label_result)
-        };
-
-        if current_leaf != old_leaf_id {
-            inner.shell_tasks.advance_generation();
+                if let Some(label) = label.as_deref().filter(|label| !label.is_empty()) {
+                    manager
+                        .append_label_change(target_id, Some(label))
+                        .map_err(|error| error.to_string())?;
+                }
+            }
         }
+
         inner.refresh_finalized_context();
         inner.restore_tools_from_transcript(&[]);
-        inner.state.lock().branch_summary_cancel = None;
-        if let Some(confirmed) = confirmed
-            && current_leaf != old_leaf_id
-        {
-            confirmed();
-        }
-        label_result?;
 
+        inner.state.lock().branch_summary_cancel = None;
+        let current_leaf = inner
+            .session_manager
+            .lock()
+            .get_leaf_id()
+            .map(str::to_owned);
         runner
             .emit(SessionTreeEvent {
                 new_leaf_id: current_leaf,

@@ -30,7 +30,7 @@ run_grep() {
 
 allowed=()
 if [ -f tools/pixy/publish-allow.txt ]; then
-	while IFS= read -r line || [ -n "$line" ]; do
+	while IFS= read -r line; do
 		case "$line" in ''|'#'*) ;; *) allowed+=("$line") ;; esac
 	done < tools/pixy/publish-allow.txt
 fi
@@ -53,14 +53,9 @@ if [ -n "$email" ]; then
 fi
 name="$(git config user.name || true)"
 [ "${#name}" -ge 4 ] && identity+=("$name")
-if [ -n "${HOME:-}" ] && [ -f "$HOME/.pixy/identity-terms.txt" ]; then
-	while IFS= read -r line || [ -n "$line" ]; do
-		case "$line" in ''|'#'*) ;; *) [ "${#line}" -ge 4 ] && identity+=("$line") ;; esac
-	done < "$HOME/.pixy/identity-terms.txt"
-fi
 public=()
 if [ -f tools/pixy/public-identity.txt ]; then
-	while IFS= read -r line || [ -n "$line" ]; do [ -n "$line" ] && public+=("$line"); done < tools/pixy/public-identity.txt
+	while IFS= read -r line; do [ -n "$line" ] && public+=("$line"); done < tools/pixy/public-identity.txt
 fi
 strip_public() {
 	local text="$1" value

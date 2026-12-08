@@ -294,7 +294,6 @@ pub use catalog_refresh::{
     CatalogErrorScope, CatalogOutcome, CatalogOutcomeSummary, CatalogRefreshOptions,
     CatalogRefresher, DEFAULT_CATALOG_BASE_URL, refresh_shared_catalogs,
 };
-pub(crate) use credential_sync::refresh_shared_with_notification;
 pub use credential_sync::{
     CredentialOperation, CredentialOperationError, CredentialSynchronizationError,
     SharedRefreshOptions, SharedRefreshResult, list_credentials_shared, login_shared,
@@ -1685,7 +1684,7 @@ async fn resolve_request_auth(
                     .as_deref()
                     .filter(|key| !key.is_empty())
                     .ok_or_else(|| {
-                        AuthError::for_request(RequestAuthErrorKind::MissingResolvedKey, id)
+                        request_auth_error(RequestAuthErrorKind::MissingResolvedKey, id)
                     })?;
                 merge_headers(
                     &mut result.auth.headers,
@@ -1777,7 +1776,7 @@ impl OneShotAccess {
         .await
         .map_err(request_stream_error)?
         .ok_or_else(|| {
-            request_stream_error(AuthError::for_request(
+            request_stream_error(request_auth_error(
                 RequestAuthErrorKind::ProviderNotConfigured,
                 &model.provider,
             ))
@@ -1857,7 +1856,7 @@ impl OneShotAccess {
         )
         .await?
         .ok_or_else(|| {
-            AuthError::for_request(
+            request_auth_error(
                 RequestAuthErrorKind::ProviderNotConfigured,
                 model.provider(),
             )
@@ -1905,7 +1904,7 @@ impl OneShotAccess {
 
     fn provider_for(&self, model_provider: &str) -> Result<&ModelProvider, StreamError> {
         let provider = self.provider.as_ref().ok_or_else(|| {
-            request_stream_error(AuthError::for_request(
+            request_stream_error(request_auth_error(
                 RequestAuthErrorKind::UnknownProvider,
                 model_provider,
             ))
@@ -2094,13 +2093,28 @@ pub(crate) fn request_error_message(error: &AuthError) -> String {
         .map_or_else(|| error.message.clone(), ToString::to_string)
 }
 
+fn request_auth_error(kind: RequestAuthErrorKind, provider: &str) -> AuthError {
+    let message = match kind {
+        RequestAuthErrorKind::MissingResolvedKey => {
+            "authHeader requires a resolved API key".to_owned()
+        }
+        RequestAuthErrorKind::ProviderNotConfigured => {
+            format!("Provider is not configured: {provider}")
+        }
+        RequestAuthErrorKind::UnknownProvider => format!("Unknown provider: {provider}"),
+    };
+    AuthError::new(AuthErrorKind::Request(kind), message)
+}
+
 fn request_stream_error(error: AuthError) -> StreamError {
-    let stream_error = StreamError::new(request_error_message(&error));
+    let mut stream_error = StreamError::new(request_error_message(&error));
     if let AuthErrorKind::Request(kind) = error.kind {
-        stream_error.with_request_auth_error(kind)
-    } else {
         stream_error
+            .error_info
+            .get_or_insert_with(Box::default)
+            .request_auth_error = Some(kind);
     }
+    stream_error
 }
 
 fn auth_error(message: impl Into<String>) -> AuthError {

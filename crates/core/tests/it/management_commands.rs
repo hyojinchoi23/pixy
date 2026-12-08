@@ -54,7 +54,9 @@ pub(crate) async fn run(root: &Path, argv: &[&str]) -> Run {
         },
     )
     .await;
-    let EntryOutcome::Exit(code) = outcome;
+    let EntryOutcome::Exit(code) = outcome else {
+        panic!("handed to the original: {argv:?}");
+    };
     Run {
         code,
         stdout: sink.stdout(),

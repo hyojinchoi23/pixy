@@ -4,6 +4,3 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 description = "Shared Pixy product names"
-
-[lints]
-workspace = true

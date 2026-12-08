@@ -57,7 +57,6 @@ use crate::utils::{
 };
 
 use super::{
-    host_context::host_context_snapshot,
     messages::{AgentMessage, current_system_message, nonempty, timestamp_ms},
     session_environment::SessionEnvironment,
 };
@@ -243,7 +242,6 @@ pub trait SessionStorage: Send {
             "systemMessage",
             current_system_message(&messages),
         );
-        insert_option(&mut data, "hostContext", host_context_snapshot(&messages));
         self.append_record("compaction", data, AppendParent::Current)
             .map(entry_id)
     }

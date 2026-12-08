@@ -35,7 +35,7 @@ use serde_json::json;
 
 use crate::runtime::engine::{
     BridgeEvent, Engine, EngineCallbacks, EngineConfig, EngineError, EngineVm, HostClock,
-    OutputKind, QuickJsEngine, QuickJsVm,
+    OutputKind, QuickJsEngine,
 };
 use crate::runtime::prelude_source::PRELUDE_SOURCE;
 use crate::runtime::protocol::{HostToWorkerMessage, VmStartData, WorkerToHostMessage};
@@ -193,109 +193,6 @@ fn drain(vm: &mut dyn EngineVm) -> Result<(), EngineError> {
     vm.stalled()
 }
 
-fn run(vm: &mut dyn EngineVm, code: &str, shared: &Shared) -> Result<bool, EngineError> {
-    match vm.run_script(code) {
-        Ok(()) => Ok(true),
-        Err(EngineError::Compile(exception)) => {
-            let head = if exception.message.is_empty() {
-                exception.name.clone()
-            } else {
-                format!("{}: {}", exception.name, exception.message)
-            };
-            let stack = exception.stack.as_deref().map(str::trim_end).unwrap_or("");
-            let stack = if stack.is_empty() {
-                head
-            } else {
-                format!("{head}\n{stack}")
-            };
-            shared.post(WorkerToHostMessage::Done {
-                ok: false,
-                value: None,
-                writes: None,
-                error: Some(
-                    json!({ "name": exception.name, "message": exception.message, "stack": stack })
-                        .to_string(),
-                ),
-                during: None,
-            });
-            Ok(false)
-        }
-        Err(error) => Err(error),
-    }
-}
-
-pub(super) struct ReplVm {
-    vm: QuickJsVm,
-    shared: Rc<Shared>,
-}
-
-impl ReplVm {
-    pub(super) fn new(
-        memory_limit: Option<usize>,
-        post: Rc<dyn Fn(WorkerToHostMessage)>,
-        interrupt: Box<dyn FnMut() -> bool>,
-        exhausted: Rc<Cell<bool>>,
-    ) -> Result<Self, EngineError> {
-        let shared = Rc::new(Shared {
-            post,
-            deterministic: false,
-            issued: Cell::new(0),
-            current: Cell::new(0),
-        });
-        let bridge = shared.clone();
-        let origin = Instant::now();
-        let vm = QuickJsVm::new_repl(
-            EngineConfig {
-                memory_limit,
-                max_stack_size: MAX_STACK_SIZE,
-                clock: HostClock {
-                    now: Rc::new(wall_clock_ms),
-                    elapsed: Rc::new(move || origin.elapsed().as_secs_f64() * 1000.0),
-                    random: None,
-                },
-            },
-            EngineCallbacks {
-                bridge: Box::new(move |event| bridge.on_bridge(event)),
-                interrupt,
-            },
-            exhausted,
-        )?;
-        Ok(Self { vm, shared })
-    }
-
-    pub(super) fn start(&mut self, data: VmStartData) -> Result<(), EngineError> {
-        self.vm.begin_repl(
-            PRELUDE_SOURCE,
-            &serde_json::to_string(&data.tools).unwrap_or_else(|_| "[]".to_owned()),
-            &serde_json::to_string(&data.globals).unwrap_or_else(|_| "[]".to_owned()),
-            &serde_json::to_string(&data.store).unwrap_or_else(|_| "{}".to_owned()),
-        )?;
-        if run(&mut self.vm, &data.code, &self.shared)? {
-            drain(&mut self.vm)?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn deliver(&mut self, message: HostToWorkerMessage) -> Result<(), EngineError> {
-        let HostToWorkerMessage::Result {
-            id,
-            ok,
-            payload,
-            properties,
-            ..
-        } = message;
-        self.vm
-            .settle(id, ok, payload.as_deref(), properties.as_deref())?;
-        drain(&mut self.vm)
-    }
-
-    pub(super) fn drain_remaining_jobs(&mut self, stopped: impl Fn() -> bool) {
-        while self.vm.has_pending_jobs() && !stopped() {
-            let _ = self.vm.drain_jobs();
-        }
-    }
-}
-
 pub fn start_vm(options: StartVmOptions) -> Result<VmSession, EngineError> {
     start_vm_with(&QuickJsEngine, options)
 }
@@ -372,8 +269,33 @@ pub fn start_vm_with(
                 ),
             });
         }
-        if !run(vm.as_mut(), &data.code, &shared)? {
-            return Ok(());
+        match vm.run_script(&data.code) {
+            Ok(()) => {}
+            Err(EngineError::Compile(exception)) => {
+                let head = if exception.message.is_empty() {
+                    exception.name.clone()
+                } else {
+                    format!("{}: {}", exception.name, exception.message)
+                };
+                let stack = exception.stack.as_deref().map(str::trim_end).unwrap_or("");
+                let stack = if stack.is_empty() {
+                    head
+                } else {
+                    format!("{head}\n{stack}")
+                };
+                shared.post(WorkerToHostMessage::Done {
+                    ok: false,
+                    value: None,
+                    writes: None,
+                    error: Some(
+                        json!({ "name": exception.name, "message": exception.message, "stack": stack })
+                            .to_string(),
+                    ),
+                    during: None,
+                });
+                return Ok(());
+            }
+            Err(error) => return Err(error),
         }
         drain(vm.as_mut())?;
         if deterministic.is_some() {

@@ -3,7 +3,7 @@
 use pixy_core::modes::rpc::jsonl::serialize_json_line;
 use serde_json::{Map, Value, json};
 
-pub const PROTOCOL_VERSION: u64 = 2;
+pub const PROTOCOL_VERSION: u64 = 1;
 
 pub const HOST_PREFIX: &str = "host.";
 
@@ -13,14 +13,9 @@ pub const CREATE: &str = "host.create";
 pub const ATTACH: &str = "host.attach";
 pub const DETACH: &str = "host.detach";
 pub const CLOSE: &str = "host.close";
-pub const SHUTDOWN: &str = "host.shutdown";
 pub const LIST_STORED: &str = "host.list_stored";
-pub const CONVERSATION_CHANGED: &str = "host.conversation_changed";
-pub const GAP: &str = "host.gap";
 pub const SESSION_CLOSED: &str = "host.session_closed";
 pub const STDERR: &str = "host.stderr";
-
-pub const TOO_MANY_PENDING: &str = "too_many_pending";
 
 pub const EXTENSION_UI_RESPONSE: &str = "extension_ui_response";
 

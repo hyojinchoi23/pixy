@@ -10,7 +10,7 @@ function findings(path, source) {
 
 describe("product name gate", () => {
 	test("distinguishes Rust identifiers, keys, path components, and product values", () => {
-		assert.deepEqual(findings("crates/app/src/assets.rs", `
+		assert.deepEqual(findings("rust/app/src/assets.rs", `
 const MISSING: &str = "Set PI_PACKAGE_DIR";
 fn load() {
     environment.env("PI_NEW_FEATURE");
@@ -116,7 +116,7 @@ fn resolve() {
 			["identifier", "resolve", "readPiConfig"],
 			["identifier", "resolve", "HTTPPiConfig"],
 		]);
-		assert.deepEqual(findings("crates/app/src/assets.rs", 'const HELP: &str = "Pi packages";'), [
+		assert.deepEqual(findings("rust/app/src/assets.rs", 'const HELP: &str = "Pi packages";'), [
 			["name", "HELP", "Pi"],
 		]);
 		assert.deepEqual(findings("package/examples/example.js", 'const pi_dir = "Pi packages";'), []);
@@ -153,7 +153,7 @@ cp pixy-assets/package.json "$2/"
 		write("packages/coding-agent/docs/original.md", "Start Pi in your project.\n\n\`pi --help\`\n");
 		write("packages/coding-agent/unshipped.js", "call('pi.exec');\n");
 		write("packages/coding-agent/embedded.js", "call('pi.http.fetch');\n");
-		write("crates/app/src/assets.rs", 'const ASSET: &str = include_str!("../../../packages/coding-agent/embedded.js");');
+		write("rust/app/src/assets.rs", 'const ASSET: &str = include_str!("../../../packages/coding-agent/embedded.js");');
 		write("pixy-assets/example.js", "function extension() { call('pi.exec'); }");
 		write("pixy-assets/template.html", `
 <meta name="pi-share-base-url" content="https://pi.dev/session/">
@@ -161,8 +161,8 @@ cp pixy-assets/package.json "$2/"
 		write("pixy-assets/package.json", '{"bin": {"pi": "cli.js"}, "piConfig": {}}');
 		write("crates/core/src/core/extensions/js/api.js", "function startup() { call('pi.on'); }");
 		write("crates/core/tests/fixtures/user.json", '{"name":"pi","env":"PI_OFFLINE","path":"~/.pi"}');
-		write("tests/pi-parity/app-cases/recorded.stdout", 'PI_OFFLINE pi.exec ~/.pi');
-		write("tests/pi-parity/rpc-cases/recorded.json", '{"name":"pi"}');
+		write("rust/app-cases/recorded.stdout", 'PI_OFFLINE pi.exec ~/.pi');
+		write("rust/rpc-cases/recorded.json", '{"name":"pi"}');
 		const result = checkPiNames(root, [], []);
 		assert.deepEqual(result.map(({ path, token }) => [path, token]).sort(), [
 			["crates/core/src/core/extensions/js/api.js", "pi.on"],
@@ -180,7 +180,7 @@ cp pixy-assets/package.json "$2/"
 	});
 
 	test("requires exact symbol, token and count and rejects stale entries", () => {
-		const [one] = scanPiNames("crates/app/src/assets.rs", 'const NAME: &str = "pi";');
+		const [one] = scanPiNames("rust/app/src/assets.rs", 'const NAME: &str = "pi";');
 		const { line, ...location } = one;
 		const baseline = [{ ...location, count: 1 }];
 		assert.deepEqual(compareFindings([one], baseline, []), []);

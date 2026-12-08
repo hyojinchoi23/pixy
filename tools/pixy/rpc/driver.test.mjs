@@ -107,36 +107,11 @@ test("RPC JSONL retains event order, section key order, tool text, and exit erro
 });
 
 test("RPC product conversion rejects generated original prompts in baseline JSONL", () => {
-	const cases = new URL("../../../tests/pi-parity/rpc-cases/", import.meta.url);
+	const cases = new URL("../../../rust/rpc-cases/", import.meta.url);
 	for (const file of readdirSync(cases)) {
 		if (!file.endsWith(".jsonl")) continue;
 		const jsonl = readFileSync(new URL(file, cases), "utf8");
 		const records = jsonl.trimEnd().split("\n").map(JSON.parse);
 		assert.throws(() => records.map(reverseRpcRecord), /expected Pixy default line for prompt\.harness/, file);
 	}
-});
-
-test("Pixy RPC comparison removes only the generated environment section from system messages", (t) => {
-	const run = fakeDriver(t);
-	const environment = "<environment>\nDate: 2026-12-08 (UTC+09:00)\n</environment>";
-	const withEnvironment = (message) => ({
-		...message, sections: { ...message.sections, environment },
-	});
-	const stdout = events("Pixy");
-	stdout[0].message = withEnvironment(stdout[0].message);
-	stdout[2].messages[0] = withEnvironment(stdout[2].messages[0]);
-	stdout[2].messages[1] = withEnvironment(user);
-	const sessions = lines("Pixy");
-	sessions[0].message = withEnvironment(sessions[0].message);
-	const original = run({ pixy: false, stdout, sessions });
-	assert.equal(original.jsonl, serialize([
-		...stdout.map((value) => ({ k: "out", value })),
-		exitRecord,
-		{ k: "file", name: "1.jsonl", lines: sessions },
-	]));
-	const actual = run({ stdout, sessions });
-	assert.equal(actual.status, 0, actual.stderr);
-	const compared = expected("pi").trimEnd().split("\n").map(JSON.parse);
-	compared[2].value.messages[1] = withEnvironment(user);
-	assert.equal(actual.jsonl, serialize(compared));
 });

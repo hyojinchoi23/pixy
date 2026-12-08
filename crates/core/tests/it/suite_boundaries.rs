@@ -211,11 +211,9 @@ async fn keeps_a_boundary_replacement_verbatim_through_threshold_compaction() {
     let requests = seen();
     let instruction = "EXACT-REPLACEMENT-INSTRUCTION ".repeat(100);
     let (flag, text) = (handled.clone(), instruction.clone());
-    let mut settings = compaction_settings();
-    settings.insert("toolMode".into(), json!("codemode"));
     let harness = create_harness(HarnessOptions {
         models: vec![model_def("faux-1", 2_000, 100)],
-        settings: Some(settings),
+        settings: Some(compaction_settings()),
         uses_default_tools: true,
         extension_factories: vec![
             factory(move |api| {

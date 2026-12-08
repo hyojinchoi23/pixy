@@ -295,7 +295,7 @@ pub(super) fn convert_messages(
     let mut index = 0;
     while index < transformed.len() {
         match &transformed[index] {
-            Message::User(message) | Message::Developer(message) => {
+            Message::User(message) => {
                 let mut content = Vec::new();
                 match &message.content {
                     Content::Text(text) => content.push(required_text_block(text)),

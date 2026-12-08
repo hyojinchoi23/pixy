@@ -1,4 +1,4 @@
-(function (bridge, toolsJson, globalsJson, storeJson, stackFrames, persistent) {
+(function (bridge, toolsJson, globalsJson, storeJson, stackFrames) {
 	"use strict";
 
 	// Freeze every object reachable from the built-in globals, plus the intrinsics that are only
@@ -165,20 +165,20 @@
 			});
 	}
 
-	function toolBindings(toolsJson) {
-		const tools = Object.create(null);
-		const allTools = [];
-		for (const { name, jsName, description } of parse(toolsJson)) {
-			const fn = caller("call", name);
-			if (!(jsName in tools)) {
-				tools[jsName] = fn;
-				allTools.push(Object.freeze({ name: jsName, description }));
-			}
-			if (!(name in tools)) tools[name] = fn;
+	const tools = Object.create(null);
+	const allTools = [];
+	for (const { name, jsName, description } of parse(toolsJson)) {
+		const fn = caller("call", name);
+		// The first tool wins when two names normalize to the same identifier.
+		if (!(jsName in tools)) {
+			tools[jsName] = fn;
+			allTools.push(Object.freeze({ name: jsName, description }));
 		}
-		return [Object.freeze(tools), Object.freeze(allTools)];
+		if (!(name in tools)) tools[name] = fn;
 	}
-	let [tools, allTools] = toolBindings(toolsJson);
+	Object.freeze(tools);
+	Object.freeze(allTools);
+
 	// Reading a member that does not exist throws an error that names the close matches, instead of
 	// a later "not a function". `in` checks still work.
 	const comparable = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -200,12 +200,12 @@
 			},
 		});
 	}
-	function guardTools(tools, allTools) {
-		return guard(tools, "tools", allTools.map((tool) => tool.name),
-			"ALL_TOOLS lists every tool; searchTools(query) finds tools by topic.",
-		);
-	}
-	let toolsProxy = guardTools(tools, allTools);
+	const toolsProxy = guard(
+		tools,
+		"tools",
+		allTools.map((tool) => tool.name),
+		"ALL_TOOLS lists every tool; searchTools(query) finds tools by topic.",
+	);
 
 	const namespaces = new Map();
 	for (const { name, spread } of parse(globalsJson)) {
@@ -403,14 +403,14 @@
 	}
 	Object.freeze(console);
 
-	Object.defineProperty(globalThis, "tools", binding(() => toolsProxy));
-	Object.defineProperty(globalThis, "ALL_TOOLS", binding(() => allTools));
+	Object.defineProperty(globalThis, "tools", { value: toolsProxy, enumerable: true });
+	Object.defineProperty(globalThis, "ALL_TOOLS", { value: allTools, enumerable: true });
 	Object.defineProperty(globalThis, "console", { value: console, enumerable: true });
 	Object.defineProperty(globalThis, "text", { value: text, enumerable: true });
 	Object.defineProperty(globalThis, "image", { value: image, enumerable: true });
 	Object.defineProperty(globalThis, "exit", { value: exit, enumerable: true });
 
-	const api = {
+	return {
 		settle(id, ok, payload, propertiesJson) {
 			const entry = pending.get(id);
 			if (!entry) return;
@@ -429,7 +429,7 @@
 			}
 			let value;
 			try {
-				value = decodeToolResult(payload, propertiesJson);
+				value = payload === undefined ? undefined : parse(payload);
 			} catch (error) {
 				entry.reject(error);
 				return;
@@ -449,8 +449,7 @@
 				(value) => {
 					let json;
 					try {
-						const result = persistent ? value.value : value;
-						json = serialize((showReturnText ? returnText?.get(result) : undefined) ?? result);
+						json = serialize(value);
 					} catch (error) {
 						done(false, describeError(error));
 						return;
@@ -474,39 +473,5 @@
 			);
 			return true;
 		},
-		begin(toolsJson, storeJson) {
-			pending.clear();
-			showReturnText = !returnText || parse(toolsJson).some((tool) => tool.returnText);
-			[tools, allTools] = toolBindings(toolsJson);
-			toolsProxy = guardTools(tools, allTools);
-			stored.clear();
-			storedChars = 0;
-			for (const [key, json] of Object.entries(parse(storeJson))) {
-				stored.set(key, json);
-				storedChars += key.length + json.length;
-			}
-			writes.clear();
-			outputChars = 0;
-			outputItems = 0;
-			finished = false;
-		},
-		runRepl(promise) {
-			api.run(() => promise);
-		},
 	};
-
-	let returnText;
-	let showReturnText = true;
-	function decodeToolResult(payload, propertiesJson) {
-		const value = payload === undefined ? undefined : parse(payload);
-		if (propertiesJson !== undefined && typeof value === "object" && value !== null) {
-			(returnText ??= new WeakMap()).set(value, parse(propertiesJson));
-		}
-		return value;
-	}
-
-	function binding(get) {
-		return persistent ? { get, enumerable: true } : { value: get(), enumerable: true };
-	}
-	return api;
 })

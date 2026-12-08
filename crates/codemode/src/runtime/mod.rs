@@ -5,6 +5,5 @@ pub mod inline;
 pub mod prelude_source;
 pub mod protocol;
 pub mod remote;
-pub(super) mod repl;
 pub mod vm;
 pub mod worker;

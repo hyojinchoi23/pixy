@@ -201,8 +201,6 @@ impl AgentSessionConfig {
     }
 }
 
-pub type ModelChangeListener = Arc<dyn Fn(&super::session::AgentSession) + Send + Sync>;
-
 #[derive(Default)]
 pub struct ExtensionBindings {
     pub ui_context: Option<Arc<dyn ExtensionUIContext>>,
@@ -211,7 +209,6 @@ pub struct ExtensionBindings {
     pub abort_handler: Option<Arc<dyn Fn() + Send + Sync>>,
     pub shutdown_handler: Option<Arc<dyn Fn() + Send + Sync>>,
     pub on_error: Option<ExtensionErrorHandler>,
-    pub on_model_changed: Option<ModelChangeListener>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

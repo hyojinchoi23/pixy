@@ -13,17 +13,17 @@ use base64::{
     engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
 };
 use parking_lot::Mutex;
-use pixy_agent::types::{AgentToolCallOutcome, AgentToolResult, ToolExecution};
+use pixy_agent::types::{AgentTool, AgentToolCallOutcome, AgentToolResult, ToolExecution};
 use pixy_ai::types::{
     AnyModel, AssistantImages, ClassifierContext, ClassifierOptions, ClassifierResult,
     ImageContent, ImagesContext, ImagesOptions, InputContent, ModelType, OneShotStopReason,
     TextContent, Usage,
 };
 use pixy_codemode::{
-    AbortController, AbortSignal, CodemodeCallStatus, CodemodeErrorKind, CodemodeExecuteOptions,
-    CodemodeOutputItem, CodemodeRepl, CodemodeResult, CodemodeSandbox, CodemodeSandboxBaseOptions,
-    CodemodeSandboxOptions, CodemodeTool, CodemodeToolContext, RenderSignatureOptions,
-    parse_codemode_source, render_tool_sample, to_codemode_identifier,
+    AbortController, AbortSignal, CodemodeErrorKind, CodemodeExecuteOptions, CodemodeOutputItem,
+    CodemodeResult, CodemodeSandbox, CodemodeSandboxBaseOptions, CodemodeSandboxOptions,
+    CodemodeTool, RenderSignatureOptions, parse_codemode_source, render_tool_sample,
+    to_codemode_identifier,
 };
 use pixy_identity::{TEMP_CODEMODE_PREFIX, product_env::ProductEnv};
 use serde_json::{Map, Value, json};
@@ -36,11 +36,8 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     core::{
         extensions::{ExecuteToolOptions, ExtensionToolContext, ToolNamespace},
-        mcp_servers::is_mcp_tool_name,
         session_environment::SessionEnvironment,
         session_manager::SessionEntry,
-        settings_schema::ToolMode,
-        tools::{is_command_shell_tool, truncate::DEFAULT_MAX_BYTES},
     },
     extensions::tool_search::tool::{
         Bm25Ranker, DEFAULT_TOOL_SEARCH_LIMIT, ToolRanker, create_tool_search_document,
@@ -52,9 +49,9 @@ use crate::{
 };
 
 use super::tool::{
-    CODEMODE_STORE_ENTRY_TYPE, CodemodeNestedCall, CodemodeNestedCallStatus,
+    CODEMODE_STORE_ENTRY_TYPE, CODEMODE_TOOL_NAME, CodemodeNestedCall, CodemodeNestedCallStatus,
     CodemodeStoreEntryData, CodemodeToolDetails, CodemodeToolOptions, CodemodeToolSpec,
-    is_script_callable, to_codemode_declaration,
+    to_codemode_declaration,
 };
 
 pub type CodemodeEnv = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -240,22 +237,6 @@ fn format_size(bytes: usize) -> String {
     }
 }
 
-fn slice_head_bytes(text: &str, max_bytes: usize) -> &str {
-    let mut end = max_bytes.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
-}
-
-fn slice_tail_bytes(text: &str, max_bytes: usize) -> &str {
-    let mut start = text.len().saturating_sub(max_bytes);
-    while !text.is_char_boundary(start) {
-        start += 1;
-    }
-    &text[start..]
-}
-
 fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
@@ -327,68 +308,11 @@ pub fn read_codemode_store(branch: &[SessionEntry]) -> Map<String, Value> {
     store
 }
 
-fn image_block(value: &Value) -> Option<(&str, &str)> {
-    (value.get("type").and_then(Value::as_str) == Some("image"))
-        .then(|| {
-            Some((
-                value.get("data")?.as_str()?,
-                value.get("mimeType")?.as_str()?,
-            ))
-        })
-        .flatten()
-}
-
 fn value_text(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         other => crate::utils::json::stringify_compact(other).unwrap_or_default(),
     }
-}
-
-pub(crate) enum McpOutput<'a> {
-    Text(&'a str),
-    Json(&'a Value),
-}
-
-impl<'a> McpOutput<'a> {
-    pub(crate) fn select(result: &'a Value) -> Option<Self> {
-        let content = result.get("content")?;
-        let blocks = content.as_array()?;
-        if let Some(structured) = result.get("structuredContent") {
-            return Some(Self::Json(structured));
-        }
-        if let [block] = blocks.as_slice()
-            && block.get("type").and_then(Value::as_str) == Some("text")
-            && block.get("annotations").is_none_or(Value::is_null)
-            && let Some(text) = block.get("text").and_then(Value::as_str)
-        {
-            return Some(Self::Text(text));
-        }
-        Some(Self::Json(content))
-    }
-
-    pub(crate) fn render(&self, pretty: bool) -> Result<String, serde_json::Error> {
-        match self {
-            Self::Text(text) => Ok((*text).to_owned()),
-            Self::Json(value) if pretty => serde_json::to_string_pretty(value),
-            Self::Json(value) => serde_json::to_string(value),
-        }
-    }
-}
-
-fn render_shown_mcp_result(text: &str) -> Option<String> {
-    if !text.starts_with('{') {
-        return None;
-    }
-    let value: Value = serde_json::from_str(text).ok()?;
-    let blocks = value.get("content")?.as_array()?;
-    if !blocks
-        .iter()
-        .all(|block| block.get("type").is_some_and(Value::is_string))
-    {
-        return None;
-    }
-    McpOutput::select(&value)?.render(false).ok()
 }
 
 fn format_output(output: &[CodemodeOutputItem]) -> Vec<InputContent> {
@@ -487,8 +411,8 @@ fn format_call_summary(calls: &[CodemodeNestedCall]) -> String {
     )
 }
 
-fn format_error(error: &pixy_codemode::CodemodeError) -> String {
-    match error.kind {
+fn format_error(error: &pixy_codemode::CodemodeError, calls: &[CodemodeNestedCall]) -> String {
+    let head = match error.kind {
         CodemodeErrorKind::Script => error.stack.clone().unwrap_or_else(|| {
             format!(
                 "{}: {}",
@@ -499,7 +423,8 @@ fn format_error(error: &pixy_codemode::CodemodeError) -> String {
         CodemodeErrorKind::Timeout => format!("Script timed out: {}", error.message),
         CodemodeErrorKind::Aborted => format!("Script aborted: {}", error.message),
         CodemodeErrorKind::Sandbox => format!("Script sandbox failed: {}", error.message),
-    }
+    };
+    format!("{head}\n\n{}", format_call_summary(calls))
 }
 
 fn image_extension(mime_type: &str) -> Option<&'static str> {
@@ -556,7 +481,6 @@ async fn save_images(items: Vec<InputContent>, temp_dir: &Path) -> Vec<InputCont
 async fn truncate_output(
     items: Vec<InputContent>,
     max_tokens: u64,
-    byte_cap: Option<usize>,
     temp_dir: &Path,
 ) -> (Vec<InputContent>, Option<String>) {
     let texts: Vec<&str> = items
@@ -569,18 +493,14 @@ async fn truncate_output(
     let combined = texts.join("\n");
     let budget = (max_tokens as usize).saturating_mul(CHARS_PER_TOKEN);
     let combined_length = utf16_len(&combined);
-    let over_bytes = byte_cap.filter(|cap| combined.len() > *cap);
-    if texts.is_empty() || (combined_length <= budget && over_bytes.is_none()) {
+    if texts.is_empty() || combined_length <= budget {
         return (items, None);
     }
     let head_chars = budget / 2;
-    let mut head = slice_head(&combined, head_chars);
-    let mut tail = slice_tail(&combined, budget - head_chars);
-    if let Some(cap) = byte_cap.filter(|cap| head.len() + tail.len() > *cap) {
-        head = slice_head_bytes(&combined, cap / 2);
-        tail = slice_tail_bytes(&combined, cap - cap / 2);
-    }
-    let removed = combined_length - utf16_len(head) - utf16_len(tail);
+    let tail_chars = budget - head_chars;
+    let removed = combined_length - head_chars - tail_chars;
+    let head = slice_head(&combined, head_chars);
+    let tail = slice_tail(&combined, tail_chars);
     let mut text = format!(
         "Warning: truncated output (original token count: {})\nTotal output lines: {}\n\n{head}…{} tokens truncated…{tail}",
         combined_length.div_ceil(CHARS_PER_TOKEN),
@@ -619,18 +539,9 @@ async fn truncate_output(
 fn to_script_value(
     spec: &CodemodeToolSpec,
     outcome: &AgentToolCallOutcome,
-    builtin_read: bool,
 ) -> Result<Option<Value>, String> {
     let result = &outcome.result;
-    let use_model_text = builtin_read
-        && !outcome.is_error
-        && !result
-            .content
-            .iter()
-            .flatten()
-            .any(|block| matches!(block, InputContent::Image(_)));
     if spec.output_schema.is_some()
-        && !use_model_text
         && let Some(structured) = &result.structured_content
     {
         return Ok(Some(structured.clone()));
@@ -665,17 +576,10 @@ fn token_from(signal: &AbortSignal) -> (CancellationToken, TaskGuard) {
     (token, TaskGuard(watcher))
 }
 
-fn snapshot(
-    calls: &Mutex<Vec<CodemodeNestedCall>>,
-    full_output_path: Option<String>,
-    lean_result: bool,
-    surfaced_failures: bool,
-) -> Value {
+fn snapshot(calls: &Mutex<Vec<CodemodeNestedCall>>, full_output_path: Option<String>) -> Value {
     let details = CodemodeToolDetails {
         calls: calls.lock().clone(),
         full_output_path,
-        lean_result,
-        surfaced_failures,
     };
     serde_json::to_value(details).unwrap_or(Value::Null)
 }
@@ -1445,122 +1349,21 @@ fn max_workers(ctx: Option<&ExtensionToolContext>, options: &CodemodeToolOptions
     parse_max_workers(value.as_deref())
 }
 
-struct NestedToolOutput {
-    surface_failures: bool,
-    auto_output: bool,
-    failures: Mutex<HashMap<usize, String>>,
-    first_call_text: Mutex<Option<String>>,
-}
-
-impl NestedToolOutput {
-    fn record_failure(&self, index: usize, name: &str, error: &str) {
-        let number = index + 1;
-        let fallback = format!("Tool \"{name}\" failed");
-        let line = error
-            .lines()
-            .next()
-            .filter(|line| !line.is_empty())
-            .unwrap_or(&fallback);
-        self.failures
-            .lock()
-            .entry(index)
-            .or_insert_with(|| format!("[tools.{name} #{number} failed: {line}]"));
-    }
-
-    fn record_result(
-        &self,
-        context: &CodemodeToolContext,
-        name: &str,
-        outcome: &AgentToolCallOutcome,
-        value: &Result<Option<Value>, String>,
-    ) {
-        let Some(index) = context.call_index() else {
-            return;
-        };
-        if self.surface_failures {
-            let exit_code = outcome
-                .result
-                .structured_content
-                .as_ref()
-                .and_then(|value| value.get("exit_code"))
-                .and_then(Value::as_i64);
-            if is_command_shell_tool(name)
-                && let Some(code) = exit_code.filter(|&code| code != 0)
-            {
-                let number = index + 1;
-                self.failures
-                    .lock()
-                    .insert(index, format!("[tools.{name} #{number} exited {code}]"));
-            } else if outcome.is_error && value.is_ok() {
-                let text = text_of(&outcome.result);
-                self.record_failure(index, name, &text);
-            }
-        }
-        let shows_image = outcome
-            .result
-            .content
-            .iter()
-            .flatten()
-            .any(|block| matches!(block, InputContent::Image(_)));
-        if self.auto_output && !shows_image {
-            let returns_object = matches!(value, Ok(Some(Value::Object(_) | Value::Array(_))));
-            if index == 0 || returns_object {
-                let selected = if is_mcp_tool_name(name) {
-                    outcome
-                        .result
-                        .structured_content
-                        .as_ref()
-                        .and_then(McpOutput::select)
-                        .and_then(|payload| payload.render(false).ok())
-                } else {
-                    None
-                };
-                let text = selected.unwrap_or_else(|| text_of(&outcome.result));
-                if index == 0 {
-                    *self.first_call_text.lock() = Some(text.clone());
-                }
-                if returns_object {
-                    context.set_return_text(text);
-                }
-            }
-        }
-    }
-
-    fn failure_lines(&self, result: &CodemodeResult) -> Vec<String> {
-        if !self.surface_failures {
-            return Vec::new();
-        }
-        let failures = self.failures.lock();
-        result
-            .calls()
-            .iter()
-            .enumerate()
-            .filter(|(_, call)| call.status != CodemodeCallStatus::Cancelled)
-            .filter_map(|(index, _)| failures.get(&index).cloned())
-            .collect()
-    }
-}
-
 fn nested_tool(
     tool_call_id: &str,
     spec: CodemodeToolSpec,
+    description: String,
     calls: Arc<Mutex<Vec<CodemodeNestedCall>>>,
     publish: Arc<dyn Fn() + Send + Sync>,
     ctx: Option<ExtensionToolContext>,
-    builtin_read: bool,
-    output: Arc<NestedToolOutput>,
 ) -> CodemodeTool {
     let tool_call_id = tool_call_id.to_owned();
-    let auto_output = output.auto_output;
-    let error_output = output.clone();
-    let name = spec.name.clone();
-    let tool = CodemodeTool::asynchronous(name.clone(), move |args, context| {
+    CodemodeTool::asynchronous(spec.name.clone(), move |args, context| {
         let calls = calls.clone();
         let publish = publish.clone();
         let ctx = ctx.clone();
         let spec = spec.clone();
         let tool_call_id = tool_call_id.clone();
-        let output = output.clone();
         async move {
             let index = {
                 let mut calls = calls.lock();
@@ -1614,78 +1417,10 @@ fn nested_tool(
                 }
             }
             publish();
-            let value = to_script_value(&spec, &outcome, builtin_read);
-            output.record_result(&context, &spec.name, &outcome, &value);
-            value
+            to_script_value(&spec, &outcome)
         }
     })
-    .with_return_text(auto_output);
-    if error_output.surface_failures {
-        tool.with_error_handler(move |index, error| {
-            error_output.record_failure(index, &name, error)
-        })
-    } else {
-        tool
-    }
-}
-
-const REPL_STATE_LOST: &str = "Earlier JavaScript state was lost.";
-
-#[derive(Default)]
-pub struct ReplState {
-    runtime: Option<CodemodeRepl>,
-    lost: bool,
-}
-
-struct ReplCall<'a> {
-    state: tokio::sync::MutexGuard<'a, ReplState>,
-    runtime: Option<CodemodeRepl>,
-}
-
-impl<'a> ReplCall<'a> {
-    fn new(mut state: tokio::sync::MutexGuard<'a, ReplState>) -> Self {
-        let runtime = Some(state.runtime.take().unwrap_or_default());
-        Self { state, runtime }
-    }
-
-    fn keep_runtime(&mut self) {
-        self.state.runtime = self.runtime.take();
-    }
-
-    fn notice(&mut self, content: &mut Vec<InputContent>) {
-        if std::mem::take(&mut self.state.lost) {
-            content.insert(0, text_block(REPL_STATE_LOST.to_owned()));
-        }
-    }
-}
-
-impl Drop for ReplCall<'_> {
-    fn drop(&mut self) {
-        if self.runtime.is_some() {
-            self.state.lost = true;
-        }
-    }
-}
-
-struct AbortRepl(AbortController);
-
-impl Drop for AbortRepl {
-    fn drop(&mut self) {
-        self.0.abort(None);
-    }
-}
-
-struct WorkerReservation<'a> {
-    reserved: Arc<AtomicBool>,
-    limiter: &'a CodemodeWorkerLimiter,
-}
-
-impl Drop for WorkerReservation<'_> {
-    fn drop(&mut self) {
-        if self.reserved.swap(false, Ordering::SeqCst) {
-            self.limiter.release();
-        }
-    }
+    .with_description(description)
 }
 
 pub async fn execute_codemode(
@@ -1694,35 +1429,13 @@ pub async fn execute_codemode(
     options: CodemodeToolOptions,
 ) -> Result<AgentToolResult, String> {
     let started_at = Instant::now();
-    let lean_result = options.experimental_setting_is("/codemode/result", "lean");
-    let nested_output = Arc::new(NestedToolOutput {
-        surface_failures: options.experimental_setting_is("/codemode/failures", "surface"),
-        auto_output: options.experimental_setting_enabled("/codemode/autoOutput"),
-        failures: Mutex::default(),
-        first_call_text: Mutex::default(),
-    });
     let tool_call_id = execution.tool_call_id.clone();
-    let mut repl_state = if options.persistent() {
-        Some(options.repl.lock().await)
-    } else {
-        None
-    };
-    let parsed = execution
+    let code_input = execution
         .args
         .get("code")
         .and_then(Value::as_str)
-        .ok_or_else(|| "Expected JavaScript source text (non-empty).".to_owned())
-        .and_then(|code| parse_codemode_source(code).map_err(|error| error.message().to_owned()))
-        .map_err(|error| {
-            if let Some(state) = &mut repl_state
-                && std::mem::take(&mut state.lost)
-            {
-                format!("{REPL_STATE_LOST}\n{error}")
-            } else {
-                error
-            }
-        })?;
-    let mut repl = repl_state.map(ReplCall::new);
+        .ok_or_else(|| "Expected JavaScript source text (non-empty).".to_owned())?;
+    let parsed = parse_codemode_source(code_input).map_err(|error| error.message().to_owned())?;
     let calls: Arc<Mutex<Vec<CodemodeNestedCall>>> = Arc::default();
     let publish: Arc<dyn Fn() + Send + Sync> = {
         let calls = calls.clone();
@@ -1730,29 +1443,23 @@ pub async fn execute_codemode(
         Arc::new(move || {
             on_update(AgentToolResult {
                 content: Some(Vec::new()),
-                details: Some(snapshot(&calls, None, false, false)),
+                details: Some(snapshot(&calls, None)),
                 ..Default::default()
             });
         })
     };
     publish();
 
-    let mode = options.tool_mode();
-    let direct = options.direct_tools(mode);
-    let declared = match &ctx {
-        Some(ctx) if mode == ToolMode::Direct || !direct.is_empty() => ctx.declared_tool_names()?,
-        _ => Default::default(),
-    };
-    let callable: Vec<CodemodeToolSpec> = match &ctx {
+    let callable: Vec<(Arc<AgentTool>, CodemodeToolSpec)> = match &ctx {
         Some(ctx) => ctx
             .tools()
             .unwrap_or_default()
             .into_iter()
-            .filter(|tool| {
-                let name = &tool.declaration().name;
-                is_script_callable(name, mode, declared.contains(name), &direct)
+            .filter(|tool| tool.declaration().name != CODEMODE_TOOL_NAME)
+            .map(|tool| {
+                let spec = CodemodeToolSpec::from(tool.as_ref());
+                (tool, spec)
             })
-            .map(|tool| CodemodeToolSpec::from(tool.as_ref()))
             .collect(),
         None => Vec::new(),
     };
@@ -1761,7 +1468,7 @@ pub async fn execute_codemode(
     let samples: Arc<HashMap<String, String>> = Arc::new(
         callable
             .iter()
-            .map(|spec| {
+            .map(|(_, spec)| {
                 let declaration = to_codemode_declaration(
                     spec,
                     guidelines
@@ -1776,20 +1483,19 @@ pub async fn execute_codemode(
             })
             .collect(),
     );
-    let specs = Arc::new(callable);
+    let specs: Arc<Vec<CodemodeToolSpec>> =
+        Arc::new(callable.iter().map(|(_, spec)| spec.clone()).collect());
     let sandbox_tools: Vec<CodemodeTool> = specs
         .iter()
         .map(|spec| {
             nested_tool(
                 &tool_call_id,
                 spec.clone(),
+                samples.get(&spec.name).cloned().unwrap_or_default(),
                 calls.clone(),
                 publish.clone(),
                 ctx.clone(),
-                options.is_builtin_read(&spec.name),
-                nested_output.clone(),
             )
-            .with_description(samples.get(&spec.name).cloned().unwrap_or_default())
         })
         .collect();
 
@@ -1818,12 +1524,8 @@ pub async fn execute_codemode(
                 CODEMODE_WORKER_WAIT_MS / 1000
             ),
         };
-        let mut content = if lean_result {
-            vec![text_block(format!(
-                "Script failed: {error}\n\nThe script did not start."
-            ))]
-        } else {
-            vec![
+        return Ok(AgentToolResult {
+            content: Some(vec![
                 text_block(format!(
                     "Script failed\nWall time {} seconds\nOutput:\n",
                     wall_time(started_at)
@@ -1831,24 +1533,15 @@ pub async fn execute_codemode(
                 text_block(format!(
                     "Script error:\n{error}\n\nThe script did not start."
                 )),
-            ]
-        };
-        if let Some(repl) = &mut repl {
-            repl.notice(&mut content);
-        }
-        return Ok(AgentToolResult {
-            content: Some(content),
-            details: Some(snapshot(&calls, None, lean_result, false)),
+            ]),
+            details: Some(snapshot(&calls, None)),
             is_error: Some(true),
             ..Default::default()
         });
     }
-    let reservation = WorkerReservation {
-        reserved: Arc::new(AtomicBool::new(true)),
-        limiter: &options.limiter,
-    };
+    let reserved = Arc::new(AtomicBool::new(true));
     let acquire_worker: pixy_codemode::AcquireWorker = {
-        let reserved = reservation.reserved.clone();
+        let reserved = reserved.clone();
         let limiter = options.limiter.clone();
         Arc::new(move || {
             if !reserved.swap(false, Ordering::SeqCst) {
@@ -1881,21 +1574,16 @@ pub async fn execute_codemode(
             call_count: Arc::default(),
         }));
     }
-    let base = CodemodeSandboxBaseOptions {
-        tools: sandbox_tools,
-        globals,
-        timeout_ms: Some((deadline - waited_ms).round().max(1.0)),
-        memory_limit_bytes: Some(CODEMODE_MEMORY_LIMIT_BYTES),
-    };
-    let sandbox = match repl.as_ref().and_then(|call| call.runtime.as_ref()) {
-        Some(runtime) => runtime.sandbox(base, acquire_worker),
-        None => CodemodeSandbox::new(CodemodeSandboxOptions {
-            base,
-            acquire_worker: Some(acquire_worker),
-            on_worker_started: None,
-        })
-        .map(|sandbox| (*sandbox).clone()),
-    };
+    let sandbox = CodemodeSandbox::new(CodemodeSandboxOptions {
+        base: CodemodeSandboxBaseOptions {
+            tools: sandbox_tools,
+            globals,
+            timeout_ms: Some((deadline - waited_ms).round().max(1.0)),
+            memory_limit_bytes: Some(CODEMODE_MEMORY_LIMIT_BYTES),
+        },
+        acquire_worker: Some(acquire_worker),
+        on_worker_started: None,
+    });
     let outcome = match sandbox {
         Err(error) => Err(error.message),
         Ok(sandbox) => {
@@ -1908,7 +1596,6 @@ pub async fn execute_codemode(
                 None => Map::new(),
             };
             let controller = AbortController::new();
-            let _abort_on_drop = repl.is_some().then(|| AbortRepl(controller.clone()));
             let _bridge = execution.signal.clone().map(|token| {
                 let controller = controller.clone();
                 TaskGuard(tokio::spawn(async move {
@@ -1931,15 +1618,10 @@ pub async fn execute_codemode(
             result
         }
     };
-    drop(reservation);
-    let result: CodemodeResult = outcome?;
-    if let Some(repl) = &mut repl
-        && result
-            .error()
-            .is_none_or(|error| error.kind == CodemodeErrorKind::Script)
-    {
-        repl.keep_runtime();
+    if reserved.swap(false, Ordering::SeqCst) {
+        options.limiter.release();
     }
+    let result: CodemodeResult = outcome?;
     for call in calls.lock().iter_mut() {
         if call.status == CodemodeNestedCallStatus::Running {
             call.status = CodemodeNestedCallStatus::Cancelled;
@@ -1947,15 +1629,6 @@ pub async fn execute_codemode(
     }
 
     let mut script_output = result.output().to_vec();
-    if nested_output.auto_output {
-        for item in &mut script_output {
-            if let CodemodeOutputItem::Text { text, .. } = item
-                && let Some(selected) = render_shown_mcp_result(text)
-            {
-                *text = selected;
-            }
-        }
-    }
     if result.is_ok() {
         if let Some(writes) = result.store_writes()
             && (!writes.set.is_empty() || !writes.delete.is_empty())
@@ -1970,27 +1643,14 @@ pub async fn execute_codemode(
             )?;
         }
         if let Some(value) = result.value() {
-            script_output.push(
-                match image_block(value).filter(|_| nested_output.auto_output) {
-                    Some((data, mime_type)) => CodemodeOutputItem::image(data, mime_type),
-                    None => CodemodeOutputItem::text(value_text(value)),
-                },
-            );
+            script_output.push(CodemodeOutputItem::text(value_text(value)));
         }
     }
-    if nested_output.auto_output
-        && script_output.is_empty()
-        && matches!(result.calls(), [call] if call.status != CodemodeCallStatus::Cancelled)
-        && let Some(text) = nested_output.first_call_text.lock().take()
-    {
-        script_output.push(CodemodeOutputItem::text(text));
-    }
     let mut items = format_output(&script_output);
-    if let Some(error) = result.error().filter(|_| !lean_result) {
+    if let Some(error) = result.error() {
         items.push(text_block(format!(
-            "Script error:\n{}\n\n{}",
-            format_error(error),
-            format_call_summary(&calls.lock())
+            "Script error:\n{}",
+            format_error(error, &calls.lock())
         )));
     }
     let generated = generated_images.load(Ordering::SeqCst);
@@ -2011,54 +1671,26 @@ pub async fn execute_codemode(
             .options
             .max_output_tokens
             .unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS),
-        options
-            .experimental_setting_is("/codemode/outputCap", "bash")
-            .then_some(DEFAULT_MAX_BYTES),
         &temp_dir,
     )
     .await;
-    let mut content = join_adjacent_text(save_images(truncated, &temp_dir).await);
-    let failure_lines = nested_output.failure_lines(&result);
-    let surfaced_failures = !failure_lines.is_empty();
-    let is_error = !result.is_ok() || surfaced_failures;
-    if !lean_result {
-        let status = if is_error { "failed" } else { "completed" };
-        content.insert(
-            0,
-            text_block(format!(
-                "Script {status}\nWall time {} seconds\nOutput:\n",
-                wall_time(started_at)
-            )),
-        );
-    } else if let Some(error) = result.error() {
-        let error = truncate_text(
-            &format_error(error),
-            DEFAULT_MAX_OUTPUT_TOKENS as usize * CHARS_PER_TOKEN,
-        );
-        content.insert(
-            0,
-            text_block(format!(
-                "Script failed: {error}\n\n{}",
-                format_call_summary(&calls.lock())
-            )),
-        );
-    }
-    if let Some(repl) = &mut repl {
-        repl.notice(&mut content);
-    }
-    if surfaced_failures {
-        content.insert(0, text_block(failure_lines.join("\n")));
-    }
+    let output = join_adjacent_text(save_images(truncated, &temp_dir).await);
+    let header = format!(
+        "{}\nWall time {} seconds\nOutput:\n",
+        if result.is_ok() {
+            "Script completed"
+        } else {
+            "Script failed"
+        },
+        wall_time(started_at)
+    );
+    let mut content = vec![text_block(header)];
+    content.extend(output);
     Ok(AgentToolResult {
         content: Some(content),
-        details: Some(snapshot(
-            &calls,
-            full_output_path,
-            lean_result,
-            surfaced_failures,
-        )),
+        details: Some(snapshot(&calls, full_output_path)),
         usage: model_usage.lock().take(),
-        is_error: is_error.then_some(true),
+        is_error: (!result.is_ok()).then_some(true),
         ..Default::default()
     })
 }

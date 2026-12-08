@@ -124,7 +124,6 @@ pub const EXTENSION_HTTP_USAGE: &str = "pixy.http";
 pub const EXTENSION_BRIDGE_PREFIX: &str = "extension.";
 pub const EXTENSION_BRIDGE_FS_PREFIX: &str = "extension.fs.";
 pub const EXTENSION_BRIDGE_APPEND_ENTRY: &str = "extension.appendEntry";
-pub const EXTENSION_BRIDGE_APPEND_USAGE: &str = "extension.appendUsage";
 pub const EXTENSION_BRIDGE_EVENTS_EMIT: &str = "extension.events.emit";
 pub const EXTENSION_BRIDGE_EVENTS_ON: &str = "extension.events.on";
 pub const EXTENSION_BRIDGE_EXEC: &str = "extension.exec";
@@ -188,7 +187,6 @@ pub const EXTERNAL_CATALOG_VERSION_QUERY: &str = "pi-version";
 
 pub const EXTENSION_BRIDGE_TAGS: &[(&str, &str)] = &[
     ("appendEntry", EXTENSION_BRIDGE_APPEND_ENTRY),
-    ("appendUsage", EXTENSION_BRIDGE_APPEND_USAGE),
     ("events.emit", EXTENSION_BRIDGE_EVENTS_EMIT),
     ("events.on", EXTENSION_BRIDGE_EVENTS_ON),
     ("exec", EXTENSION_BRIDGE_EXEC),

@@ -18,7 +18,6 @@ use pixy_core::{
         },
         settings_manager::SettingsManager,
     },
-    extensions::codemode::create_codemode_extension,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -127,14 +126,6 @@ fn write_settings(setup: &Setup, settings: Value) {
 }
 
 async fn file_session(setup: &Setup, options: ToolOptions) -> AgentSession {
-    file_session_with(setup, options, extension_tools(true)).await
-}
-
-async fn file_session_with(
-    setup: &Setup,
-    options: ToolOptions,
-    extension: InlineExtension,
-) -> AgentSession {
     let settings = Arc::new(Mutex::new(
         SettingsManager::create(
             &setup.environment,
@@ -147,7 +138,7 @@ async fn file_session_with(
         SessionManager::in_memory(&setup.environment, NewSessionOptions::default(), Vec::new())
             .unwrap(),
     );
-    session_with(setup, settings, manager, extension, options).await
+    session_with(setup, settings, manager, extension_tools(true), options).await
 }
 
 fn sorted(names: Vec<String>) -> Vec<String> {
@@ -156,131 +147,28 @@ fn sorted(names: Vec<String>) -> Vec<String> {
     names
 }
 
-async fn assert_mode_reload_matches_fresh(from: &str, to: &str, expected: &[&str]) {
-    let setup = setup();
-    let codemode =
-        || InlineExtension::anonymous(factory(create_codemode_extension(Default::default())));
-    write_settings(&setup, json!({"toolMode": from}));
-    let session = file_session_with(&setup, ToolOptions::default(), codemode()).await;
-    write_settings(&setup, json!({"toolMode": to}));
-    session.reload(ReloadOptions::default()).await.unwrap();
-    let fresh = file_session_with(&setup, ToolOptions::default(), codemode()).await;
-    assert_eq!(sorted(fresh.get_active_tool_names()), strings(expected));
-    assert_eq!(
-        sorted(session.get_active_tool_names()),
-        sorted(fresh.get_active_tool_names())
-    );
-    session.dispose();
-    fresh.dispose();
-}
-
-#[tokio::test]
-async fn reloads_codemode_to_the_fresh_direct_tool_set() {
-    assert_mode_reload_matches_fresh("codemode", "direct", &["bash", "edit", "read", "write"])
-        .await;
-}
-
-#[tokio::test]
-async fn reloads_direct_to_the_fresh_codemode_tool_set() {
-    assert_mode_reload_matches_fresh(
-        "direct",
-        "codemode",
-        &[
-            "bash", "codemode", "edit", "find", "grep", "read", "webfetch", "write",
-        ],
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn keeps_explicit_and_extension_activated_tools_across_mode_reload() {
-    let setup = setup();
-    write_settings(
-        &setup,
-        json!({"toolMode": "codemode", "defaultTools": ["+grep", "-codemode"]}),
-    );
-    let extension = InlineExtension::anonymous(factory(|api| {
-        api.register_tool(extension_tool("codemode", Some(false)))?;
-        let api = api.clone();
-        let handle = api.clone();
-        api.on_sync::<SessionStartEvent>(move |event, _| {
-            if event.reason == pixy_core::core::extensions::SessionStartReason::Startup {
-                let mut active = handle.get_active_tools()?;
-                active.push("codemode".into());
-                handle.set_active_tools(active)?;
-            }
-            Ok(None)
-        })?;
-        Ok(())
-    }));
-    let session = file_session_with(
-        &setup,
-        ToolOptions {
-            tools: Some(strings(&["+find"])),
-            ..Default::default()
-        },
-        extension,
-    )
-    .await;
-    session.bind_extensions(Default::default()).await;
-    write_settings(&setup, json!({"toolMode": "direct"}));
-    session.reload(ReloadOptions::default()).await.unwrap();
-    assert_eq!(
-        sorted(session.get_active_tool_names()),
-        strings(&["bash", "codemode", "edit", "find", "grep", "read", "write"])
-    );
-    session.dispose();
-}
-
 #[tokio::test]
 async fn activates_only_tools_newly_added_to_default_tools() {
     let setup = setup();
-    write_settings(&setup, json!({"toolMode": "codemode"}));
     let session = file_session(&setup, ToolOptions::default()).await;
     assert_eq!(
         session.get_active_tool_names(),
-        strings(&["read", "bash", "edit", "write", "grep", "find", "webfetch"])
+        strings(&["read", "bash", "edit", "write"])
     );
-    session.set_active_tools_by_name(&strings(&[
-        "read", "edit", "write", "grep", "find", "webfetch",
-    ]));
+    session.set_active_tools_by_name(&strings(&["read", "edit", "write"]));
 
-    write_settings(
-        &setup,
-        json!({"toolMode": "codemode", "defaultTools": ["+inactive_tool", "+ls"]}),
-    );
+    write_settings(&setup, json!({"defaultTools": ["+inactive_tool", "+grep"]}));
     session.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(session.get_active_tool_names()),
-        strings(&[
-            "edit",
-            "find",
-            "grep",
-            "inactive_tool",
-            "ls",
-            "read",
-            "webfetch",
-            "write"
-        ])
+        strings(&["edit", "grep", "inactive_tool", "read", "write"])
     );
 
-    write_settings(
-        &setup,
-        json!({"toolMode": "codemode", "defaultTools": ["-read"]}),
-    );
+    write_settings(&setup, json!({"defaultTools": ["-read"]}));
     session.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(session.get_active_tool_names()),
-        strings(&[
-            "edit",
-            "find",
-            "grep",
-            "inactive_tool",
-            "ls",
-            "read",
-            "webfetch",
-            "write"
-        ])
+        strings(&["edit", "grep", "inactive_tool", "read", "write"])
     );
     session.dispose();
 }
@@ -341,7 +229,7 @@ async fn keeps_explicit_tool_options_on_reload() {
     assert!(builtinless.get_active_tool_names().is_empty());
     builtinless.dispose();
 
-    write_settings(&setup, json!({"toolMode": "codemode"}));
+    write_settings(&setup, json!({}));
     let excluded = file_session(
         &setup,
         ToolOptions {
@@ -350,22 +238,11 @@ async fn keeps_explicit_tool_options_on_reload() {
         },
     )
     .await;
-    write_settings(
-        &setup,
-        json!({"toolMode": "codemode", "defaultTools": ["+grep", "+inactive_tool"]}),
-    );
+    write_settings(&setup, json!({"defaultTools": ["+grep", "+inactive_tool"]}));
     excluded.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(excluded.get_active_tool_names()),
-        strings(&[
-            "bash",
-            "edit",
-            "find",
-            "inactive_tool",
-            "read",
-            "webfetch",
-            "write"
-        ])
+        strings(&["bash", "edit", "inactive_tool", "read", "write"])
     );
     excluded.dispose();
 }
@@ -603,11 +480,9 @@ async fn uses_the_default_tools_when_the_transcript_records_no_loadout() {
     let manager = new_manager(&setup);
     append_user(&manager, "hi");
     let session = resume(&setup, manager, ToolOptions::default()).await;
-    let tools = sorted(session.get_active_tool_names());
-    assert!(
-        matches!(tools.as_slice(), [extension, shell]
-        if extension == "active_tool" && (shell == "bash" || cfg!(windows) && shell == "powershell")),
-        "{tools:?}"
+    assert_eq!(
+        sorted(session.get_active_tool_names()),
+        strings(&["active_tool", "bash", "edit", "read", "write"])
     );
     session.dispose();
 }
@@ -620,7 +495,7 @@ async fn default_tools_session(
 ) -> AgentSession {
     let settings = Arc::new(Mutex::new(SettingsManager::in_memory(
         &setup.environment,
-        json!({"toolMode": "codemode", "defaultTools": default_tools})
+        json!({"defaultTools": default_tools})
             .as_object()
             .unwrap()
             .clone(),
@@ -642,15 +517,7 @@ async fn activates_an_inactive_extension_tool_with_plus_name() {
 
     assert_eq!(
         sorted(session.get_active_tool_names()),
-        strings(&[
-            "bash",
-            "edit",
-            "find",
-            "grep",
-            "inactive_tool",
-            "read",
-            "webfetch"
-        ])
+        strings(&["bash", "edit", "inactive_tool", "read"])
     );
     session.dispose();
 }
@@ -699,7 +566,7 @@ async fn applies_plus_and_minus_name_tool_options_to_the_default_selection() {
     let setup = setup();
     let session = default_tools_session(
         &setup,
-        &["+ls"],
+        &["+grep"],
         ToolOptions {
             tools: Some(strings(&["+inactive_tool", "-write"])),
             ..Default::default()
@@ -713,12 +580,9 @@ async fn applies_plus_and_minus_name_tool_options_to_the_default_selection() {
             "active_tool",
             "bash",
             "edit",
-            "find",
             "grep",
             "inactive_tool",
-            "ls",
-            "read",
-            "webfetch"
+            "read"
         ])
     );
     session.dispose();

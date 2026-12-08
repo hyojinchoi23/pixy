@@ -4,8 +4,6 @@ use indexmap::IndexMap;
 use pixy_ai::types::Message;
 use serde_json::{Map, Value, json};
 
-use super::host_context::HOST_CONTEXT_ROLE;
-
 pub const COMPACTION_SUMMARY_PREFIX: &str = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
 pub const COMPACTION_SUMMARY_SUFFIX: &str = "\n</summary>";
 pub const BRANCH_SUMMARY_PREFIX: &str =
@@ -149,17 +147,7 @@ pub fn convert_to_llm(messages: &[AgentMessage]) -> Vec<AgentMessage> {
         .iter()
         .filter_map(|message| {
             let content = match message["role"].as_str()? {
-                "system" | "user" | "developer" | "assistant" | "toolResult" => {
-                    return Some(message.clone());
-                }
-                HOST_CONTEXT_ROLE => {
-                    return Some(AgentMessage::new(json!({
-                        "role": "developer",
-                        "content": message["content"],
-                        "timestamp": message["timestamp"],
-                        "hostContext": true,
-                    })));
-                }
+                "system" | "user" | "assistant" | "toolResult" => return Some(message.clone()),
                 "bashExecution" if message["excludeFromContext"] == true => return None,
                 "bashExecution" => text_block(bash_execution_to_text(message)),
                 "custom" => match message["content"].as_str() {

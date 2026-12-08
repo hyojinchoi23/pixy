@@ -13,8 +13,6 @@ pub struct VmTool {
     pub name: String,
     pub js_name: String,
     pub description: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub return_text: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

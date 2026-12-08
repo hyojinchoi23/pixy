@@ -21,9 +21,9 @@ pub trait LazyStreamObserver: Send + Sync {
     fn on_result(&self, _result: Option<&AssistantMessage>) {}
 }
 
-fn setup_error_message(
+pub(crate) fn setup_error_message(
     model: &Model,
-    error: StreamError,
+    error: &impl Display,
     timestamp: i64,
     stop_reason: StopReason,
 ) -> AssistantMessage {
@@ -38,8 +38,8 @@ fn setup_error_message(
         response_model: None,
         response_id: None,
         raw_stop_reason: None,
-        error_message: Some(error.message),
-        error_info: error.error_info,
+        error_message: Some(error.to_string()),
+        error_info: None,
         duration_ms: None,
         metadata: Map::new(),
     }
@@ -53,22 +53,6 @@ pub fn lazy_stream<E, F>(
 ) -> AssistantMessageEventStream
 where
     E: Display + Send + 'static,
-    F: Future<Output = Result<AssistantMessageEventStream, E>> + Send + 'static,
-{
-    lazy_stream_with_error(model, setup, observer, signal, |error| {
-        StreamError::new(error.to_string())
-    })
-}
-
-pub(super) fn lazy_stream_with_error<E, F>(
-    model: Arc<Model>,
-    setup: F,
-    observer: Option<Arc<dyn LazyStreamObserver>>,
-    signal: Option<CancellationToken>,
-    into_stream_error: impl FnOnce(E) -> StreamError + Send + 'static,
-) -> AssistantMessageEventStream
-where
-    E: Send + 'static,
     F: Future<Output = Result<AssistantMessageEventStream, E>> + Send + 'static,
 {
     let started_at = now_ms();
@@ -96,7 +80,7 @@ where
                 let result = result.unwrap_or_else(|| {
                     SharedAssistantMessage::new(setup_error_message(
                         &model,
-                        StreamError::new("Assistant event stream ended without a result"),
+                        &"Assistant event stream ended without a result",
                         started_at,
                         StopReason::Error,
                     ))
@@ -114,10 +98,7 @@ where
                     StopReason::Error
                 };
                 let message = SharedAssistantMessage::new(setup_error_message(
-                    &model,
-                    into_stream_error(error),
-                    started_at,
-                    reason,
+                    &model, &error, started_at, reason,
                 ));
                 let event = AssistantMessageEvent::Error {
                     reason,

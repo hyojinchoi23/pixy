@@ -28,7 +28,6 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    agent_session_compaction::settings,
     plugin_support::{Plugins, tool_details},
     session_support::{HarnessOptions, create_harness, factory},
     suite_support::prompt,
@@ -124,7 +123,6 @@ export default function (pixy) {
     let harness = create_harness(HarnessOptions {
         extension_factories: vec![factory(move |api| loaded(api))],
         uses_default_tools: true,
-        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;

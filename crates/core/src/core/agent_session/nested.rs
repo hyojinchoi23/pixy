@@ -21,14 +21,11 @@ use crate::core::{
 
 use super::{session::Inner, types::AgentSessionEvent};
 
-struct SessionNestedHost(Arc<Inner>, Option<Arc<AgentTool>>);
+struct SessionNestedHost(Arc<Inner>);
 
 impl NestedToolCallHost for SessionNestedHost {
     fn get_tools(&self) -> Vec<Arc<AgentTool>> {
-        match &self.1 {
-            Some(tool) => vec![tool.clone()],
-            None => self.0.callable_tools(None),
-        }
+        self.0.callable_tools(None)
     }
 
     fn is_sequential(&self) -> bool {
@@ -43,10 +40,9 @@ impl NestedToolCallHost for SessionNestedHost {
         on_update: NestedUpdateSink,
     ) -> BoxFuture<'static, AgentToolCallOutcome> {
         let inner = self.0.clone();
-        let tools = self.get_tools();
         Box::pin(async move {
             inner
-                .run_nested_tool_call(&tool_call, &parent_tool_call_id, signal, on_update, &tools)
+                .run_nested_tool_call(&tool_call, &parent_tool_call_id, signal, on_update)
                 .await
         })
     }
@@ -147,12 +143,11 @@ impl Inner {
         name: &str,
         args: Value,
         options: ExecuteToolOptions,
-        tool: Option<Arc<AgentTool>>,
     ) -> AgentToolCallOutcome {
         let runner = self.state.lock().nested_calls.clone();
         runner
             .execute(
-                Arc::new(SessionNestedHost(self.clone(), tool)),
+                Arc::new(SessionNestedHost(self.clone())),
                 parent_id,
                 name,
                 args,
@@ -170,8 +165,8 @@ impl Inner {
         parent_id: &str,
         signal: Option<CancellationToken>,
         on_update: NestedUpdateSink,
-        tools: &[Arc<AgentTool>],
     ) -> AgentToolCallOutcome {
+        let tools = self.callable_tools(None);
         let Some(assistant) = self.find_last_assistant_message() else {
             return AgentToolCallOutcome {
                 tool_call: tool_call.clone(),
@@ -202,7 +197,7 @@ impl Inner {
         run_tool_call(
             tool_call.clone(),
             RunToolCallOptions {
-                tools,
+                tools: &tools,
                 assistant_message: assistant,
                 context: &context,
                 hooks: &hooks,

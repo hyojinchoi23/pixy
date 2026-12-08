@@ -372,7 +372,6 @@ pub fn create_mcp_tool_definition(options: McpToolDefinitionOptions) -> ToolDefi
     definition.options = ToolOptions {
         output_schema: Some(output_schema),
         exposure: to_tool_exposure(exposure),
-        inline_in_direct_codemode: exposure == McpExposure::Codemode,
         namespace: Some(namespace),
         annotations,
         ..ToolOptions::default()

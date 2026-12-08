@@ -135,8 +135,7 @@ fn keeps_builtin_tool_order_and_declarations_stable() {
             "write",
             "grep",
             "find",
-            "ls",
-            "webfetch"
+            "ls"
         ]
     );
     let wrapped = wrap_tool_definition(&definitions[&ToolName::Edit]);
@@ -156,7 +155,7 @@ fn keeps_default_builtin_tool_definition_lists_in_order() {
 
     assert_eq!(
         names(create_coding_tool_definitions(&options)),
-        ["read", "bash", "edit", "write", "grep", "find", "webfetch"]
+        ["read", "bash", "edit", "write"]
     );
     assert_eq!(
         names(create_read_only_tool_definitions(&options)),

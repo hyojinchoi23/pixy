@@ -21,7 +21,6 @@ use super::{
     },
 };
 use crate::core::{
-    host_context::HOST_CONTEXT_ROLE,
     messages::{
         AgentMessage, convert_to_llm, create_branch_summary_message,
         create_compaction_summary_message, create_custom_message,
@@ -179,10 +178,7 @@ fn message_from_entry(entry: &SessionEntry, edit: Option<&SessionEntry>) -> Opti
     let timestamp = entry["timestamp"].as_str().unwrap_or_default();
     match entry["type"].as_str()? {
         "message" => {
-            if matches!(
-                entry["message"]["role"].as_str(),
-                Some("toolResult" | HOST_CONTEXT_ROLE)
-            ) {
+            if entry["message"]["role"] == "toolResult" {
                 return None;
             }
             match edit {
@@ -332,7 +328,6 @@ pub async fn generate_branch_summary(
                 prompt_text.as_str(),
             ))]),
             timestamp: now_ms(),
-            host_context: false,
         }))],
         tools: Vec::new(),
     });

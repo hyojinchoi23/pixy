@@ -473,7 +473,16 @@ impl Inner {
             Some(
                 RequestAuthErrorKind::ProviderNotConfigured | RequestAuthErrorKind::UnknownProvider,
             ) => {}
-            None => return message,
+            None => {
+                if message.contains("authHeader requires a resolved API key") {
+                    return self.no_api_key_message(provider);
+                }
+                if !(message.contains("Provider is not configured")
+                    || message.contains("Unknown provider"))
+                {
+                    return message;
+                }
+            }
         }
         if self.model_runtime.lock().is_using_oauth(provider) {
             return format!(

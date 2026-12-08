@@ -310,7 +310,6 @@
     "test/resolve-config-value.test.ts",
     "test/runtime-credentials.test.ts",
     "test/agent-session-stats.test.ts",
-    "test/suite/agent-session-extension-usage.test.ts",
     "test/system-prompt-updates.test.ts",
     "test/model-runtime-images.test.ts",
     "test/model-runtime-classifiers.test.ts",
@@ -2370,13 +2369,9 @@
     }
   },
   "test/suite/agent-session-codemode.test.ts": {
-    "AgentSession codemode tool > presents callable tools per codemode.mode": "tests/it/agent_session_codemode.rs::presents_callable_tools_per_tool_mode",
-    "AgentSession codemode tool > summarizes union and multi-line output types instead of inlining them": {
-      "excluded": "ADR-083에서 직접 선언된 도구의 codemode 호출 안내를 제거했다."
-    },
-    "AgentSession codemode tool > summarizes output fields behind local schema references": {
-      "excluded": "ADR-083에서 직접 선언된 도구의 codemode 호출 안내를 제거했다."
-    },
+    "AgentSession codemode tool > presents callable tools per codemode.mode": "tests/it/agent_session_codemode.rs::presents_callable_tools_per_codemode_mode",
+    "AgentSession codemode tool > summarizes union and multi-line output types instead of inlining them": "tests/it/agent_session_codemode.rs::summarizes_union_and_multi_line_output_types_instead_of_inlining_them",
+    "AgentSession codemode tool > summarizes output fields behind local schema references": "tests/it/agent_session_codemode.rs::summarizes_output_fields_behind_local_schema_references",
     "AgentSession codemode tool > shows the guidelines of tools that do not fit the inline budget through describeTool()": "tests/it/agent_session_codemode.rs::shows_the_guidelines_of_tools_that_do_not_fit_the_inline_budget_through_describe_tool",
     "AgentSession codemode tool > runs nested calls in parallel and returns only the script result": "tests/it/agent_session_codemode.rs::runs_nested_calls_in_parallel_and_returns_only_the_script_result",
     "AgentSession codemode tool > routes nested calls through extension hooks": "tests/it/agent_session_codemode.rs::routes_nested_calls_through_extension_hooks",
@@ -2496,7 +2491,7 @@
   },
   "test/suite/agent-session-tool-orchestration.test.ts": {
     "AgentSession tool orchestration > supports tools that call other tools under any name through the extension API": "tests/it/agent_session_tool_orchestration.rs::supports_tools_that_call_other_tools_under_any_name_through_the_extension_api",
-    "AgentSession tool orchestration > registers codemode and tool_search inactive until they are named": "tests/it/agent_session_tool_orchestration.rs::selects_shell_by_default_and_tool_search_when_named",
+    "AgentSession tool orchestration > registers codemode and tool_search inactive until they are named": "tests/it/agent_session_tool_orchestration.rs::registers_codemode_and_tool_search_inactive_until_they_are_named",
     "AgentSession tool orchestration > leaves results without nested calls unchanged": "tests/it/agent_session_tool_orchestration.rs::leaves_results_without_nested_calls_unchanged"
   },
   "test/agent-session-dynamic-tools.test.ts": {
@@ -2871,9 +2866,7 @@
     "AgentSession MCP integration > treats codemode MCP tools as reachable through an active tool_search": "tests/it/agent_session_mcp.rs::treats_codemode_mcp_tools_as_reachable_through_an_active_tool_search",
     "AgentSession MCP integration > reaches deferred MCP tools through codemode when tool_search is not available": "tests/it/agent_session_mcp.rs::reaches_deferred_mcp_tools_through_codemode_when_tool_search_is_not_available",
     "AgentSession MCP integration > warns when deferred MCP tools have neither tool_search nor codemode": "tests/it/agent_session_mcp.rs::warns_when_deferred_mcp_tools_have_neither_tool_search_nor_codemode",
-    "AgentSession MCP integration > tells scripts what directly exposed MCP tools resolve to": {
-      "excluded": "ADR-083에서 직접 선언된 도구의 codemode 호출 안내를 제거했다."
-    },
+    "AgentSession MCP integration > tells scripts what directly exposed MCP tools resolve to": "tests/it/agent_session_mcp.rs::tells_scripts_what_directly_exposed_mcp_tools_resolve_to",
     "AgentSession MCP integration > activates another extension's codemode tool when it reaches other tools": "tests/it/agent_session_mcp.rs::activates_another_extension_s_codemode_tool_when_it_reaches_other_tools",
     "AgentSession MCP integration > does not activate another extension's tool named codemode": "tests/it/agent_session_mcp.rs::does_not_activate_another_extension_s_tool_named_codemode",
     "AgentSession MCP integration > does not hold the first prompt for codemode servers that are still connecting": "tests/it/agent_session_mcp.rs::does_not_hold_the_first_prompt_for_codemode_servers_that_are_still_connecting",
@@ -5236,7 +5229,6 @@
   "test/credential-print.test.ts": {
     "credential print commands > prints a resolved API key": "tests/it/credential_print.rs::prints_a_resolved_api_key",
     "credential print commands > resolves --model without --provider only among catalog models of configured providers": "tests/it/credential_print.rs::resolves_model_without_provider_only_among_catalog_models_of_configured_providers",
-    "credential print commands > resolves --model without --provider for a key from an environment variable": "tests/it/credential_print.rs::resolves_model_without_provider_for_a_key_from_an_environment_variable",
     "credential print commands > prints bearer tokens resolved from an Authorization header": "tests/it/credential_print.rs::prints_bearer_tokens_resolved_from_an_authorization_header",
     "credential print commands > refreshes an expired OAuth token before printing it": "tests/it/credential_print.rs::refreshes_an_expired_oauth_token_before_printing_it",
     "credential print commands > reports unknown auth options like package commands": "tests/it/credential_print.rs::reports_unknown_auth_options_like_package_commands",
@@ -5768,9 +5760,6 @@
     "AgentSession.getSessionStats > includes tool result usage in session totals": "tests/it/agent_session_stats.rs::includes_tool_result_usage_in_session_totals",
     "AgentSession.getSessionStats > groups tool and summary usage separately from model-attributed usage": "tests/it/agent_session_stats.rs::groups_tool_and_summary_usage_separately_from_model_attributed_usage",
     "AgentSession.getSessionStats > ignores zero-usage messages when checking for post-compaction context usage": "tests/it/agent_session_stats.rs::ignores_zero_usage_messages_when_checking_for_post_compaction_context_usage"
-  },
-  "test/suite/agent-session-extension-usage.test.ts": {
-    "pi.appendUsage > counts extension usage of any kind in session stats and the per-model breakdown": "tests/it/agent_session_stats.rs::quickjs_usage_is_persisted_and_counted_without_changing_the_conversation"
   },
   "test/system-prompt-updates.test.ts": {
     "system prompt updates > declares the prompt and tools once and reuses them across resume": "tests/it/system_prompt_updates.rs::declares_the_prompt_and_tools_once_and_reuses_them_across_resume",

@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -23,23 +23,20 @@ use pixy_core::{
     main::entry::{ServeRuntimeRequest, create_serve_runtime, serve_session_dir},
     modes::rpc::{
         jsonl::{JsonlEvent, JsonlLines},
-        rpc_mode::{RpcRequest, run_hosted_rpc_mode},
+        rpc_mode::{RpcModeIo, run_rpc_mode},
     },
     utils::shell::DetachedChildTracker,
 };
 use serde_json::{Map, Value, json};
 use tokio::{
     io::{AsyncRead, AsyncWrite, AsyncWriteExt},
-    sync::{Semaphore, mpsc, watch},
+    sync::{mpsc, watch},
 };
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     protocol,
-    session::{
-        BeforeAcceptance, BeforeSnapshotResponse, Client, Conversation, LineSink, Output, Session,
-        SessionProcess,
-    },
+    session::{ChannelReader, Client, LineSink, Session, SessionProcess},
 };
 
 #[cfg(test)]
@@ -49,10 +46,8 @@ mod product_env_tests;
 pub const DEFAULT_EVENT_BUFFER: usize = 4096;
 
 pub const DEFAULT_CLIENT_QUEUE: usize = 4096;
-const MAX_PENDING_RESPONSES: usize = 32;
-const MAX_PENDING_UI_RESPONSES: usize = 4;
 const RETAINED_CLOSED_SESSIONS: usize = 32;
-pub(crate) const SHUTDOWN_WAIT: Duration = Duration::from_secs(60);
+const SHUTDOWN_WAIT: Duration = Duration::from_secs(60);
 
 fn stored_summary(info: &SessionInfo, include_text: bool) -> Value {
     let mut summary = json!({
@@ -78,10 +73,6 @@ pub struct HostConfig {
     pub event_buffer: usize,
     pub client_queue: usize,
     pub trace_timing: bool,
-    #[doc(hidden)]
-    pub before_acceptance: Option<BeforeAcceptance>,
-    #[doc(hidden)]
-    pub before_snapshot_response: Option<BeforeSnapshotResponse>,
 }
 
 impl HostConfig {
@@ -92,8 +83,6 @@ impl HostConfig {
             event_buffer: DEFAULT_EVENT_BUFFER,
             client_queue: DEFAULT_CLIENT_QUEUE,
             trace_timing: false,
-            before_acceptance: None,
-            before_snapshot_response: None,
         }
     }
 }
@@ -105,19 +94,12 @@ pub struct Host {
     registry: Mutex<Registry>,
     creating: watch::Sender<usize>,
     clients: AtomicU64,
-    pub(crate) shutdown_requested: CancellationToken,
-    pub(crate) shutdown_complete: CancellationToken,
 }
 
 #[derive(Default)]
 struct Registry {
+    closing: bool,
     sessions: Vec<Arc<Session>>,
-}
-
-impl Registry {
-    fn find(&self, id: &str) -> Option<&Arc<Session>> {
-        self.sessions.iter().find(|session| session.id() == id)
-    }
 }
 
 struct Creation<'a>(&'a watch::Sender<usize>);
@@ -147,8 +129,6 @@ impl Host {
             registry: Mutex::new(Registry::default()),
             creating: watch::channel(0).0,
             clients: AtomicU64::new(0),
-            shutdown_requested: CancellationToken::new(),
-            shutdown_complete: CancellationToken::new(),
         })
     }
 
@@ -165,7 +145,12 @@ impl Host {
     }
 
     fn find(&self, id: &str) -> Option<Arc<Session>> {
-        self.registry.lock().find(id).cloned()
+        self.registry
+            .lock()
+            .sessions
+            .iter()
+            .find(|session| session.id() == id)
+            .cloned()
     }
 
     fn evict_closed(&self) {
@@ -186,15 +171,10 @@ impl Host {
         });
     }
 
-    pub(crate) fn request_shutdown(&self) {
-        let _registry = self.registry.lock();
-        self.shutdown_requested.cancel();
-    }
-
     /// Stops accepting new sessions, waits for creations already under way, then closes every
     /// session and waits until each has shut down.
     pub async fn shutdown(&self) {
-        self.request_shutdown();
+        self.registry.lock().closing = true;
         let mut idle = self.creating.subscribe();
         let _ = tokio::time::timeout(SHUTDOWN_WAIT, idle.wait_for(|count| *count == 0)).await;
         let sessions: Vec<Arc<Session>> = self.registry.lock().sessions.clone();
@@ -237,7 +217,7 @@ impl Host {
         let id = command.get("id");
         {
             let registry = self.registry.lock();
-            if self.shutdown_requested.is_cancelled() {
+            if registry.closing {
                 drop(registry);
                 reject(&client, &command, "The host is shutting down");
                 return;
@@ -248,7 +228,7 @@ impl Host {
         let outcome = self.try_create(&client, &command).await;
         drop(creation);
         match outcome {
-            Ok(session) => session.attach(&client, id, protocol::CREATE, 0, None),
+            Ok(session) => session.attach(&client, id, protocol::CREATE, 0),
             Err(message) => reject(&client, &command, &message),
         }
     }
@@ -292,19 +272,21 @@ impl Host {
         })
         .await?;
 
-        runtime.set_require_expected_conversation(true);
         let (input, receiver) = mpsc::unbounded_channel();
-        let agent_session = runtime.session();
-        let mut conversation = Conversation::new(runtime.conversation_key(), &agent_session)?;
-        conversation.bind_history(&agent_session);
+        let cwd_runtime = runtime.clone();
         let session = Session::new(
             uuid::Uuid::new_v4().simple().to_string(),
-            Some(conversation),
+            Box::new(move || {
+                cwd_runtime
+                    .session()
+                    .session_manager()
+                    .lock()
+                    .get_cwd()
+                    .to_owned()
+            }),
             self.config.event_buffer,
             input,
             self.config.trace_timing,
-            self.config.before_acceptance.clone(),
-            self.config.before_snapshot_response.clone(),
         );
         if let Some(warning) = pixy_core::main::entry::extra_ca_warning(&environment) {
             session.on_stderr(&format!("{warning}\n"));
@@ -335,7 +317,7 @@ impl Host {
         };
         let refusal = {
             let mut registry = self.registry.lock();
-            if self.shutdown_requested.is_cancelled() {
+            if registry.closing {
                 Some("The host is shutting down")
             } else if client.is_gone() {
                 Some("The client disconnected before the session was ready")
@@ -350,12 +332,13 @@ impl Host {
         }
         let keep_alive = session.clone();
         tokio::spawn(async move {
-            run_hosted_rpc_mode(
+            run_rpc_mode(
                 &runtime,
-                OutputGuard::new(Arc::new(sink)),
-                Arc::new(process),
-                receiver,
-                keep_alive.clone(),
+                RpcModeIo {
+                    output: OutputGuard::new(Arc::new(sink)),
+                    process: Arc::new(process),
+                    input: Box::new(ChannelReader::new(receiver)),
+                },
             )
             .await;
             keep_alive.on_exit(0);
@@ -424,27 +407,13 @@ impl Host {
 
     fn attach(&self, client: &Client, command: &Map<String, Value>) {
         let id = command.get("id");
-        let registry = self.registry.lock();
-        if self.shutdown_requested.is_cancelled() {
-            reject(client, command, "The host is shutting down");
-            return;
-        }
         let outcome = (|| {
-            let name = protocol::required_str(command, "session")?;
-            let session = registry
-                .find(name)
-                .ok_or_else(|| format!("Unknown session: {name}"))?;
+            let session = self.session_named(command)?;
             let since = protocol::optional_u64(command, "since")?.unwrap_or(0);
-            let expected = match command.get("expectedConversationId") {
-                None | Some(Value::Null) => None,
-                Some(_) => Some(protocol::required_str(command, "expectedConversationId")?),
-            };
-            Ok::<_, String>((session, since, expected))
+            Ok::<_, String>((session, since))
         })();
         match outcome {
-            Ok((session, since, expected)) => {
-                session.attach(client, id, protocol::ATTACH, since, expected)
-            }
+            Ok((session, since)) => session.attach(client, id, protocol::ATTACH, since),
             Err(message) => reject(client, command, &message),
         }
     }
@@ -494,93 +463,30 @@ impl Host {
     }
 
     fn forward(&self, client: &Client, command: Map<String, Value>) {
+        let id = command.get("id").cloned();
+        let kind = command.get("type").cloned();
         let session = command.get("session").cloned();
-        let request = match RpcRequest::decode(command) {
-            Ok(request) => request,
-            Err(mut wire) => {
-                wire["code"] = json!("unknown_command");
-                if let Some(session) = session {
-                    wire["session"] = session;
-                }
-                client.send(&wire);
-                return;
-            }
-        };
-        let id = request.id.clone();
-        let kind = Value::from(request.command.name());
-        if session.is_none() {
-            client.send(&protocol::failure(
-                id.as_ref(),
-                Some(&kind),
-                "Invalid command: a session command needs a \"session\" field",
-            ));
-            return;
-        }
-        let resolved = match request.session.as_ref().and_then(Value::as_str) {
-            Some(name) => self
-                .find(name)
-                .ok_or_else(|| format!("Unknown session: {name}")),
-            None => Err("Invalid command: \"session\" must be a string".to_owned()),
-        };
         let outcome = (|| {
-            let session = resolved.as_ref().map_err(Clone::clone)?;
+            let session = self.session_named(&command)?;
             if !session.is_attached(client.id) {
                 return Err("Attach to the session before sending it commands".to_owned());
             }
             if session.exit_code().is_some() {
                 return Err("The session has ended".to_owned());
             }
-            session.forward(client, request)
+            session.forward(client, command)
         })();
         if let Err(message) = outcome {
-            let mut wire = protocol::failure(id.as_ref(), Some(&kind), &message);
+            let mut wire = protocol::failure(id.as_ref(), kind.as_ref(), &message);
             if let (Some(session), Value::Object(wire)) = (session, &mut wire) {
                 wire.insert("session".into(), session);
-            }
-            if let Ok(session) = resolved
-                && let Some(key) = session.conversation_key()
-            {
-                wire["key"] = json!(key);
             }
             client.send(&wire);
         }
     }
 
-    async fn handle_line(self: &Arc<Self>, client: &Client, line: &str) {
-        let parsed = serde_json::from_str::<Value>(line);
-        let command = parsed.as_ref().ok().and_then(Value::as_object);
-        let id = command.and_then(|command| command.get("id"));
-        let kind = command.and_then(|command| command.get("type"));
-        if kind.and_then(Value::as_str) == Some(protocol::SHUTDOWN) {
-            let response = protocol::success(id, protocol::SHUTDOWN, None);
-            let written = client.send_confirmed(&response);
-            self.request_shutdown();
-            let _ = written.await;
-            return;
-        }
-        let answers_open_question = kind.and_then(Value::as_str)
-            == Some(protocol::EXTENSION_UI_RESPONSE)
-            && command.is_some_and(|command| {
-                let Some(request_id) = command.get("requestId").and_then(Value::as_str) else {
-                    return false;
-                };
-                self.session_named(command)
-                    .is_ok_and(|session| session.has_open_ui_request(client.id, request_id))
-            });
-        let Some(request_client) = client.reserve_response(answers_open_question) else {
-            let mut wire =
-                protocol::failure(id, kind, "Too many pending responses on this connection");
-            wire["code"] = json!(protocol::TOO_MANY_PENDING);
-            if let Some(session @ Value::String(_)) =
-                command.and_then(|command| command.get("session"))
-            {
-                wire["session"] = session.clone();
-            }
-            let _ = client.send_confirmed(&wire).await;
-            return;
-        };
-        let client = &request_client;
-        let parsed = match parsed {
+    fn handle_line(self: &Arc<Self>, client: &Client, line: &str) {
+        let parsed = match serde_json::from_str::<Value>(line) {
             Ok(parsed) => parsed,
             Err(error) => {
                 client.send(&protocol::failure(
@@ -612,15 +518,18 @@ impl Host {
             Some(protocol::DETACH) => self.detach(client, &command),
             Some(protocol::CLOSE) => self.close(client, &command),
             Some(other) if other.starts_with(protocol::HOST_PREFIX) => {
-                let mut wire = protocol::failure(
+                client.send(&protocol::failure(
                     command.get("id"),
                     command.get("type"),
                     &format!("Unknown command: {other}"),
-                );
-                wire["code"] = json!("unknown_command");
-                client.send(&wire);
+                ));
             }
-            _ => self.forward(client, command),
+            _ if command.contains_key("session") => self.forward(client, command),
+            _ => client.send(&protocol::failure(
+                command.get("id"),
+                command.get("type"),
+                "Invalid command: a session command needs a \"session\" field",
+            )),
         }
         self.evict_closed();
     }
@@ -631,64 +540,26 @@ impl Host {
         R: AsyncRead + Send + Unpin + 'static,
         W: AsyncWrite + Send + Unpin + 'static,
     {
-        let (out, mut queue) = mpsc::unbounded_channel();
+        let (out, mut queue) = mpsc::channel::<Arc<str>>(self.config.client_queue.max(1));
         let kick = CancellationToken::new();
-        let _kick_on_drop = kick.clone().drop_guard();
         let client = Client {
             id: self.clients.fetch_add(1, Ordering::Relaxed) + 1,
             out,
-            event_slots: Arc::new(Semaphore::new(self.config.client_queue.max(1))),
-            response_slots: Arc::new(Semaphore::new(MAX_PENDING_RESPONSES)),
-            ui_response_slots: Arc::new(Semaphore::new(MAX_PENDING_UI_RESPONSES)),
-            response_slot: None,
             kick: kick.clone(),
+            gone: Arc::new(AtomicBool::new(false)),
         };
         let writer_kick = kick.clone();
         let writing = tokio::spawn(async move {
-            loop {
-                let output = tokio::select! {
-                    biased;
-                    () = writer_kick.cancelled() => break,
-                    output = queue.recv() => output,
-                };
-                let (line, gap, written, _response_slot) = match output {
-                    Some(Output::Control(line, slot)) => (line, None, None, slot),
-                    Some(Output::Confirmed(line, written)) => (line, None, Some(written), None),
-                    Some(Output::Event {
-                        line,
-                        gap,
-                        slot,
-                        subscription,
-                    }) => {
-                        drop(slot);
-                        if subscription.is_cancelled() {
-                            continue;
-                        }
-                        (line, gap, None, None)
-                    }
-                    None => break,
-                };
+            while let Some(line) = queue.recv().await {
                 let write = async {
-                    if let Some(gap) = gap {
-                        writer.write_all(gap.as_bytes()).await?;
-                        writer.write_all(b"\n").await?;
-                    }
                     writer.write_all(line.as_bytes()).await?;
-                    writer.write_all(b"\n").await?;
-                    if written.is_some() {
-                        writer.flush().await?;
-                    }
-                    Ok::<(), std::io::Error>(())
+                    writer.write_all(b"\n").await
                 };
                 tokio::select! {
                     () = writer_kick.cancelled() => break,
                     written = write => if written.is_err() { break },
                 }
-                if let Some(written) = written {
-                    let _ = written.send(());
-                }
             }
-            writer_kick.cancel();
             let _ = writer.shutdown().await;
         });
         client.send(&json!({
@@ -701,26 +572,22 @@ impl Host {
         loop {
             let event = tokio::select! {
                 () = kick.cancelled() => break,
-                () = self.shutdown_complete.cancelled() => {
-                    let _ = client.send_confirmed(&json!({"type": protocol::SHUTDOWN})).await;
-                    break;
-                }
                 event = lines.next_event() => event,
             };
             match event {
-                JsonlEvent::Line(line) => self.handle_line(&client, &line).await,
+                JsonlEvent::Line(line) => self.handle_line(&client, &line),
                 JsonlEvent::End(last) => {
                     if let Some(line) = last {
-                        self.handle_line(&client, &line).await;
+                        self.handle_line(&client, &line);
                     }
                     break;
                 }
             }
         }
-        kick.cancel();
+        client.gone.store(true, Ordering::SeqCst);
         let sessions: Vec<Arc<Session>> = self.registry.lock().sessions.clone();
         for session in sessions {
-            session.disconnect(client.id);
+            session.detach(client.id);
         }
         drop(client);
         let _ = writing.await;

@@ -19,23 +19,14 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     task::Context,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
-pub use pixy_agent::PublishedHistory;
-use pixy_agent::{AgentListener, AgentMessage, WeakAgent};
+use pixy_agent::AgentListener;
 use pixy_ai::types::{ImageContent, ThinkingLevel};
-use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use tokio::{
-    io::AsyncRead,
-    sync::{mpsc, oneshot},
-    task::AbortHandle,
-    time::Instant,
-};
-use tokio_util::sync::CancellationToken;
+use tokio::{io::AsyncRead, sync::oneshot, task::AbortHandle};
 use uuid::Uuid;
 
 use crate::{
@@ -45,11 +36,7 @@ use crate::{
             ModelMutationOptions, NavigateTreeOptions as SessionNavigateTreeOptions, PromptOptions,
             ReloadOptions, parse_thinking_level, thinking_level_name,
         },
-        agent_session_runtime::{
-            AcceptedConversation, AgentSessionRuntime, AgentSessionRuntimeError,
-            ConversationChangeReason, ConversationChanged, ConversationKey, ConversationTransition,
-            RuntimeSwitchSessionOptions,
-        },
+        agent_session_runtime::{AgentSessionRuntime, RuntimeSwitchSessionOptions},
         bash_executor::BashResult,
         extensions::{
             BashOperations as ExtensionBashOperations, BashRequest, DialogOptions,
@@ -68,7 +55,7 @@ use crate::{
     },
     modes::{
         diagnostics_stderr::write_diagnostics_to_stderr,
-        json_event::{compaction_result_value, to_json_event},
+        json_event::{compaction_result_value, stringify_json_event},
         print_mode::{PrintModeProcess, ShutdownSignal},
         rpc::{
             jsonl::{JsonlEvent, JsonlLines, serialize_json_line},
@@ -87,256 +74,8 @@ pub struct RpcModeIo {
     pub input: Box<dyn AsyncRead + Send + Unpin>,
 }
 
-pub trait HostedRpc: Send + Sync {
-    fn conversation_changed(&self, change: &ConversationChanged, session: &AgentSession);
-    fn snapshot(&self, pending_ui_requests: Vec<Value>) -> HostedSnapshot;
-    fn history_event(&self, key: &ConversationKey, event: Value, history: HostedHistoryEvent);
-
-    fn before_snapshot_response(&self) -> Option<BoxFuture<'static, ()>> {
-        None
-    }
-
-    fn before_acceptance(&self, _request: &RpcRequest) -> Option<BoxFuture<'static, ()>> {
-        None
-    }
-}
-
-pub struct HostedSnapshot {
-    pub key: ConversationKey,
-    pub snapshot_seq: u64,
-    pub messages: Vec<AgentMessage>,
-    pub state: Value,
-    pub assistant: Value,
-    pub tools: Vec<Value>,
-    pub queue: Value,
-    pub pending_ui_requests: Vec<Value>,
-}
-
-impl HostedSnapshot {
-    fn into_value(self) -> Value {
-        let mut state = self.state;
-        state["messageCount"] = json!(self.messages.len());
-        let pending_count: usize = ["steering", "followUp"]
-            .iter()
-            .filter_map(|field| self.queue[*field].as_array().map(Vec::len))
-            .sum();
-        state["pendingMessageCount"] = json!(pending_count);
-        let active_turn = if state["isStreaming"] == true
-            || !self.assistant.is_null()
-            || !self.tools.is_empty()
-        {
-            json!({"assistant": self.assistant, "tools": self.tools})
-        } else {
-            Value::Null
-        };
-        let key = json!(self.key);
-        let mut pending = self.pending_ui_requests;
-        pending.retain(|request| request["key"] == key);
-        pending.sort_unstable_by(|a, b| a["requestId"].as_str().cmp(&b["requestId"].as_str()));
-        json!({
-            "key": key,
-            "snapshotSeq": self.snapshot_seq,
-            "messages": self.messages,
-            "state": state,
-            "activeTurn": active_turn,
-            "queue": self.queue,
-            "pendingUiRequests": pending,
-        })
-    }
-}
-
-pub enum HostedHistoryEvent {
-    Append(AgentMessage),
-    Replace(Vec<AgentMessage>),
-    Settled,
-    Bash(AgentSession),
-}
-
 type Unsubscribe = Box<dyn Fn() + Send + Sync>;
-struct PendingRequest {
-    key: ConversationKey,
-    snapshot: Option<Value>,
-    deadline: Option<Instant>,
-    answer: oneshot::Sender<Value>,
-}
-
-type PendingRequests = HashMap<String, PendingRequest>;
-
-#[derive(Clone, Copy, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-enum UiResolution {
-    Answered,
-    Expired,
-    Cancelled,
-    Superseded,
-    Closed,
-}
-
-impl PendingRequest {
-    fn is_expired(&self) -> bool {
-        self.deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-    }
-}
-
-enum CommandScope {
-    ConversationRead,
-    ConversationWrite(WriteScope),
-}
-
-enum WriteScope {
-    Mutation,
-    Transition(ConversationChangeReason),
-    UiResponse,
-}
-
-macro_rules! rpc_commands {
-    ($($variant:ident => ($name:literal, $scope:expr)),+ $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum RpcCommand {
-            $($variant),+
-        }
-
-        impl RpcCommand {
-            pub const ALL: &[Self] = &[$(Self::$variant),+];
-
-            fn decode(name: &str) -> Option<Self> {
-                match name {
-                    $($name => Some(Self::$variant),)+
-                    _ => None,
-                }
-            }
-
-            pub fn name(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $name,)+
-                }
-            }
-
-            fn scope(self) -> CommandScope {
-                use CommandScope::*;
-                use ConversationChangeReason::*;
-                use WriteScope::*;
-                match self {
-                    $(Self::$variant => $scope,)+
-                }
-            }
-        }
-    };
-}
-
-rpc_commands! {
-    SwitchSession => ("switch_session", ConversationWrite(Transition(SwitchSession))),
-    NewSession => ("new_session", ConversationWrite(Transition(NewSession))),
-    Fork => ("fork", ConversationWrite(Transition(Fork))),
-    Clone => ("clone", ConversationWrite(Transition(Clone))),
-    NavigateTree => ("navigate_tree", ConversationWrite(Transition(NavigateTree))),
-    Prompt => ("prompt", ConversationWrite(Mutation)),
-    Steer => ("steer", ConversationWrite(Mutation)),
-    FollowUp => ("follow_up", ConversationWrite(Mutation)),
-    Abort => ("abort", ConversationWrite(Mutation)),
-    ClearQueue => ("clear_queue", ConversationWrite(Mutation)),
-    SetModel => ("set_model", ConversationWrite(Mutation)),
-    CycleModel => ("cycle_model", ConversationWrite(Mutation)),
-    SetThinkingLevel => ("set_thinking_level", ConversationWrite(Mutation)),
-    CycleThinkingLevel => ("cycle_thinking_level", ConversationWrite(Mutation)),
-    SetSteeringMode => ("set_steering_mode", ConversationWrite(Mutation)),
-    SetFollowUpMode => ("set_follow_up_mode", ConversationWrite(Mutation)),
-    Compact => ("compact", ConversationWrite(Mutation)),
-    SetAutoCompaction => ("set_auto_compaction", ConversationWrite(Mutation)),
-    SetAutoRetry => ("set_auto_retry", ConversationWrite(Mutation)),
-    AbortRetry => ("abort_retry", ConversationWrite(Mutation)),
-    Bash => ("bash", ConversationWrite(Mutation)),
-    AbortBash => ("abort_bash", ConversationWrite(Mutation)),
-    SetSessionName => ("set_session_name", ConversationWrite(Mutation)),
-    ExtensionUiResponse => ("extension_ui_response", ConversationWrite(UiResponse)),
-    GetState => ("get_state", ConversationRead),
-    GetAvailableModels => ("get_available_models", ConversationRead),
-    GetAvailableThinkingLevels => ("get_available_thinking_levels", ConversationRead),
-    GetSessionStats => ("get_session_stats", ConversationRead),
-    ExportHtml => ("export_html", ConversationRead),
-    GetForkMessages => ("get_fork_messages", ConversationRead),
-    GetEntries => ("get_entries", ConversationRead),
-    GetTree => ("get_tree", ConversationRead),
-    GetLastAssistantText => ("get_last_assistant_text", ConversationRead),
-    GetMessages => ("get_messages", ConversationRead),
-    GetCommands => ("get_commands", ConversationRead),
-}
-
-pub struct RpcRequest {
-    pub id: Option<Value>,
-    pub session: Option<Value>,
-    pub command: RpcCommand,
-    expected: Option<Value>,
-    arguments: Map<String, Value>,
-}
-
-impl RpcRequest {
-    pub fn decode(mut fields: Map<String, Value>) -> Result<Self, Value> {
-        let id = fields.shift_remove("id");
-        let kind = fields.shift_remove("type");
-        let session = fields.shift_remove("session");
-        let expected = fields.shift_remove("expected");
-        let Some(command) = kind
-            .as_ref()
-            .and_then(Value::as_str)
-            .and_then(RpcCommand::decode)
-        else {
-            return Err(failure(
-                id.as_ref(),
-                kind.as_ref(),
-                &format!("Unknown command: {}", js_string(kind.as_ref())),
-            ));
-        };
-        Ok(Self {
-            id,
-            session,
-            command,
-            expected,
-            arguments: fields,
-        })
-    }
-
-    pub fn to_wire_fields(&self) -> Map<String, Value> {
-        let mut fields = self.arguments.clone();
-        fields.insert("type".into(), self.command.name().into());
-        for (name, value) in [
-            ("id", &self.id),
-            ("session", &self.session),
-            ("expected", &self.expected),
-        ] {
-            if let Some(value) = value {
-                fields.insert(name.into(), value.clone());
-            }
-        }
-        fields
-    }
-}
-
-fn with_key(mut value: Value, key: Option<&ConversationKey>) -> Value {
-    if let Some(key) = key {
-        value["key"] = json!(key);
-    }
-    value
-}
-
-pub fn conversation_failure(
-    id: Option<&Value>,
-    command: Option<&Value>,
-    code: &str,
-    message: &str,
-    current: &ConversationKey,
-) -> Value {
-    let mut wire = failure(id, command, message);
-    wire["code"] = json!(code);
-    wire["data"] = json!({"current": current});
-    wire
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    static BEFORE_RPC_ACCEPTANCE: (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
-}
+type PendingRequests = Arc<Mutex<HashMap<String, oneshot::Sender<Value>>>>;
 
 fn spawn_eager(future: impl Future<Output = ()> + Send + 'static) {
     let mut future = Box::pin(future);
@@ -576,30 +315,21 @@ fn json_parse_message(text: &str, error: &serde_json::Error) -> String {
     format!("{message} at position {position} (line {line} column {column})")
 }
 
-struct PendingGuard<'a> {
-    state: &'a RpcState,
-    id: &'a str,
-    conversation_cancelled: &'a CancellationToken,
+struct PendingGuard {
+    pending: PendingRequests,
+    id: String,
 }
 
-impl Drop for PendingGuard<'_> {
+impl Drop for PendingGuard {
     fn drop(&mut self) {
-        let reason = if self.conversation_cancelled.is_cancelled() {
-            UiResolution::Superseded
-        } else {
-            UiResolution::Cancelled
-        };
-        self.state
-            .resolve_ui_request(&mut self.state.pending.lock(), self.id, reason, None);
+        self.pending.lock().remove(&self.id);
     }
 }
 
 struct RpcUi {
-    runtime: Weak<RpcState>,
     output: OutputGuard,
     process: Arc<dyn PrintModeProcess>,
-    key: ConversationKey,
-    cancelled: CancellationToken,
+    pending: PendingRequests,
 }
 
 fn timeout_value(options: &DialogOptions) -> Option<Value> {
@@ -630,12 +360,6 @@ fn text_answer(answer: Option<Value>) -> UiResponse {
 
 impl RpcUi {
     fn emit(&self, value: Value) {
-        let key = self
-            .runtime
-            .upgrade()
-            .filter(|state| state.tags_conversation())
-            .map(|_| &self.key);
-        let value = with_key(value, key);
         match serialize_json_line(&value) {
             Ok(line) => {
                 if self.output.write_raw_stdout(&line).is_err() {
@@ -670,69 +394,21 @@ impl RpcUi {
         options: &DialogOptions,
         fields: Vec<(&str, Option<Value>)>,
     ) -> Option<Value> {
-        if dialog_cancelled(options) || self.cancelled.is_cancelled() {
+        if dialog_cancelled(options) {
             return None;
         }
         let id = Uuid::new_v4().to_string();
         let (sender, receiver) = oneshot::channel();
-        let request = self.request(&id, fields);
-        let state = self.runtime.upgrade()?;
-        let timeout = options.timeout.filter(|timeout| !timeout.is_zero());
-        let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
-        let mut registered = false;
-        let register = |key: &ConversationKey| {
-            let mut pending = state.pending.lock();
-            let snapshot = if state.host.is_some() {
-                if state.shutting_down.load(Ordering::SeqCst) {
-                    return;
-                }
-                let mut payload = request.as_object().expect("UI request object").clone();
-                let method = payload.remove("method");
-                payload.remove("type");
-                payload.remove("id");
-                let mut snapshot =
-                    json!({"key": key, "requestId": id, "method": method, "payload": payload});
-                if let Some(expires_at) = deadline.and(timeout).and_then(|timeout| {
-                    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-                    u64::try_from(now.checked_add(timeout)?.as_millis()).ok()
-                }) {
-                    snapshot["expiresAt"] = json!(expires_at);
-                }
-                Some(snapshot)
-            } else {
-                None
-            };
-            pending.insert(
-                id.clone(),
-                PendingRequest {
-                    key: key.clone(),
-                    snapshot,
-                    deadline,
-                    answer: sender,
-                },
-            );
-            registered = true;
-            self.emit(request);
-        };
-        if state.runtime.requires_expected_conversation() {
-            state
-                .runtime
-                .accept_ui_response(Some(&self.key), register)
-                .ok()?;
-        } else {
-            register(&self.key);
-        }
-        if !registered {
-            return None;
-        }
+        self.pending.lock().insert(id.clone(), sender);
         let _guard = PendingGuard {
-            state: &state,
-            id: &id,
-            conversation_cancelled: &self.cancelled,
+            pending: self.pending.clone(),
+            id: id.clone(),
         };
+        self.emit(self.request(&id, fields));
+        let timeout = options.timeout.filter(|timeout| !timeout.is_zero());
         let expired = async {
-            match deadline {
-                Some(deadline) => tokio::time::sleep_until(deadline).await,
+            match timeout {
+                Some(timeout) => tokio::time::sleep(timeout).await,
                 None => std::future::pending().await,
             }
         };
@@ -747,17 +423,12 @@ impl RpcUi {
                 std::future::pending::<()>().await;
             }
         };
-        let mut receiver = receiver;
-        let reason = tokio::select! {
-            answer = &mut receiver => return answer.ok(),
-            () = expired => UiResolution::Expired,
-            () = cancelled => UiResolution::Cancelled,
-            () = self.cancelled.cancelled() => UiResolution::Superseded,
-            () = write_failed => UiResolution::Closed,
-        };
-        state.host.as_ref()?;
-        state.resolve_ui_request(&mut state.pending.lock(), &id, reason, None);
-        receiver.await.ok()
+        tokio::select! {
+            answer = receiver => answer.ok(),
+            () = expired => None,
+            () = cancelled => None,
+            () = write_failed => None,
+        }
     }
 }
 
@@ -911,17 +582,15 @@ impl ExtensionUIContext for RpcUi {
 }
 
 struct RpcState {
-    host: Option<Arc<dyn HostedRpc>>,
     runtime: AgentSessionRuntime,
     output: OutputGuard,
     process: Arc<dyn PrintModeProcess>,
-    tagged: bool,
+    session: Mutex<AgentSession>,
     unsubscribe: Mutex<Option<Unsubscribe>>,
     unsubscribe_backpressure: Mutex<Option<Unsubscribe>>,
-    pending: Mutex<PendingRequests>,
+    pending: PendingRequests,
     shutdown_requested: AtomicBool,
     shutting_down: AtomicBool,
-    startup_finished: CancellationToken,
     input_ready: AtomicBool,
     active_commands: AtomicUsize,
     signal_count: AtomicUsize,
@@ -934,117 +603,8 @@ fn session_error(error: impl ToString) -> String {
 }
 
 impl RpcState {
-    fn new(
-        runtime: AgentSessionRuntime,
-        output: OutputGuard,
-        process: Arc<dyn PrintModeProcess>,
-        finished: Option<oneshot::Sender<i32>>,
-        host: Option<Arc<dyn HostedRpc>>,
-    ) -> Arc<Self> {
-        Arc::new(Self {
-            tagged: runtime.requires_expected_conversation(),
-            host,
-            runtime,
-            output,
-            process,
-            unsubscribe: Mutex::new(None),
-            unsubscribe_backpressure: Mutex::new(None),
-            pending: Mutex::default(),
-            shutdown_requested: AtomicBool::new(false),
-            shutting_down: AtomicBool::new(false),
-            startup_finished: CancellationToken::new(),
-            input_ready: AtomicBool::new(false),
-            active_commands: AtomicUsize::new(0),
-            signal_count: AtomicUsize::new(0),
-            input_task: Mutex::new(None),
-            finished: Mutex::new(finished),
-        })
-    }
-
-    fn tags_conversation(&self) -> bool {
-        self.tagged
-    }
-
-    fn resolve_ui_request(
-        &self,
-        pending: &mut PendingRequests,
-        id: &str,
-        reason: UiResolution,
-        answer: Option<Value>,
-    ) -> bool {
-        let Some(request) = pending.remove(id) else {
-            return false;
-        };
-        if self.host.is_some() {
-            self.output(&json!({
-                "type": "extension_ui_resolved", "key": request.key,
-                "requestId": id, "reason": reason,
-            }));
-        }
-        if let Some(answer) = answer {
-            let _ = request.answer.send(answer);
-        }
-        true
-    }
-
-    fn resolve_ui_requests(
-        &self,
-        pending: &mut PendingRequests,
-        matches: impl Fn(&PendingRequest) -> bool,
-        reason: UiResolution,
-    ) {
-        let ids: Vec<_> = pending
-            .iter()
-            .filter(|(_, request)| matches(request))
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in ids {
-            self.resolve_ui_request(pending, &id, reason, None);
-        }
-    }
-
-    fn answer_ui_request(
-        &self,
-        key: &ConversationKey,
-        request: &RpcRequest,
-    ) -> Result<bool, String> {
-        let id = if self.host.is_some() {
-            required_str(&request.arguments, "requestId")?
-        } else {
-            request
-                .id
-                .as_ref()
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-        };
-        let mut pending = self.pending.lock();
-        let Some(pending_request) = pending.get(id).filter(|request| &request.key == key) else {
-            return Ok(false);
-        };
-        let mut reason = UiResolution::Answered;
-        let answer = if let Some(snapshot) = &pending_request.snapshot {
-            if pending_request.is_expired() {
-                self.resolve_ui_request(&mut pending, id, UiResolution::Expired, None);
-                return Ok(false);
-            }
-            let answer = request.arguments.get("answer").unwrap_or(&Value::Null);
-            if answer["cancelled"] == true {
-                reason = UiResolution::Cancelled;
-                None
-            } else {
-                let valid = match snapshot["method"].as_str() {
-                    Some("confirm") => answer["confirmed"].is_boolean(),
-                    _ => answer["value"].is_string(),
-                };
-                if !valid {
-                    return Err("Invalid answer for the extension UI request".to_owned());
-                }
-                Some(answer.clone())
-            }
-        } else {
-            Some(Value::Object(request.arguments.clone()))
-        };
-        Ok(self.resolve_ui_request(&mut pending, id, reason, answer))
+    fn session(&self) -> AgentSession {
+        self.session.lock().clone()
     }
 
     fn output(&self, value: &Value) {
@@ -1060,34 +620,12 @@ impl RpcState {
         }
     }
 
-    fn write_event(
-        &self,
-        event: &AgentSessionEvent,
-        key: Option<&ConversationKey>,
-        agent: &WeakAgent,
-    ) {
-        match to_json_event(event) {
-            Ok(value) => {
-                let wire = with_key(value, key);
-                if let (Some(host), Some(key)) = (&self.host, key) {
-                    let history = match event {
-                        AgentSessionEvent::MessageEnd { message } => {
-                            Some(HostedHistoryEvent::Append(message.clone()))
-                        }
-                        AgentSessionEvent::CompactionEnd {
-                            result: Some(_), ..
-                        } => agent
-                            .upgrade()
-                            .map(|agent| HostedHistoryEvent::Replace(agent.messages())),
-                        AgentSessionEvent::AgentSettled { .. } => Some(HostedHistoryEvent::Settled),
-                        _ => None,
-                    };
-                    if let Some(history) = history {
-                        host.history_event(key, wire, history);
-                        return;
-                    }
+    fn write_event(&self, event: &AgentSessionEvent) {
+        match stringify_json_event(event) {
+            Ok(line) => {
+                if self.output.write_raw_stdout(&format!("{line}\n")).is_err() {
+                    self.process.exit(1);
                 }
-                self.output(&wire);
             }
             Err(error) => {
                 let _ = self.output.write_stderr_line(&error.to_string());
@@ -1113,7 +651,7 @@ impl RpcState {
             || self.shutting_down.load(Ordering::SeqCst)
             || !self.input_ready.load(Ordering::SeqCst)
             || self.active_commands.load(Ordering::SeqCst) > 0
-            || !self.runtime.session().is_idle()
+            || !self.session().is_idle()
         {
             return;
         }
@@ -1122,16 +660,9 @@ impl RpcState {
 
     /// Disposes the runtime and exits. Runs once; later calls (stdin EOF after a signal) do nothing.
     async fn shutdown(self: Arc<Self>, exit_code: i32, signal: Option<ShutdownSignal>) {
-        {
-            let mut pending = self.pending.lock();
-            if self.shutting_down.swap(true, Ordering::SeqCst) {
-                return;
-            }
-            if self.host.is_some() {
-                self.resolve_ui_requests(&mut pending, |_| true, UiResolution::Closed);
-            }
+        if self.shutting_down.swap(true, Ordering::SeqCst) {
+            return;
         }
-        self.startup_finished.cancel();
         self.unsubscribe_all();
         self.runtime.dispose().await;
         if let Some(task) = self.input_task.lock().take() {
@@ -1145,7 +676,6 @@ impl RpcState {
         }
         self.process.kill_tracked_detached_children();
         self.runtime.set_rebind_session(None);
-        self.runtime.set_conversation_changed_listener(None);
         self.process.exit(exit_code);
         if let Some(finished) = self.finished.lock().take() {
             let _ = finished.send(exit_code);
@@ -1173,20 +703,13 @@ impl RpcState {
         }
     }
 
-    fn command_context_actions(
-        self: &Arc<Self>,
-        key: &ConversationKey,
-    ) -> ExtensionCommandContextActions {
+    fn command_context_actions(self: &Arc<Self>) -> ExtensionCommandContextActions {
         let weak = Arc::downgrade(self);
         let runtime_of = move |weak: &Weak<Self>| weak.upgrade().map(|state| state.runtime.clone());
 
         let state = weak.clone();
-        let origin = key.clone();
         let wait_for_idle = Arc::new(move |(): ()| {
-            let session = state.upgrade().and_then(|state| {
-                let (session, key, _) = state.runtime.conversation();
-                (key == origin).then_some(session)
-            });
+            let session = state.upgrade().map(|state| state.session());
             Box::pin(async move {
                 if let Some(session) = session {
                     session.wait_for_idle().await;
@@ -1195,34 +718,21 @@ impl RpcState {
         });
 
         let state = weak.clone();
-        let origin = key.clone();
         let new_session = Arc::new(move |options: Option<NewSessionOptions>| {
             let runtime = runtime_of(&state);
-            let origin = origin.clone();
             Box::pin(async move {
                 let runtime = runtime.ok_or_else(|| "RPC mode stopped".to_owned())?;
-                let mut transition = runtime
-                    .begin_transition(Some(&origin), ConversationChangeReason::NewSession, false)
-                    .map_err(session_error)?;
-                runtime
-                    .new_session_accepted(&mut transition, options)
-                    .await
-                    .map_err(session_error)
+                runtime.new_session(options).await.map_err(session_error)
             }) as BoxFuture<'static, Result<SessionChange, String>>
         });
 
         let state = weak.clone();
-        let origin = key.clone();
         let fork = Arc::new(move |(entry_id, options): (String, Option<ForkOptions>)| {
             let runtime = runtime_of(&state);
-            let origin = origin.clone();
             Box::pin(async move {
                 let runtime = runtime.ok_or_else(|| "RPC mode stopped".to_owned())?;
-                let mut transition = runtime
-                    .begin_transition(Some(&origin), ConversationChangeReason::Fork, false)
-                    .map_err(session_error)?;
                 runtime
-                    .fork_accepted(&mut transition, &entry_id, options)
+                    .fork(&entry_id, options)
                     .await
                     .map(|result| SessionChange {
                         cancelled: result.cancelled,
@@ -1232,24 +742,14 @@ impl RpcState {
         });
 
         let state = weak.clone();
-        let origin = key.clone();
         let navigate_tree = Arc::new(
             move |(target_id, options): (String, Option<NavigateTreeOptions>)| {
-                let runtime = runtime_of(&state);
-                let origin = origin.clone();
+                let session = state.upgrade().map(|state| state.session());
                 Box::pin(async move {
-                    let runtime = runtime.ok_or_else(|| "RPC mode stopped".to_owned())?;
-                    let mut transition = runtime
-                        .begin_transition(
-                            Some(&origin),
-                            ConversationChangeReason::NavigateTree,
-                            false,
-                        )
-                        .map_err(session_error)?;
+                    let session = session.ok_or_else(|| "RPC mode stopped".to_owned())?;
                     let options = options.unwrap_or_default();
-                    runtime
-                        .navigate_tree_accepted(
-                            &mut transition,
+                    session
+                        .navigate_tree(
                             &target_id,
                             SessionNavigateTreeOptions {
                                 summarize: options.summarize.unwrap_or(false),
@@ -1257,7 +757,6 @@ impl RpcState {
                                 replace_instructions: options.replace_instructions,
                                 label: options.label,
                             },
-                            true,
                         )
                         .await
                         .map(|result| SessionChange {
@@ -1268,23 +767,13 @@ impl RpcState {
         );
 
         let state = weak.clone();
-        let origin = key.clone();
         let switch_session = Arc::new(
             move |(session_path, options): (PathBuf, Option<SwitchSessionOptions>)| {
                 let runtime = runtime_of(&state);
-                let origin = origin.clone();
                 Box::pin(async move {
                     let runtime = runtime.ok_or_else(|| "RPC mode stopped".to_owned())?;
-                    let mut transition = runtime
-                        .begin_transition(
-                            Some(&origin),
-                            ConversationChangeReason::SwitchSession,
-                            false,
-                        )
-                        .map_err(session_error)?;
                     runtime
-                        .switch_session_accepted(
-                            &mut transition,
+                        .switch_session(
                             &session_path,
                             RuntimeSwitchSessionOptions {
                                 with_session: options.and_then(|options| options.with_session),
@@ -1298,16 +787,11 @@ impl RpcState {
         );
 
         let state = weak;
-        let origin = key.clone();
         let reload = Arc::new(move |(): ()| {
-            let runtime = runtime_of(&state);
-            let origin = origin.clone();
+            let session = state.upgrade().map(|state| state.session());
             Box::pin(async move {
-                let runtime = runtime.ok_or_else(|| "RPC mode stopped".to_owned())?;
-                let accepted = runtime
-                    .accept_command(Some(&origin), None)
-                    .map_err(session_error)?;
-                accepted.session.reload(ReloadOptions::default()).await
+                let session = session.ok_or_else(|| "RPC mode stopped".to_owned())?;
+                session.reload(ReloadOptions::default()).await
             }) as BoxFuture<'static, Result<(), String>>
         });
 
@@ -1321,23 +805,14 @@ impl RpcState {
         }
     }
 
-    fn bind_conversation(
-        self: &Arc<Self>,
-        session: &AgentSession,
-        key: &ConversationKey,
-        cancelled: &CancellationToken,
-    ) {
+    async fn rebind_session(self: &Arc<Self>) {
+        let session = self.runtime.session();
+        *self.session.lock() = session.clone();
         self.unsubscribe_all();
         let weak = Arc::downgrade(self);
-        let event_key = key.clone();
-        let agent = session.agent().downgrade();
         let unsubscribe = session.subscribe(move |event| {
             let Some(state) = weak.upgrade() else { return };
-            state.write_event(
-                event,
-                state.tags_conversation().then_some(&event_key),
-                &agent,
-            );
+            state.write_event(event);
             if matches!(event, AgentSessionEvent::AgentSettled { .. }) {
                 state.check_shutdown_requested();
             }
@@ -1354,11 +829,9 @@ impl RpcState {
         *self.unsubscribe_backpressure.lock() = Some(Box::new(session.agent().subscribe(listener)));
 
         let ui: Arc<dyn ExtensionUIContext> = Arc::new(RpcUi {
-            runtime: Arc::downgrade(self),
             output: self.output.clone(),
             process: self.process.clone(),
-            key: key.clone(),
-            cancelled: cancelled.clone(),
+            pending: self.pending.clone(),
         });
         let weak = Arc::downgrade(self);
         let shutdown_handler: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
@@ -1370,56 +843,26 @@ impl RpcState {
             });
         });
         let output = self.output.clone();
-        let on_model_changed = self.host.as_ref().map(|_| {
-            let weak = Arc::downgrade(self);
-            let key = key.clone();
-            let last_reported = Mutex::new(None);
-            Arc::new(move |session: &AgentSession| {
-                let Some(state) = weak.upgrade() else { return };
-                let model = session.model();
-                let model = model
-                    .as_deref()
-                    .map(|model| session_model_value(session, model))
-                    .transpose();
-                if let Ok(model) = model {
-                    let model_state = json!({
-                        "model": model, "thinkingLevel": thinking_level_name(session.thinking_level()),
+        session
+            .bind_extensions(ExtensionBindings {
+                ui_context: Some(ui),
+                mode: Some(ExtensionMode::Rpc),
+                command_context_actions: Some(self.command_context_actions()),
+                shutdown_handler: Some(shutdown_handler),
+                on_error: Some(Arc::new(move |error: &ExtensionError| {
+                    let value = json!({
+                        "type": "extension_error",
+                        "extensionPath": error.extension_path.to_string_lossy(),
+                        "event": error.event,
+                        "error": error.error,
                     });
-                    let mut last_reported = last_reported.lock();
-                    if last_reported.as_ref() != Some(&model_state) {
-                        state.output(&json!({
-                            "type": "session_state_changed", "key": key, "state": model_state,
-                        }));
-                        *last_reported = Some(model_state);
+                    if let Ok(line) = serialize_json_line(&value) {
+                        let _ = output.write_raw_stdout(&line);
                     }
-                }
-            }) as _
-        });
-        let error_key = key.clone();
-        let weak = Arc::downgrade(self);
-        session.install_extension_bindings(ExtensionBindings {
-            ui_context: Some(ui),
-            mode: Some(ExtensionMode::Rpc),
-            command_context_actions: Some(self.command_context_actions(key)),
-            shutdown_handler: Some(shutdown_handler),
-            on_model_changed,
-            on_error: Some(Arc::new(move |error: &ExtensionError| {
-                let value = json!({
-                    "type": "extension_error",
-                    "extensionPath": error.extension_path.to_string_lossy(),
-                    "event": error.event,
-                    "error": error.error,
-                });
-                let tagged = weak
-                    .upgrade()
-                    .is_some_and(|state| state.tags_conversation());
-                let value = with_key(value, tagged.then_some(&error_key));
-                if let Ok(line) = serialize_json_line(&value) {
-                    let _ = output.write_raw_stdout(&line);
-                }
-            })),
-            ..Default::default()
-        });
+                })),
+                ..Default::default()
+            })
+            .await;
     }
 
     fn command_slash_commands(session: &AgentSession) -> Vec<RpcSlashCommand> {
@@ -1466,18 +909,17 @@ impl RpcState {
 
     async fn handle_command(
         self: &Arc<Self>,
-        request: &RpcRequest,
-        session: AgentSession,
-        key: Option<&ConversationKey>,
-        accepted: Option<AcceptedConversation>,
-        transition: Option<&mut ConversationTransition<'_>>,
+        command: &Map<String, Value>,
     ) -> Result<Option<Value>, String> {
-        let command = &request.arguments;
-        let id = request.id.as_ref();
-        let name = request.command.name();
-        let kind = Some(&Value::from(name));
-        match request.command {
-            RpcCommand::Prompt => {
+        let id = command.get("id");
+        let session = self.session();
+        let kind = command.get("type");
+        let name = match kind {
+            Some(Value::String(name)) => name.as_str(),
+            _ => "",
+        };
+        match name {
+            "prompt" => {
                 let message = required_str(command, "message")?.to_owned();
                 let images = optional_images(command)?;
                 let streaming_behavior = match optional_str(command, "streamingBehavior")? {
@@ -1495,24 +937,20 @@ impl RpcState {
                 self.active_commands.fetch_add(1, Ordering::SeqCst);
                 let state = self.clone();
                 let id = id.cloned();
-                let key = key.cloned();
                 spawn_eager(async move {
-                    let _accepted = accepted;
                     let flag = preflight_succeeded.clone();
                     let reporter = state.clone();
                     let reporter_id = id.clone();
-                    let reporter_key = key.clone();
                     let preflight_result: Arc<
                         dyn Fn(crate::core::agent_session::PromptDisposition) + Send + Sync,
-                    > =
-                        Arc::new(move |disposition| {
-                            flag.store(true, Ordering::SeqCst);
-                            reporter.output(&with_key(success(
+                    > = Arc::new(move |disposition| {
+                        flag.store(true, Ordering::SeqCst);
+                        reporter.output(&success(
                             reporter_id.as_ref(),
                             "prompt",
                             Some(json!({"disposition": prompt_disposition_name(disposition)})),
-                        ), reporter_key.as_ref()));
-                        });
+                        ));
+                    });
                     let result = session
                         .prompt(
                             &message,
@@ -1528,20 +966,17 @@ impl RpcState {
                     if let Err(message) = result
                         && !preflight_succeeded.load(Ordering::SeqCst)
                     {
-                        state.output(&with_key(
-                            failure(id.as_ref(), Some(&json!("prompt")), &message),
-                            key.as_ref(),
-                        ));
+                        state.output(&failure(id.as_ref(), Some(&json!("prompt")), &message));
                     }
                     state.active_commands.fetch_sub(1, Ordering::SeqCst);
                     state.check_shutdown_requested();
                 });
                 Ok(None)
             }
-            RpcCommand::Steer | RpcCommand::FollowUp => {
+            "steer" | "follow_up" => {
                 let message = required_str(command, "message")?;
                 let images = optional_images(command)?;
-                let disposition = if request.command == RpcCommand::Steer {
+                let disposition = if name == "steer" {
                     session.steer(message, images, Some(InputSource::Rpc)).await
                 } else {
                     session
@@ -1554,11 +989,11 @@ impl RpcState {
                     Some(json!({"disposition": queued_disposition_name(disposition)})),
                 )))
             }
-            RpcCommand::Abort => {
+            "abort" => {
                 session.abort().await;
                 Ok(Some(success(id, "abort", None)))
             }
-            RpcCommand::ClearQueue => {
+            "clear_queue" => {
                 let (steering, follow_up) = session.clear_queue();
                 Ok(Some(success(
                     id,
@@ -1566,7 +1001,7 @@ impl RpcState {
                     Some(json!({"steering": steering, "followUp": follow_up})),
                 )))
             }
-            RpcCommand::NewSession => {
+            "new_session" => {
                 let parent =
                     optional_str(command, "parentSession")?.filter(|path| !path.is_empty());
                 let options = parent.map(|parent| NewSessionOptions {
@@ -1575,7 +1010,7 @@ impl RpcState {
                 });
                 let result = self
                     .runtime
-                    .new_session_accepted(transition.expect("new_session transition"), options)
+                    .new_session(options)
                     .await
                     .map_err(session_error)?;
                 Ok(Some(success(
@@ -1584,14 +1019,29 @@ impl RpcState {
                     Some(json!({"cancelled": result.cancelled})),
                 )))
             }
-            RpcCommand::GetState => {
-                let mut data = rpc_session_state(&session)?;
-                if let Some(key) = key {
-                    data["key"] = json!(key);
-                }
-                Ok(Some(success(id, "get_state", Some(data))))
+            "get_state" => {
+                let model = session.model();
+                let state = RpcSessionState {
+                    model: model
+                        .as_deref()
+                        .map(|model| session_model_value(&session, model))
+                        .transpose()
+                        .map_err(session_error)?,
+                    thinking_level: session.thinking_level(),
+                    is_streaming: session.is_streaming(),
+                    is_compacting: session.is_compacting(),
+                    steering_mode: session.steering_mode(),
+                    follow_up_mode: session.follow_up_mode(),
+                    session_file: session.session_file(),
+                    session_id: session.session_id(),
+                    session_name: session.session_name(),
+                    auto_compaction_enabled: session.auto_compaction_enabled(),
+                    message_count: session.messages().len(),
+                    pending_message_count: session.pending_message_count(),
+                };
+                Ok(Some(success(id, "get_state", Some(state.to_value()))))
             }
-            RpcCommand::SetModel => {
+            "set_model" => {
                 let provider = required_str(command, "provider")?;
                 let model_id = required_str(command, "modelId")?;
                 let models = session.model_runtime().lock().get_available_snapshot();
@@ -1612,7 +1062,7 @@ impl RpcState {
                     Some(configured_model_value(&model).map_err(session_error)?),
                 )))
             }
-            RpcCommand::CycleModel => {
+            "cycle_model" => {
                 let result = session
                     .cycle_model(
                         crate::core::agent_session::CycleDirection::Forward,
@@ -1629,7 +1079,7 @@ impl RpcState {
                 };
                 Ok(Some(success(id, "cycle_model", Some(data))))
             }
-            RpcCommand::GetAvailableModels => {
+            "get_available_models" => {
                 let models = session.model_runtime().lock().get_available_snapshot();
                 let models = models
                     .iter()
@@ -1642,7 +1092,7 @@ impl RpcState {
                     Some(json!({"models": models})),
                 )))
             }
-            RpcCommand::SetThinkingLevel => {
+            "set_thinking_level" => {
                 if let Some(level) = command
                     .get("level")
                     .and_then(Value::as_str)
@@ -1652,14 +1102,14 @@ impl RpcState {
                 }
                 Ok(Some(success(id, "set_thinking_level", None)))
             }
-            RpcCommand::CycleThinkingLevel => {
+            "cycle_thinking_level" => {
                 let data = match session.cycle_thinking_level(ModelMutationOptions::default()) {
                     None => Value::Null,
                     Some(level) => json!({"level": thinking_level_name(level)}),
                 };
                 Ok(Some(success(id, "cycle_thinking_level", Some(data))))
             }
-            RpcCommand::GetAvailableThinkingLevels => {
+            "get_available_thinking_levels" => {
                 let levels = session.get_available_thinking_levels();
                 Ok(Some(success(
                     id,
@@ -1667,13 +1117,13 @@ impl RpcState {
                     Some(json!({"levels": level_names(&levels)})),
                 )))
             }
-            RpcCommand::SetSteeringMode | RpcCommand::SetFollowUpMode => {
+            "set_steering_mode" | "set_follow_up_mode" => {
                 if let Some(mode) = command
                     .get("mode")
                     .and_then(Value::as_str)
                     .and_then(parse_queue_mode)
                 {
-                    if request.command == RpcCommand::SetSteeringMode {
+                    if name == "set_steering_mode" {
                         session.set_steering_mode(mode);
                     } else {
                         session.set_follow_up_mode(mode);
@@ -1681,25 +1131,25 @@ impl RpcState {
                 }
                 Ok(Some(success(id, name, None)))
             }
-            RpcCommand::Compact => {
+            "compact" => {
                 let instructions = optional_str(command, "customInstructions")?;
                 let result = session.compact(instructions).await?;
                 let data = compaction_result_value(&result).map_err(session_error)?;
                 Ok(Some(success(id, "compact", Some(data))))
             }
-            RpcCommand::SetAutoCompaction => {
+            "set_auto_compaction" => {
                 session.set_auto_compaction_enabled(required_bool(command, "enabled")?);
                 Ok(Some(success(id, "set_auto_compaction", None)))
             }
-            RpcCommand::SetAutoRetry => {
+            "set_auto_retry" => {
                 session.set_auto_retry_enabled(required_bool(command, "enabled")?);
                 Ok(Some(success(id, "set_auto_retry", None)))
             }
-            RpcCommand::AbortRetry => {
+            "abort_retry" => {
                 session.abort_retry();
                 Ok(Some(success(id, "abort_retry", None)))
             }
-            RpcCommand::Bash => {
+            "bash" => {
                 let text = required_str(command, "command")?;
                 let exclude = match command.get("excludeFromContext") {
                     None | Some(Value::Null) => None,
@@ -1744,11 +1194,11 @@ impl RpcState {
                     .await?;
                 Ok(Some(success(id, "bash", Some(bash_result_value(&result)))))
             }
-            RpcCommand::AbortBash => {
+            "abort_bash" => {
                 session.abort_bash();
                 Ok(Some(success(id, "abort_bash", None)))
             }
-            RpcCommand::GetSessionStats => {
+            "get_session_stats" => {
                 let stats = session.get_session_stats();
                 let mut wire = Map::new();
                 if let Some(file) = &stats.session_file {
@@ -1784,11 +1234,12 @@ impl RpcState {
                     Some(Value::Object(wire)),
                 )))
             }
-            RpcCommand::ExportHtml => {
+            "export_html" => {
                 let output_path = command
                     .get("outputPath")
                     .and_then(Value::as_str)
                     .map(PathBuf::from);
+                let session = self.runtime.session();
                 let path = tokio::task::spawn_blocking(move || {
                     session.export_to_html(output_path.as_deref(), None)
                 })
@@ -1801,15 +1252,11 @@ impl RpcState {
                     Some(json!({"path": path.to_string_lossy()})),
                 )))
             }
-            RpcCommand::SwitchSession => {
+            "switch_session" => {
                 let path = required_str(command, "sessionPath")?;
                 let result = self
                     .runtime
-                    .switch_session_accepted(
-                        transition.expect("switch_session transition"),
-                        Path::new(path),
-                        RuntimeSwitchSessionOptions::default(),
-                    )
+                    .switch_session(Path::new(path), RuntimeSwitchSessionOptions::default())
                     .await
                     .map_err(session_error)?;
                 Ok(Some(success(
@@ -1818,11 +1265,11 @@ impl RpcState {
                     Some(json!({"cancelled": result.cancelled})),
                 )))
             }
-            RpcCommand::Fork => {
+            "fork" => {
                 let entry_id = required_str(command, "entryId")?;
                 let result = self
                     .runtime
-                    .fork_accepted(transition.expect("fork transition"), entry_id, None)
+                    .fork(entry_id, None)
                     .await
                     .map_err(session_error)?;
                 let mut data = Map::new();
@@ -1832,7 +1279,7 @@ impl RpcState {
                 data.insert("cancelled".into(), json!(result.cancelled));
                 Ok(Some(success(id, "fork", Some(Value::Object(data)))))
             }
-            RpcCommand::Clone => {
+            "clone" => {
                 let leaf_id = session
                     .session_manager()
                     .lock()
@@ -1847,8 +1294,7 @@ impl RpcState {
                 };
                 let result = self
                     .runtime
-                    .fork_accepted(
-                        transition.expect("clone transition"),
+                    .fork(
                         &leaf_id,
                         Some(ForkOptions {
                             position: Some(ForkPosition::At),
@@ -1863,41 +1309,7 @@ impl RpcState {
                     Some(json!({"cancelled": result.cancelled})),
                 )))
             }
-            RpcCommand::NavigateTree => {
-                let target_id = required_str(command, "targetId")?;
-                let options = SessionNavigateTreeOptions {
-                    summarize: command
-                        .get("summarize")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                    custom_instructions: optional_str(command, "customInstructions")?
-                        .map(str::to_owned),
-                    replace_instructions: command
-                        .get("replaceInstructions")
-                        .and_then(Value::as_bool),
-                    label: optional_str(command, "label")?.map(str::to_owned),
-                };
-                let result = self
-                    .runtime
-                    .navigate_tree_accepted(
-                        transition.expect("navigate_tree transition"),
-                        target_id,
-                        options,
-                        false,
-                    )
-                    .await?;
-                Ok(Some(success(
-                    id,
-                    name,
-                    Some(json!({
-                        "cancelled": result.cancelled,
-                        "aborted": result.aborted,
-                        "editorText": result.editor_text,
-                        "summaryEntry": result.summary_entry,
-                    })),
-                )))
-            }
-            RpcCommand::GetForkMessages => {
+            "get_fork_messages" => {
                 let messages: Vec<Value> = session
                     .get_user_messages_for_forking()
                     .into_iter()
@@ -1909,7 +1321,7 @@ impl RpcState {
                     Some(json!({"messages": messages})),
                 )))
             }
-            RpcCommand::GetEntries => {
+            "get_entries" => {
                 let (mut entries, leaf_id) = {
                     let manager = session.session_manager().lock();
                     (
@@ -1935,7 +1347,7 @@ impl RpcState {
                     Some(json!({"entries": entries, "leafId": leaf_id})),
                 )))
             }
-            RpcCommand::GetTree => {
+            "get_tree" => {
                 let (tree, leaf_id) = {
                     let manager = session.session_manager().lock();
                     (manager.get_tree(), manager.get_leaf_id().map(str::to_owned))
@@ -1947,7 +1359,7 @@ impl RpcState {
                     Some(json!({"tree": tree, "leafId": leaf_id})),
                 )))
             }
-            RpcCommand::GetLastAssistantText => {
+            "get_last_assistant_text" => {
                 let mut data = Map::new();
                 if let Some(text) = session.get_last_assistant_text() {
                     data.insert("text".into(), json!(text));
@@ -1958,7 +1370,7 @@ impl RpcState {
                     Some(Value::Object(data)),
                 )))
             }
-            RpcCommand::SetSessionName => {
+            "set_session_name" => {
                 let session_name = trim_js(required_str(command, "name")?);
                 if session_name.is_empty() {
                     return Ok(Some(failure(id, kind, "Session name cannot be empty")));
@@ -1968,7 +1380,7 @@ impl RpcState {
                 }
                 Ok(Some(success(id, "set_session_name", None)))
             }
-            RpcCommand::GetMessages => {
+            "get_messages" => {
                 let messages = to_value(&session.messages())?;
                 Ok(Some(success(
                     id,
@@ -1976,7 +1388,7 @@ impl RpcState {
                     Some(json!({"messages": messages})),
                 )))
             }
-            RpcCommand::GetCommands => {
+            "get_commands" => {
                 let commands: Vec<Value> = Self::command_slash_commands(&session)
                     .iter()
                     .map(RpcSlashCommand::to_value)
@@ -1987,7 +1399,11 @@ impl RpcState {
                     Some(json!({"commands": commands})),
                 )))
             }
-            RpcCommand::ExtensionUiResponse => unreachable!(),
+            _ => Ok(Some(failure(
+                id,
+                kind,
+                &format!("Unknown command: {}", js_string(kind)),
+            ))),
         }
     }
 
@@ -2008,300 +1424,34 @@ impl RpcState {
             }
         };
 
-        let fields = match parsed {
-            Value::Object(fields) => fields,
-            _ => Map::new(),
-        };
-        match RpcRequest::decode(fields) {
-            Ok(request) => self.handle_request(request).await,
-            Err(wire) => {
-                self.output(&wire);
-                self.backpressure().await;
-            }
-        }
-    }
-
-    async fn handle_request(self: Arc<Self>, request: RpcRequest) {
-        let command = request.command;
-        let scope = command.scope();
-        if self.host.is_some()
-            && !matches!(
-                command,
-                RpcCommand::ExtensionUiResponse | RpcCommand::GetMessages
-            )
-        {
-            self.startup_finished.cancelled().await;
-            if self.shutting_down.load(Ordering::SeqCst) {
-                return;
-            }
-        }
-        let id = request.id.as_ref();
-        let kind = Value::from(command.name());
-        let tagged = self.tags_conversation();
-        let expected = match request
-            .expected
-            .as_ref()
-            .filter(|value| tagged && !value.is_null())
-            .map(ConversationKey::deserialize)
-            .transpose()
-        {
-            Ok(expected) => expected,
-            Err(_) => {
-                let current = self.runtime.conversation_key();
-                let wire = with_key(
-                    conversation_failure(
-                        id,
-                        Some(&kind),
-                        "stale_conversation",
-                        "Invalid expected conversation key",
-                        &current,
-                    ),
-                    Some(&current),
-                );
-                self.output(&wire);
-                self.backpressure().await;
-                return;
-            }
-        };
-
-        if let Some(wait) = self
-            .host
-            .as_ref()
-            .and_then(|host| host.before_acceptance(&request))
-        {
-            wait.await;
-        }
-
-        #[cfg(test)]
-        if let Ok((entered, release)) = BEFORE_RPC_ACCEPTANCE.try_with(Clone::clone) {
-            entered.notify_one();
-            release.notified().await;
-        }
-
-        if matches!(
-            scope,
-            CommandScope::ConversationWrite(WriteScope::UiResponse)
-        ) {
-            let mut answered = Ok(false);
-            let result = self.runtime.accept_ui_response(expected.as_ref(), |key| {
-                answered = self.answer_ui_request(key, &request);
-            });
-            match result {
-                Ok(key) if tagged => {
-                    let mut response = match answered {
-                        Ok(false) if self.host.is_some() => {
-                            let mut wire = failure(
-                                id,
-                                Some(&kind),
-                                "The extension UI request has already been resolved",
-                            );
-                            wire["code"] = json!("already_resolved");
-                            wire["data"] = json!({"requestId": request.arguments["requestId"]});
-                            wire
-                        }
-                        Ok(_) => success(id, command.name(), None),
-                        Err(error) => failure(id, Some(&kind), &error),
-                    };
-                    response["key"] = json!(key);
-                    self.output(&response);
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    self.output(&self.acceptance_failure(&request, expected.as_ref(), error))
-                }
-            }
-            if tagged {
-                self.backpressure().await;
+        if parsed.get("type").and_then(Value::as_str) == Some("extension_ui_response") {
+            let key = parsed.get("id").and_then(Value::as_str).unwrap_or_default();
+            let pending = self.pending.lock().remove(key);
+            if let Some(pending) = pending {
+                let _ = pending.send(parsed);
             }
             return;
         }
 
+        let empty = Map::new();
+        let command = parsed.as_object().unwrap_or(&empty);
         self.active_commands.fetch_add(1, Ordering::SeqCst);
-        let handled = self
-            .accept_and_handle(&request, scope, expected.as_ref(), tagged)
-            .await;
+        let handled = self.handle_command(command).await;
         tokio::task::yield_now().await;
         self.active_commands.fetch_sub(1, Ordering::SeqCst);
-        if let Some(response) = handled {
-            self.output(&response);
-            self.backpressure().await;
-        }
-        self.check_shutdown_requested();
-    }
-
-    async fn accept_and_handle(
-        self: &Arc<Self>,
-        request: &RpcRequest,
-        scope: CommandScope,
-        expected: Option<&ConversationKey>,
-        tagged: bool,
-    ) -> Option<Value> {
-        let command = request.command;
-        if command == RpcCommand::GetMessages
-            && let Some(host) = &self.host
-        {
-            let snapshot = {
-                let mut pending = self.pending.lock();
-                self.resolve_ui_requests(
-                    &mut pending,
-                    PendingRequest::is_expired,
-                    UiResolution::Expired,
-                );
-                host.snapshot(
-                    pending
-                        .values()
-                        .filter_map(|request| request.snapshot.clone())
-                        .collect(),
-                )
-            };
-            if let Some(wait) = host.before_snapshot_response() {
-                wait.await;
-            }
-            let snapshot = snapshot.into_value();
-            let mut response = success(request.id.as_ref(), command.name(), None);
-            response["key"] = snapshot["key"].clone();
-            response["data"] = snapshot;
-            return Some(response);
-        }
-
-        let mut accepted = None;
-        let mut transition = None;
-        let (session, key) = match scope {
-            CommandScope::ConversationWrite(WriteScope::Mutation) => {
-                let prompt = (command == RpcCommand::Prompt)
-                    .then(|| request.arguments.get("message").and_then(Value::as_str))
-                    .flatten();
-                match self.runtime.accept_command(expected, prompt) {
-                    Ok(work) => {
-                        let snapshot = (work.session.clone(), work.key.clone());
-                        accepted = Some(work);
-                        snapshot
-                    }
-                    Err(error) => {
-                        return Some(self.acceptance_failure(request, expected, error));
-                    }
+        match handled {
+            Ok(response) => {
+                if let Some(response) = response {
+                    self.output(&response);
+                    self.backpressure().await;
                 }
+                self.check_shutdown_requested();
             }
-            CommandScope::ConversationWrite(WriteScope::Transition(reason)) => {
-                match self.runtime.begin_transition(expected, reason, true) {
-                    Ok(reservation) => {
-                        let snapshot = (reservation.session.clone(), reservation.key.clone());
-                        transition = Some(reservation);
-                        snapshot
-                    }
-                    Err(error) => {
-                        return Some(self.acceptance_failure(request, expected, error));
-                    }
-                }
-            }
-            CommandScope::ConversationWrite(WriteScope::UiResponse) => unreachable!(),
-            CommandScope::ConversationRead => {
-                let (session, key, _) = self.runtime.conversation();
-                (session, key)
-            }
-        };
-        let response_key = tagged.then_some(&key);
-        let _bash_work = if command == RpcCommand::Bash && self.host.is_some() {
-            accepted.take()
-        } else {
-            None
-        };
-        let result = self
-            .handle_command(
-                request,
-                session.clone(),
-                response_key,
-                accepted,
-                transition.as_mut(),
-            )
-            .await;
-        let mut response = match result {
-            Ok(response) => response?,
-            Err(message) => failure(request.id.as_ref(), Some(&command.name().into()), &message),
-        };
-        if tagged && let Some(transition) = transition {
-            response["data"]["current"] = json!(transition.current);
-        }
-        if let Some(host) = &self.host
-            && let Some(key) = response_key
-            && response["success"] == true
-        {
-            let fields: &[_] = match command {
-                RpcCommand::SetSteeringMode => &["steeringMode"],
-                RpcCommand::SetFollowUpMode => &["followUpMode"],
-                RpcCommand::SetAutoCompaction => &["autoCompactionEnabled"],
-                _ => &[],
-            };
-            let mut event = json!({"type": "session_state_changed"});
-            if !fields.is_empty()
-                && let Ok(data) = rpc_session_state(&session)
-            {
-                let state: Map<_, _> = fields
-                    .iter()
-                    .map(|&field| (field.to_owned(), data[field].clone()))
-                    .collect();
-                event["state"] = Value::Object(state);
-            }
-            if command == RpcCommand::Bash && !session.is_streaming() {
-                host.history_event(
-                    key,
-                    with_key(event, Some(key)),
-                    HostedHistoryEvent::Bash(session),
-                );
-            } else if event.get("state").is_some() {
-                self.output(&with_key(event, Some(key)));
+            Err(message) => {
+                self.output(&failure(command.get("id"), command.get("type"), &message));
+                self.backpressure().await;
             }
         }
-        Some(with_key(response, response_key))
-    }
-
-    fn acceptance_failure(
-        &self,
-        request: &RpcRequest,
-        expected: Option<&ConversationKey>,
-        error: AgentSessionRuntimeError,
-    ) -> Value {
-        if !self.tags_conversation() {
-            return failure(
-                request.id.as_ref(),
-                Some(&request.command.name().into()),
-                &error.to_string(),
-            );
-        }
-        let (code, message, current) = match &error {
-            AgentSessionRuntimeError::StaleConversation { current } => {
-                let (code, message) =
-                    if expected.is_none() && self.runtime.requires_expected_conversation() {
-                        (
-                            "missing_expected",
-                            "This command requires an expected conversation key".to_owned(),
-                        )
-                    } else {
-                        ("stale_conversation", error.to_string())
-                    };
-                (code, message, current)
-            }
-            _ => {
-                return with_key(
-                    failure(
-                        request.id.as_ref(),
-                        Some(&request.command.name().into()),
-                        &error.to_string(),
-                    ),
-                    expected,
-                );
-            }
-        };
-        with_key(
-            conversation_failure(
-                request.id.as_ref(),
-                Some(&request.command.name().into()),
-                code,
-                &message,
-                current,
-            ),
-            expected.or(Some(current)),
-        )
     }
 }
 
@@ -2339,156 +1489,62 @@ fn tree_node_value(node: &crate::core::session_manager::SessionTreeNode) -> Valu
 /// Run in RPC mode. Reads JSON commands from the input and writes events and responses to the
 /// output. Resolves with the exit code once shutdown has called `process.exit`.
 pub async fn run_rpc_mode(runtime_host: &AgentSessionRuntime, io: RpcModeIo) -> i32 {
-    run_rpc(
-        runtime_host,
-        io.output,
-        io.process,
-        RpcInput::Stdio(io.input),
-        None,
-    )
-    .await
-}
-
-pub async fn run_hosted_rpc_mode(
-    runtime_host: &AgentSessionRuntime,
-    output: OutputGuard,
-    process: Arc<dyn PrintModeProcess>,
-    input: mpsc::UnboundedReceiver<RpcRequest>,
-    host: Arc<dyn HostedRpc>,
-) -> i32 {
-    run_rpc(
-        runtime_host,
-        output,
-        process,
-        RpcInput::Hosted(input),
-        Some(host),
-    )
-    .await
-}
-
-enum RpcInput {
-    Stdio(Box<dyn AsyncRead + Send + Unpin>),
-    Hosted(mpsc::UnboundedReceiver<RpcRequest>),
-}
-
-async fn run_rpc(
-    runtime_host: &AgentSessionRuntime,
-    output: OutputGuard,
-    process: Arc<dyn PrintModeProcess>,
-    input: RpcInput,
-    host: Option<Arc<dyn HostedRpc>>,
-) -> i32 {
-    output.take_over_stdout();
-    let (finished, mut finished_receiver) = oneshot::channel();
-    let state = RpcState::new(runtime_host.clone(), output, process, Some(finished), host);
+    io.output.take_over_stdout();
+    let (finished, finished_receiver) = oneshot::channel();
+    let state = Arc::new(RpcState {
+        runtime: runtime_host.clone(),
+        output: io.output,
+        process: io.process,
+        session: Mutex::new(runtime_host.session()),
+        unsubscribe: Mutex::new(None),
+        unsubscribe_backpressure: Mutex::new(None),
+        pending: Arc::default(),
+        shutdown_requested: AtomicBool::new(false),
+        shutting_down: AtomicBool::new(false),
+        input_ready: AtomicBool::new(false),
+        active_commands: AtomicUsize::new(0),
+        signal_count: AtomicUsize::new(0),
+        input_task: Mutex::new(None),
+        finished: Mutex::new(Some(finished)),
+    });
 
     let weak = Arc::downgrade(&state);
-    runtime_host.set_rebind_session(Some(Arc::new(move |session| {
+    runtime_host.set_rebind_session(Some(Arc::new(move |_session| {
         let state = weak.upgrade();
-        if let Some(state) = &state {
-            let (_, key, cancelled) = state.runtime.conversation();
-            state.bind_conversation(&session, &key, &cancelled);
-        }
         Box::pin(async move {
             let Some(state) = state else { return };
-            session.start_bound_extensions().await;
+            state.rebind_session().await;
             let diagnostics = state.runtime.take_unreported_diagnostics();
             let _ = write_diagnostics_to_stderr(&state.output, &diagnostics);
         })
     })));
 
-    let weak = Arc::downgrade(&state);
-    runtime_host.set_conversation_changed_listener(Some(Arc::new(
-        move |change, session, cancelled| {
-            let Some(state) = weak.upgrade() else { return };
-            if let Some(host) = &state.host {
-                let mut pending = state.pending.lock();
-                state.resolve_ui_requests(
-                    &mut pending,
-                    |request| request.key == change.previous,
-                    UiResolution::Superseded,
-                );
-                host.conversation_changed(change, session);
-            } else if state.tags_conversation() {
-                let mut event = json!(change);
-                event["type"] = json!("conversation_changed");
-                state.output(&event);
-            }
-            if matches!(change.reason, ConversationChangeReason::NavigateTree) {
-                state.bind_conversation(session, &change.current, cancelled);
-            }
-        },
-    )));
-    let (session, key, cancelled) = runtime_host.conversation();
-    state.bind_conversation(&session, &key, &cancelled);
-    if state.host.is_none() {
-        session.start_bound_extensions().await;
-    }
+    state.rebind_session().await;
     state.register_signal_handlers();
 
     let reader_state = state.clone();
+    let mut lines = JsonlLines::new(io.input);
     let task = tokio::spawn(async move {
-        match input {
-            RpcInput::Stdio(input) => {
-                let mut lines = JsonlLines::new(input);
-                loop {
-                    match lines.next_event().await {
-                        JsonlEvent::Line(line) => {
-                            spawn_eager(reader_state.clone().handle_input_line(line));
-                        }
-                        JsonlEvent::End(last) => {
-                            spawn_eager(reader_state.clone().shutdown(0, None));
-                            if let Some(line) = last {
-                                spawn_eager(reader_state.clone().handle_input_line(line));
-                            }
-                            break;
-                        }
+        loop {
+            match lines.next_event().await {
+                JsonlEvent::Line(line) => {
+                    spawn_eager(reader_state.clone().handle_input_line(line));
+                }
+                JsonlEvent::End(last) => {
+                    spawn_eager(reader_state.clone().shutdown(0, None));
+                    if let Some(line) = last {
+                        spawn_eager(reader_state.clone().handle_input_line(line));
                     }
+                    break;
                 }
-            }
-            RpcInput::Hosted(mut input) => {
-                while let Some(request) = input.recv().await {
-                    spawn_eager(reader_state.clone().handle_request(request));
-                }
-                spawn_eager(reader_state.shutdown(0, None));
             }
         }
     });
     *state.input_task.lock() = Some(task.abort_handle());
-    if state.host.is_some() {
-        tokio::select! {
-            () = session.start_bound_extensions() => {}
-            code = &mut finished_receiver => return code.unwrap_or(0),
-        }
-    }
     state.input_ready.store(true, Ordering::SeqCst);
-    state.startup_finished.cancel();
     state.check_shutdown_requested();
 
     finished_receiver.await.unwrap_or(0)
-}
-
-pub fn rpc_session_state(session: &AgentSession) -> Result<Value, String> {
-    let model = session.model();
-    let state = RpcSessionState {
-        model: model
-            .as_deref()
-            .map(|model| session_model_value(session, model))
-            .transpose()
-            .map_err(session_error)?,
-        thinking_level: session.thinking_level(),
-        is_streaming: session.is_streaming(),
-        is_compacting: session.is_compacting(),
-        steering_mode: session.steering_mode(),
-        follow_up_mode: session.follow_up_mode(),
-        session_file: session.session_file(),
-        session_id: session.session_id(),
-        session_name: session.session_name(),
-        auto_compaction_enabled: session.auto_compaction_enabled(),
-        message_count: session.message_count(),
-        pending_message_count: session.pending_message_count(),
-    };
-    Ok(state.to_value())
 }
 
 fn session_model_value(
@@ -2502,153 +1558,5 @@ fn session_model_value(
     match configured {
         Some(configured) => configured_model_value(&configured),
         None => model_value(model),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::io;
-
-    use super::*;
-    use crate::core::{
-        agent_session_runtime::{
-            AgentSessionRuntimeServices, CreateAgentSessionRuntimeFactory,
-            CreateAgentSessionRuntimeOptions, CreateAgentSessionRuntimeResult,
-            create_agent_session_runtime,
-        },
-        output_guard::OutputSink,
-        sdk::{CreateAgentSessionOptions, create_agent_session},
-        session_environment::SessionEnvironment,
-        session_manager::{SessionManager, share_session},
-    };
-
-    #[derive(Default)]
-    struct RpcTestOutput(Mutex<Vec<Value>>);
-
-    impl OutputSink for RpcTestOutput {
-        fn write_stdout(&self, text: &str) -> io::Result<()> {
-            self.0.lock().push(serde_json::from_str(text)?);
-            Ok(())
-        }
-
-        fn write_stderr(&self, _text: &str) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn flush_stdout(&self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl PrintModeProcess for RpcTestOutput {
-        fn on_signal(
-            &self,
-            _signal: ShutdownSignal,
-            _handler: Arc<dyn Fn() + Send + Sync>,
-        ) -> Box<dyn FnOnce() + Send> {
-            Box::new(|| {})
-        }
-
-        fn exit(&self, code: i32) {
-            panic!("unexpected exit {code}");
-        }
-
-        fn kill_tracked_detached_children(&self) {}
-    }
-
-    #[tokio::test]
-    async fn rpc_rechecks_the_key_after_a_line_enters_the_input_loop() {
-        let dir = tempfile::tempdir().unwrap();
-        let environment = SessionEnvironment::new(dir.path(), dir.path(), |_| None);
-        let factory: CreateAgentSessionRuntimeFactory = Arc::new({
-            let environment = environment.clone();
-            move |options| {
-                let environment = environment.clone();
-                Box::pin(async move {
-                    let created = create_agent_session(
-                        &environment,
-                        CreateAgentSessionOptions {
-                            cwd: Some(options.cwd.clone()),
-                            agent_dir: Some(options.agent_dir.clone()),
-                            session_manager: Some(options.session_manager),
-                            session_start_event: options.session_start_event,
-                            ..Default::default()
-                        },
-                    )
-                    .await?;
-                    Ok(CreateAgentSessionRuntimeResult {
-                        session: created.session,
-                        model_fallback_message: created.model_fallback_message,
-                        services: AgentSessionRuntimeServices {
-                            cwd: options.cwd,
-                            agent_dir: options.agent_dir,
-                        },
-                        diagnostics: Vec::new(),
-                    })
-                })
-            }
-        });
-        let manager =
-            SessionManager::in_memory(&environment, Default::default(), Vec::new()).unwrap();
-        let runtime = create_agent_session_runtime(
-            environment,
-            factory,
-            CreateAgentSessionRuntimeOptions {
-                cwd: dir.path().to_owned(),
-                agent_dir: dir.path().join("agent"),
-                session_manager: share_session(manager),
-                session_start_event: None,
-                project_trust_context: None,
-            },
-        )
-        .await
-        .unwrap();
-        runtime.set_require_expected_conversation(true);
-        let first = runtime.conversation_key();
-        let output = Arc::new(RpcTestOutput::default());
-        let guard = OutputGuard::new(output.clone());
-        guard.take_over_stdout();
-        let state = RpcState::new(runtime.clone(), guard, output.clone(), None, None);
-
-        let entered = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        let prompt = tokio::spawn(
-            BEFORE_RPC_ACCEPTANCE.scope(
-                (entered.clone(), release.clone()),
-                state.clone().handle_input_line(
-                    json!({
-                        "type": "prompt", "id": "delayed", "message": "old", "expected": first
-                    })
-                    .to_string(),
-                ),
-            ),
-        );
-        entered.notified().await;
-
-        state
-            .clone()
-            .handle_input_line(
-                json!({
-                    "type": "new_session", "id": "switch", "expected": first
-                })
-                .to_string(),
-            )
-            .await;
-        let second = runtime.conversation_key();
-        assert_eq!(second.generation, 2);
-
-        release.notify_one();
-        prompt.await.unwrap();
-        let output = output.0.lock();
-        let delayed = output
-            .iter()
-            .find(|value| value["id"] == "delayed")
-            .unwrap();
-        assert_eq!(delayed["success"], false);
-        assert!(delayed["error"].is_string());
-        assert_eq!(delayed["code"], "stale_conversation");
-        assert_eq!(delayed["data"]["current"], json!(second));
-        assert!(runtime.session().messages().is_empty());
-        assert_eq!(runtime.session().pending_message_count(), 0);
     }
 }

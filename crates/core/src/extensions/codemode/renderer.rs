@@ -140,8 +140,9 @@ pub fn call_lines(
     lines
 }
 
-fn text_blocks<'a>(content: impl Iterator<Item = &'a InputContent>) -> String {
+fn text_blocks(content: &[InputContent]) -> String {
     content
+        .iter()
         .filter_map(|block| match block {
             InputContent::Text(text) => Some(text.text.replace('\r', "")),
             InputContent::Image(_) => None,
@@ -152,26 +153,11 @@ fn text_blocks<'a>(content: impl Iterator<Item = &'a InputContent>) -> String {
 
 pub fn script_output(result: &AgentToolResult) -> String {
     let content = result.content.as_deref().unwrap_or_default();
-    let detail_enabled = |key| {
-        result.details.as_ref().and_then(|details| details.get(key))
-            == Some(&serde_json::Value::Bool(true))
-    };
-    let header = if detail_enabled("leanResult") {
-        None
-    } else {
-        let prefix_len = if detail_enabled("surfacedFailures") {
-            3
-        } else {
-            1
-        };
-        content.iter().take(prefix_len).position(
-            |block| matches!(block, InputContent::Text(text) if SCRIPT_HEADER.is_match(&text.text)),
-        )
-    };
-    let body = content
-        .iter()
-        .enumerate()
-        .filter_map(|(index, block)| (Some(index) != header).then_some(block));
+    let has_header = matches!(
+        content.first(),
+        Some(InputContent::Text(first)) if SCRIPT_HEADER.is_match(&first.text)
+    );
+    let body = if has_header { &content[1..] } else { content };
     crate::utils::text::trim_js(&text_blocks(body)).to_owned()
 }
 

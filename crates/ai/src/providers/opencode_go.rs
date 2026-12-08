@@ -9,7 +9,7 @@ use crate::{
     providers::{
         api_streams::{
             anthropic_messages_api, google_generative_ai_api, openai_completions_api,
-            openai_responses_api, typesafe_system_one_api,
+            openai_responses_api,
         },
         builtin,
         opencode_headers::with_open_code_session_header,
@@ -31,7 +31,7 @@ pub fn opencode_go_provider() -> Arc<dyn Provider> {
     );
     options.name = Some("OpenCode Go".into());
     options.models = provider_catalog("opencode-go")
-        .map(|catalog| catalog.chat_and_classifier())
+        .map(|catalog| catalog.chat())
         .unwrap_or_default();
     options.api = Some(ProviderApis::ByApi(IndexMap::from([
         (
@@ -51,9 +51,5 @@ pub fn opencode_go_provider() -> Arc<dyn Provider> {
             with_open_code_session_header(openai_responses_api()),
         ),
     ])));
-    options.classifiers = Some(IndexMap::from([(
-        "typesafe-system-one".to_owned(),
-        typesafe_system_one_api(),
-    )]));
     builtin(options)
 }

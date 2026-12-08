@@ -85,7 +85,6 @@ pub(super) struct RunnerState {
     pub pending_providers: Vec<(PathBuf, RuntimeChange)>,
     pub virtual_models: IndexMap<(String, String), VirtualModelDefinition>,
     pub mcp_servers: IndexMap<String, RegisteredMcpServer>,
-    pub mcp_server_names: Vec<String>,
     pub reported_mcp_servers: HashSet<String>,
     pub listeners: IndexMap<u64, Arc<ExtensionErrorListener>>,
     pub bus: HashMap<String, IndexMap<u64, (PathBuf, Arc<EventBusHandler>)>>,
@@ -124,10 +123,6 @@ pub struct ExtensionRunner {
 }
 
 impl ExtensionRunner {
-    pub(crate) fn mcp_server_names(&self) -> Vec<String> {
-        self.inner.state.lock().mcp_server_names.clone()
-    }
-
     pub fn new(environment: SessionEnvironment) -> Self {
         Self {
             inner: Arc::new(RunnerInner {

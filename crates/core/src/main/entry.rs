@@ -104,6 +104,7 @@ pub struct EntryRequest {
 #[derive(Debug, Eq, PartialEq)]
 pub enum EntryOutcome {
     Exit(i32),
+    Original,
 }
 
 fn non_empty(value: Option<&str>) -> Option<&str> {
@@ -832,7 +833,9 @@ pub fn extra_ca_warning(environment: &SessionEnvironment) -> Option<String> {
 }
 
 /// Runs the command line the way the original `main()` does for print, JSON and RPC mode, plus
-/// the management commands, help, version, export and model listing.
+/// the management commands, help, version, export and model listing. It answers
+/// `EntryOutcome::Original` only for the cases still owned by other units (user TS extensions,
+/// proxy settings are applied).
 pub async fn run_entry(request: EntryRequest, io: EntryIo) -> EntryOutcome {
     let output = io.output.clone();
     let outcome = run_entry_inner(request, io).await;

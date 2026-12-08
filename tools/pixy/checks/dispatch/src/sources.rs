@@ -17,7 +17,8 @@ pub fn scan(root: &Path) -> Result<Vec<FileHit>, Vec<String>> {
     let mut crate_roots = Vec::new();
     let crates = root.join("crates");
     let entries = fs::read_dir(&crates).map_err(|error| vec![format!("crates: {error}")])?;
-    let mut dirs = Vec::new();
+    let app = root.join("rust/app/src");
+    let mut dirs = vec![app];
     for entry in entries {
         let entry = entry.map_err(|error| vec![format!("crates: {error}")])?;
         if entry.path().join("src").is_dir() {

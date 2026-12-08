@@ -1,5 +1,4 @@
 use std::{
-    borrow::Cow,
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -13,42 +12,27 @@ use uuid::Uuid;
 
 use crate::{
     config::{expand_tilde_path, get_agent_dir},
-    extensions::codemode::tool::CODEMODE_TOOL_NAME,
     utils::{
         json::stringify_object,
         paths::resolve_path,
-        platform::HostPlatform,
-        shell::{ShellContext, SystemShellProbe, get_shell_config},
         text::{strip_bom, trim_js},
     },
 };
 
 pub use super::settings_schema::{
     BranchSummarySettings, CompactionSettings, ProviderRetrySettings, QuietStartup, RetrySettings,
-    Settings, ToolMode, TuiMode, WheelScrollLines,
+    Settings, TuiMode, WheelScrollLines,
 };
 use super::{
     auth_storage::file_lock::acquire_settings_sync,
     http_dispatcher::{DEFAULT_HTTP_IDLE_TIMEOUT_MS, parse_http_idle_timeout_ms},
     session_environment::SessionEnvironment,
     settings_defaults as defaults,
-    tools::{DEFAULT_ACTIVE_TOOL_NAMES, DEFAULT_DIRECT_TOOL_NAMES, ToolName},
+    tools::DEFAULT_ACTIVE_TOOL_NAMES,
 };
 
 pub const CACHE_WARMING_MODES: &[&str] = &["off", "streaming", "idle"];
-pub const DEFAULT_TOOL_NAMES: &[&str] = &{
-    let [read, bash, edit, write, grep, find, webfetch] = DEFAULT_ACTIVE_TOOL_NAMES;
-    [
-        read,
-        bash,
-        edit,
-        write,
-        grep,
-        find,
-        webfetch,
-        CODEMODE_TOOL_NAME,
-    ]
-};
+pub const DEFAULT_TOOL_NAMES: &[&str] = &DEFAULT_ACTIVE_TOOL_NAMES;
 
 pub fn is_tool_modifier(entry: &str) -> bool {
     entry.starts_with(['+', '-'])
@@ -89,14 +73,17 @@ pub fn apply_tool_modifiers(base: &[String], entries: &[String]) -> Vec<String> 
     tools
 }
 
-fn resolve_default_tools(base: &[&str], entries: Vec<String>) -> Vec<String> {
+fn resolve_default_tools(entries: Vec<String>) -> Vec<String> {
     let mut tools: Vec<_> = entries
         .iter()
         .filter(|entry| !is_tool_modifier(entry))
         .cloned()
         .collect();
     if tools.is_empty() && !entries.is_empty() {
-        tools = base.iter().map(|name| (*name).to_owned()).collect();
+        tools = DEFAULT_TOOL_NAMES
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
     }
     apply_tool_modifiers(&tools, &entries)
 }
@@ -107,54 +94,6 @@ fn deep_merge_objects(base: &mut Settings, overrides: &Settings) {
             deep_merge_objects(previous, value);
         } else {
             base.insert(key.clone(), value.clone());
-        }
-    }
-}
-
-pub fn shell_mode_tool(context: &ShellContext<'_>, shell_path: Option<&str>) -> ToolName {
-    if context.platform.is_windows() && get_shell_config(context, shell_path).is_err() {
-        ToolName::Powershell
-    } else {
-        ToolName::Bash
-    }
-}
-
-fn bash_settings_overrides(settings: &Settings) -> Option<&Value> {
-    settings
-        .get("experimental")
-        .and_then(|value| value.get("bash"))
-}
-
-pub(crate) fn bash_background_tasks_enabled(settings: &Value) -> bool {
-    settings
-        .get("backgroundTasks")
-        .and_then(Value::as_bool)
-        .unwrap_or(true)
-}
-
-pub(crate) fn effective_bash_settings(settings: &Settings) -> Cow<'_, Value> {
-    let explicit = bash_settings_overrides(settings);
-    match ToolMode::from_settings(settings) {
-        ToolMode::Codemode | ToolMode::Direct => {
-            explicit.map_or(Cow::Owned(Value::Null), Cow::Borrowed)
-        }
-        ToolMode::Shell => {
-            let mut features = Settings::from_iter(
-                [
-                    ("commands", json!(true)),
-                    ("outputShape", json!("headTail")),
-                    ("lineBytes", json!(1024)),
-                    ("inlineBytes", json!(16384)),
-                    ("imageHint", json!(true)),
-                    ("noMatch", json!("ok")),
-                    ("heredocHint", json!(true)),
-                ]
-                .map(|(key, value)| (key.to_owned(), value)),
-            );
-            if let Some(overrides) = explicit.and_then(Value::as_object) {
-                deep_merge_objects(&mut features, overrides);
-            }
-            Cow::Owned(Value::Object(features))
         }
     }
 }
@@ -562,21 +501,7 @@ impl SettingsManager {
         layer.pending.clear();
         layer.load_failed = result.is_err();
         match result {
-            Ok(()) => {
-                let invalid_tool_mode = loaded
-                    .get("toolMode")
-                    .is_some_and(|value| ToolMode::parse(value).is_none());
-                layer.values = loaded;
-                if invalid_tool_mode {
-                    self.record_error(
-                        scope,
-                        SettingsFailure::InvalidSetting(
-                            "toolMode must be \"codemode\", \"direct\", or \"shell\". An invalid value falls back to \"shell\"."
-                                .to_owned(),
-                        ),
-                    );
-                }
-            }
+            Ok(()) => layer.values = loaded,
             Err(error) => self.record_error(scope, error),
         }
     }
@@ -1176,82 +1101,9 @@ impl SettingsManager {
         self.list_setting("enabledModels")
     }
 
-    pub(crate) fn host_context_enabled(&self) -> bool {
-        self.effective
-            .get("experimental")
-            .and_then(|settings| settings.get("hostContext"))
-            == Some(&Value::Bool(true))
-    }
-
-    pub(crate) fn codemode_persistent(&self) -> bool {
-        self.effective
-            .get("experimental")
-            .and_then(|settings| settings.pointer("/codemode/persistent"))
-            == Some(&Value::Bool(true))
-    }
-
-    pub(crate) fn bash_background_tasks_enabled(&self) -> bool {
-        bash_settings_overrides(&self.effective).is_none_or(bash_background_tasks_enabled)
-    }
-
-    pub fn get_tool_mode(&self) -> ToolMode {
-        ToolMode::from_settings(&self.effective)
-    }
-
-    pub(crate) fn command_shell_tool(&self) -> ToolName {
-        let shell_path = self
-            .get_shell_path()
-            .ok()
-            .flatten()
-            .map(|path| path.to_string_lossy().into_owned());
-        shell_mode_tool(
-            &ShellContext {
-                platform: HostPlatform::current(),
-                environment: &self.environment,
-                probe: &SystemShellProbe::for_session(&self.environment),
-            },
-            shell_path.as_deref(),
-        )
-    }
-
-    pub(crate) fn tool_mode_defaults(&self) -> &'static [&'static str] {
-        const BASH_TOOLS: &[&str] = &[ToolName::Bash.as_str()];
-        const POWERSHELL_TOOLS: &[&str] = &[ToolName::Powershell.as_str()];
-        match self.get_tool_mode() {
-            ToolMode::Codemode => DEFAULT_TOOL_NAMES,
-            ToolMode::Direct => &DEFAULT_DIRECT_TOOL_NAMES,
-            ToolMode::Shell if self.command_shell_tool() == ToolName::Powershell => {
-                POWERSHELL_TOOLS
-            }
-            ToolMode::Shell => BASH_TOOLS,
-        }
-    }
-
-    pub(crate) fn get_default_tool_names(&self) -> Vec<String> {
-        self.get_default_tools().unwrap_or_else(|| {
-            self.tool_mode_defaults()
-                .iter()
-                .copied()
-                .map(str::to_owned)
-                .collect()
-        })
-    }
-
     pub fn get_default_tools(&self) -> Option<Vec<String>> {
-        self.resolve_default_tools(self.tool_mode_defaults())
-    }
-
-    pub(crate) fn explicit_default_tool_names(&self, modifiers: &[String]) -> Vec<String> {
-        apply_tool_modifiers(
-            &self.resolve_default_tools(&[]).unwrap_or_default(),
-            modifiers,
-        )
-    }
-
-    fn resolve_default_tools(&self, base: &[&str]) -> Option<Vec<String>> {
         self.effective.get("defaultTools").map(|value| {
             resolve_default_tools(
-                base,
                 value
                     .as_array()
                     .map_or_else(Vec::new, |entries| array_strings(entries)),

@@ -183,10 +183,6 @@ impl ExtensionContext {
         Ok(self.runner()?.inner.environment.clone())
     }
 
-    pub(crate) fn settings(&self) -> ExtensionResult<Settings> {
-        Ok(self.core()?.actions.get_settings.as_ref().ok_or(UNBOUND)?())
-    }
-
     pub fn home_dir(&self) -> ExtensionResult<PathBuf> {
         Ok(self.runner()?.inner.environment.home_dir().to_owned())
     }
@@ -389,13 +385,6 @@ impl ExtensionUIContext for BoundUi {
 }
 
 impl ExtensionToolContext {
-    pub(crate) fn declared_tool_names(&self) -> ExtensionResult<std::collections::HashSet<String>> {
-        self.session.context_action(
-            |ctx| ctx.get_declared_tool_names.as_ref().map(|get| get()),
-            std::collections::HashSet::new(),
-        )
-    }
-
     pub fn tools(&self) -> ExtensionResult<Vec<Arc<AgentTool>>> {
         self.session.context_action(
             |ctx| ctx.get_callable_tools.as_ref().map(|get| get()),
@@ -580,15 +569,6 @@ impl ExtensionAPI {
             .ok_or(UNBOUND)?((custom_type.into(), data))
     }
 
-    pub fn append_usage(&self, record: UsageRecord) -> ExtensionResult<()> {
-        self.context()?
-            .core()?
-            .actions
-            .append_usage
-            .as_ref()
-            .ok_or(UNBOUND)?(record)
-    }
-
     pub fn set_session_name(&self, name: impl Into<String>) -> ExtensionResult<()> {
         self.context()?
             .core()?
@@ -638,7 +618,13 @@ impl ExtensionAPI {
     }
 
     pub fn get_settings(&self) -> ExtensionResult<Settings> {
-        self.context()?.settings()
+        Ok(self
+            .context()?
+            .core()?
+            .actions
+            .get_settings
+            .as_ref()
+            .ok_or(UNBOUND)?())
     }
 
     pub fn set_active_tools(&self, names: Vec<String>) -> ExtensionResult<()> {

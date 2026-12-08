@@ -1,0 +1,49 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "packages/schema/src/formats/typebox/idna/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "schema-idna",
+  "exports": [
+    {
+      "name": "IsHostname",
+      "file": "packages/schema/src/formats/typebox/idna/hostname.ts",
+      "line": 38,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "IsIdnHostname",
+      "file": "packages/schema/src/formats/typebox/idna/idn-hostname.ts",
+      "line": 65,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "scaffold"
+}

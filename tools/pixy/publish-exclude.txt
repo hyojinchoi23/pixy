@@ -1,7 +1,9 @@
 docs
 AGENTS.md
 CLAUDE.md
+rust/audit.jsonl
 .claude
+rust/RULES.md
 tools/pixy/par
+tools/pixy/unit
 tools/pixy/e5
-tools/pixy/cache

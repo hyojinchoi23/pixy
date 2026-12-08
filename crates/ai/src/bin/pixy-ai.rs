@@ -5,7 +5,7 @@ use pixy_ai::{
     providers::all::builtin_providers,
 };
 
-#[allow(clippy::disallowed_methods, reason = "Capture binary startup state")]
+#[allow(clippy::disallowed_methods)]
 fn snapshot() -> Option<EnvironmentSnapshot> {
     let cwd = std::env::current_dir().ok()?;
     let env = std::env::vars_os()

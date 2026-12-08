@@ -1,4 +1,3 @@
-use chrono::{DateTime, FixedOffset, Local};
 use indexmap::IndexMap;
 use pixy_ai::{
     types::{Content, SystemMessage},
@@ -9,23 +8,10 @@ use thiserror::Error;
 
 use super::{
     skills::{FileReadTool, Skill, format_skills_for_prompt},
-    tools::{DEFAULT_PROMPT_TOOL_NAMES, ToolName},
+    tools::DEFAULT_PROMPT_TOOL_NAMES,
 };
 
 pub const DEFAULT_SELECTED_TOOLS: [&str; 4] = DEFAULT_PROMPT_TOOL_NAMES;
-pub(crate) const ENVIRONMENT_SECTION: &str = "environment";
-
-pub(crate) fn environment_date(now: DateTime<FixedOffset>) -> String {
-    format!("Date: {}", now.format("%Y-%m-%d (UTC%:z)"))
-}
-
-fn render_section(name: &str, content: &str) -> String {
-    format!("<{name}>\n{content}\n</{name}>")
-}
-
-pub(crate) fn render_environment_section(date: &str) -> String {
-    render_section(ENVIRONMENT_SECTION, date)
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ContextFile {
@@ -42,7 +28,6 @@ pub struct PromptDocsPaths {
 
 #[derive(Clone, Debug, Default)]
 pub struct BuildSystemPromptOptions {
-    pub host_context: bool,
     pub custom_prompt: Option<String>,
     pub force_system_prompt: Option<String>,
     pub selected_tools: Option<Vec<String>>,
@@ -60,7 +45,6 @@ pub struct BuildSystemPromptOptions {
 
 #[derive(Clone, Debug)]
 pub struct NormalizedBuildSystemPromptOptions {
-    pub host_context: bool,
     pub custom_prompt: Option<String>,
     pub force_system_prompt: Option<String>,
     pub selected_tools: Vec<String>,
@@ -79,7 +63,6 @@ pub struct NormalizedBuildSystemPromptOptions {
 impl From<BuildSystemPromptOptions> for NormalizedBuildSystemPromptOptions {
     fn from(input: BuildSystemPromptOptions) -> Self {
         Self {
-            host_context: input.host_context,
             custom_prompt: input.custom_prompt,
             force_system_prompt: input.force_system_prompt,
             selected_tools: input.selected_tools.unwrap_or_else(|| {
@@ -128,29 +111,22 @@ fn is_valid_section_name(name: &str) -> bool {
         })
 }
 
-pub(crate) fn render_context_file(file: &ContextFile) -> String {
-    format!(
-        "<project_instructions path=\"{}\">\n{}\n</project_instructions>",
-        file.path, file.content
-    )
-}
-
 fn render_project_context(context_files: &[ContextFile]) -> String {
     std::iter::once("Project-specific instructions and guidelines:".to_owned())
-        .chain(context_files.iter().map(render_context_file))
+        .chain(context_files.iter().map(|file| {
+            format!(
+                "<project_instructions path=\"{}\">\n{}\n</project_instructions>",
+                file.path, file.content
+            )
+        }))
         .collect::<Vec<_>>()
         .join("\n\n")
-}
-
-fn is_posix_shell_tool(name: &str) -> bool {
-    name == ToolName::Bash.as_str()
 }
 
 fn build_rules(
     selected_tools: &[String],
     tool_guidelines: &IndexMap<String, Vec<String>>,
     prompt_guidelines: &[String],
-    include_general_rules: bool,
 ) -> String {
     let mut rules: Vec<String> = Vec::new();
     let mut add_rule = |rule: &str| {
@@ -162,20 +138,19 @@ fn build_rules(
     };
 
     let has = |name: &str| selected_tools.iter().any(|tool| tool == name);
-    let posix_shell = selected_tools.iter().find(|name| is_posix_shell_tool(name));
+    let has_bash = has("bash");
     let has_power_shell = has("powershell");
-    if !has("grep") && !has("find") && !has("ls") {
-        match (posix_shell, has_power_shell) {
-            (Some(name), true) => add_rule(&format!(
-                "Use {name} or PowerShell for file operations like listing, searching, and finding files"
-            )),
-            (Some(name), false) => {
-                add_rule(&format!("Use {name} for file operations like ls, rg, find"));
-            }
-            (None, true) => add_rule(
+    if (has_bash || has_power_shell) && !has("grep") && !has("find") && !has("ls") {
+        if has_bash && has_power_shell {
+            add_rule(
+                "Use bash or PowerShell for file operations like listing, searching, and finding files",
+            );
+        } else if has_power_shell {
+            add_rule(
                 "Use PowerShell for file operations like listing, searching, and finding files",
-            ),
-            (None, false) => {}
+            );
+        } else {
+            add_rule("Use bash for file operations like ls, rg, find");
         }
     }
 
@@ -187,10 +162,8 @@ fn build_rules(
     for rule in prompt_guidelines {
         add_rule(rule);
     }
-    if include_general_rules {
-        add_rule("Be concise in your responses");
-        add_rule("Show file paths clearly when working with files");
-    }
+    add_rule("Be concise in your responses");
+    add_rule("Show file paths clearly when working with files");
     rules
         .iter()
         .map(|rule| format!("- {rule}"))
@@ -207,17 +180,8 @@ pub fn build_system_prompt_sections(
 pub fn build_normalized_system_prompt_sections(
     options: &NormalizedBuildSystemPromptOptions,
 ) -> Result<SystemPromptSections, InvalidSystemPromptSectionName> {
-    build_prompt_sections(options, &environment_date(Local::now().fixed_offset()))
-        .map(|(system, _)| system)
-}
-
-pub(crate) fn build_prompt_sections(
-    options: &NormalizedBuildSystemPromptOptions,
-    date: &str,
-) -> Result<(SystemPromptSections, SystemPromptSections), InvalidSystemPromptSectionName> {
     for name in options.sections.keys() {
-        if !is_valid_section_name(name) || matches!(name.as_str(), "preamble" | ENVIRONMENT_SECTION)
-        {
+        if !is_valid_section_name(name) || name == "preamble" {
             return Err(InvalidSystemPromptSectionName(name.clone()));
         }
     }
@@ -229,7 +193,6 @@ pub(crate) fn build_prompt_sections(
         .cloned()
         .collect();
     let mut prompt_sections: IndexMap<String, String> = IndexMap::new();
-    let mut host_sections = SystemPromptSections::new();
     match options
         .custom_prompt
         .as_deref()
@@ -271,7 +234,6 @@ pub(crate) fn build_prompt_sections(
                     &declared_tools,
                     &options.tool_guidelines,
                     &options.prompt_guidelines,
-                    !options.host_context,
                 ),
             );
             prompt_sections.insert(
@@ -284,41 +246,22 @@ pub(crate) fn build_prompt_sections(
         }
     }
 
-    if options.host_context {
-        for name in ["tools", "rules", "docs"] {
-            if let Some(content) = prompt_sections.shift_remove(name)
-                && !content.is_empty()
-            {
-                host_sections.insert(name.to_owned(), content);
-            }
-        }
-        if options.custom_prompt.as_deref().is_none_or(str::is_empty) {
-            prompt_sections.insert(
-                "rules".to_owned(),
-                build_rules(&[], &IndexMap::new(), &[], true),
-            );
-        }
-    }
-
     if !options.append_system_prompt.is_empty() {
         prompt_sections.insert("addendum".to_owned(), options.append_system_prompt.clone());
     }
-    if !options.host_context && !options.context_files.is_empty() {
+    if !options.context_files.is_empty() {
         prompt_sections.insert(
             "project_context".to_owned(),
             render_project_context(&options.context_files),
         );
     }
     let declares = |name: &str| declared_tools.iter().any(|tool| tool == name);
+    let selects = |name: &str| options.selected_tools.iter().any(|tool| tool == name);
     let skill_file_read_tool = if declares("read") {
         Some(FileReadTool::Read)
-    } else if let Some(name) = declared_tools.iter().find(|name| is_posix_shell_tool(name)) {
-        Some(FileReadTool::PosixShell(name))
-    } else if options
-        .selected_tools
-        .iter()
-        .any(|name| name == "read" || is_posix_shell_tool(name))
-    {
+    } else if declares("bash") {
+        Some(FileReadTool::Bash)
+    } else if selects("read") || selects("bash") {
         Some(FileReadTool::Indirect)
     } else {
         None
@@ -329,41 +272,24 @@ pub(crate) fn build_prompt_sections(
         let skills_prompt = format_skills_for_prompt(&options.skills, tool);
         let skills_prompt = skills_prompt.trim();
         if !skills_prompt.is_empty() {
-            let sections = if options.host_context {
-                &mut host_sections
-            } else {
-                &mut prompt_sections
-            };
-            sections.insert("skills".to_owned(), skills_prompt.to_owned());
+            prompt_sections.insert("skills".to_owned(), skills_prompt.to_owned());
         }
     }
-    let extension_target = if options.host_context {
-        &mut host_sections
-    } else {
-        prompt_sections.insert("cwd".to_owned(), options.cwd.replace('\\', "/"));
-        prompt_sections.insert(ENVIRONMENT_SECTION.to_owned(), date.to_owned());
-        &mut prompt_sections
-    };
+    prompt_sections.insert("cwd".to_owned(), options.cwd.replace('\\', "/"));
     for (name, content) in &options.sections {
         if !content.is_empty() {
-            extension_target.insert(name.clone(), content.clone());
+            prompt_sections.insert(name.clone(), content.clone());
         }
     }
 
-    let render = |sections: SystemPromptSections| {
-        sections
-            .into_iter()
-            .map(|(name, content)| {
-                let text = if name == "preamble" {
-                    content
-                } else {
-                    render_section(&name, &content)
-                };
-                (name, text)
-            })
-            .collect()
-    };
-    Ok((render(prompt_sections), render(host_sections)))
+    let mut sections = SystemPromptSections::new();
+    sections.insert("preamble".to_owned(), prompt_sections["preamble"].clone());
+    for (name, content) in &prompt_sections {
+        if name != "preamble" {
+            sections.insert(name.clone(), format!("<{name}>\n{content}\n</{name}>"));
+        }
+    }
+    Ok(sections)
 }
 
 pub fn build_system_prompt_state(

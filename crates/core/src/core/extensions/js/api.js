@@ -798,9 +798,6 @@
       appendEntry: (customType, data) => {
         call(tags.appendEntry, 0, { customType, data });
       },
-      appendUsage: (record) => {
-        call(tags.appendUsage, 0, record);
-      },
       setSessionName: (name) => {
         call(tags.setSessionName, 0, name);
       },

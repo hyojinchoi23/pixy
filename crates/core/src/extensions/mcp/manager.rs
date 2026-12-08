@@ -16,7 +16,7 @@ use super::{
     oauth::{McpSignInPrompt, SignInMcpServerOptions, sign_in_mcp_server},
     patched_entry, provider_token_for,
     runtime::{McpServerConnection, McpServerConnectionOptions, ServerState},
-    servers_section::{MCP_SERVERS_SECTION, McpServerListing, render_servers_section_with_shell},
+    servers_section::{MCP_SERVERS_SECTION, McpServerListing, render_servers_section},
     transport_for,
     ui::{McpMenu, McpMenuAction, McpSelectItem, McpUi},
 };
@@ -28,7 +28,7 @@ use crate::{
         SessionShutdownEvent, SessionStartEvent, ToolCallEvent, ToolReach, TurnStartEvent,
         UiRequest, UiResponse,
     },
-    core::{mcp_servers::mcp_resource_tool, settings_schema::ToolMode},
+    core::mcp_servers::mcp_resource_tool,
     extensions::{codemode::tool::CODEMODE_TOOL_NAME, tool_search::tool::TOOL_SEARCH_TOOL_NAME},
 };
 
@@ -155,37 +155,7 @@ fn cancelled_future(signal: Option<CancellationToken>) -> BoxFuture<'static, ()>
 }
 
 impl Ext {
-    fn command_shell_listing_servers(&self, ctx: &ExtensionContext) -> Option<String> {
-        use crate::core::{
-            settings_manager::effective_bash_settings,
-            tools::{bash::bash_commands_enabled, is_command_shell_tool},
-        };
-
-        let settings = ctx.settings().unwrap_or_default();
-        if ToolMode::from_settings(&settings) != ToolMode::Shell
-            || !bash_commands_enabled(&effective_bash_settings(&settings))
-        {
-            return None;
-        }
-        let tools = self.extension_api.get_all_tools().ok()?;
-        self.extension_api
-            .get_active_tools()
-            .ok()?
-            .into_iter()
-            .find(|name| {
-                is_command_shell_tool(name)
-                    && tools.iter().any(|tool| {
-                        tool.definition.name() == name
-                            && tool.definition.options.reaches_tools.is_some()
-                    })
-            })
-    }
-
     fn ensure_discovery_active(self: &Arc<Self>, ctx: &ExtensionContext) {
-        let settings = ctx.settings().unwrap_or_default();
-        if ToolMode::from_settings(&settings) == ToolMode::Shell {
-            return;
-        }
         let mut exposures: HashSet<McpExposure> = HashSet::new();
         for server in self.servers() {
             if server.is_enabled() {
@@ -206,15 +176,6 @@ impl Ext {
         let has_codemode = has_reaching_tool(CODEMODE_TOOL_NAME);
         let has_tool_search = has_reaching_tool(TOOL_SEARCH_TOOL_NAME);
         let active = self.extension_api.get_active_tools().unwrap_or_default();
-        if active
-            .iter()
-            .any(|name| crate::core::tools::is_command_shell_tool(name) && has_reaching_tool(name))
-            && crate::core::tools::bash::bash_commands_enabled(
-                &crate::core::settings_manager::effective_bash_settings(&settings),
-            )
-        {
-            return;
-        }
         let auto = self.state.lock().auto_enable_codemode;
         let mut activate: Vec<String> = Vec::new();
         if needs_codemode
@@ -1804,9 +1765,8 @@ impl Ext {
                                 .and_then(|connection| connection.instructions()),
                         })
                         .collect();
-                    let via_shell = ext.command_shell_listing_servers(&ctx);
                     let mut options = options.write();
-                    match render_servers_section_with_shell(&listings, via_shell.as_deref()) {
+                    match render_servers_section(&listings) {
                         Some(section) => {
                             options
                                 .sections

@@ -1,0 +1,121 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "packages/schema/src/formats/typebox/idna/format/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "schema-idna-format",
+  "exports": [
+    {
+      "name": "HasBidiChars",
+      "file": "packages/schema/src/formats/typebox/idna/format/bidi.ts",
+      "line": 47,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "HasRightToLeftCharacters",
+      "file": "packages/schema/src/formats/typebox/idna/format/bidi.ts",
+      "line": 86,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "SatisfiesBidiRule",
+      "file": "packages/schema/src/formats/typebox/idna/format/bidi.ts",
+      "line": 93,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "IsAcePrefixed",
+      "file": "packages/schema/src/formats/typebox/idna/format/puny.ts",
+      "line": 51,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "Decode",
+      "file": "packages/schema/src/formats/typebox/idna/format/puny.ts",
+      "line": 70,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "Encode",
+      "file": "packages/schema/src/formats/typebox/idna/format/puny.ts",
+      "line": 128,
+      "params": [
+        {
+          "name": "input",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "scaffold"
+}

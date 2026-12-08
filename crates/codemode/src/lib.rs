@@ -33,7 +33,6 @@ pub use runtime::remote::{
     CodemodeRemoteRequest, CodemodeServeOptions, RemoteCodemodeSandbox,
     RemoteCodemodeSandboxOptions, serve_codemode_remote,
 };
-pub use runtime::repl::CodemodeRepl;
 pub use source::{
     CODEMODE_OPTIONS_PREFIX, CODEMODE_SOURCE_GRAMMAR, CodemodeSourceError, CodemodeSourceOptions,
     ParsedCodemodeSource, parse_codemode_source,

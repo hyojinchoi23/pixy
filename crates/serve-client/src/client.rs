@@ -7,12 +7,11 @@ use std::{
     time::Duration,
 };
 
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::{
-    ClientError, CommandError, Connector, SocketConnector,
+    ClientError, Connector, SocketConnector,
     driver::{self, Command, EventSender, Kind},
 };
 
@@ -63,25 +62,6 @@ pub enum ConnectionState {
     Closed,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConversationKey {
-    pub conversation_id: String,
-    pub generation: u64,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSnapshot {
-    pub key: ConversationKey,
-    pub snapshot_seq: u64,
-    pub messages: Vec<Value>,
-    pub state: Value,
-    pub active_turn: Option<Value>,
-    pub queue: Value,
-    pub pending_ui_requests: Vec<Value>,
-}
-
 /// One numbered event of a session: the host's JSON line with `session` and `seq` included.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
@@ -93,10 +73,6 @@ impl Event {
     /// The event's `type`, such as `agent_end` or `host.session_closed`.
     pub fn kind(&self) -> &str {
         self.body["type"].as_str().unwrap_or_default()
-    }
-
-    pub fn key(&self) -> Option<ConversationKey> {
-        ConversationKey::deserialize(&self.body["key"]).ok()
     }
 }
 
@@ -157,9 +133,6 @@ impl SessionState {
 pub struct SessionSummary {
     pub session: String,
     pub cwd: PathBuf,
-    pub key: ConversationKey,
-    pub session_file: Option<PathBuf>,
-    pub title: Option<String>,
     pub state: SessionState,
     pub exit_code: Option<i32>,
     pub last_seq: u64,
@@ -258,15 +231,9 @@ impl CreateOptions {
 /// What the host reported when the session was attached.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttachInfo {
-    pub cwd: PathBuf,
-    pub key: ConversationKey,
-    pub session_file: Option<PathBuf>,
-    pub title: Option<String>,
     pub state: SessionState,
     pub first_seq: u64,
     pub last_seq: u64,
-    pub is_streaming: bool,
-    pub pending_ui_request_count: u64,
     /// Events after the requested `since` were dropped from the host's buffer.
     pub gap: bool,
 }
@@ -332,14 +299,6 @@ impl Client {
         let _ = self.shared.commands.send(Command::Shutdown);
     }
 
-    pub async fn shutdown_host(&self) -> Result<(), ClientError> {
-        let (closed, wait) = oneshot::channel();
-        let mut message = Map::new();
-        message.insert("type".into(), "host.shutdown".into());
-        self.request_as(message, Kind::ShutdownHost(closed)).await?;
-        wait.await.map_err(|_| ClientError::Closed)
-    }
-
     /// Sends a host or session command and waits for its response. `message` needs a `type`;
     /// the client sets `id`. Returns the whole response object on success.
     pub async fn request(&self, message: Map<String, Value>) -> Result<Value, ClientError> {
@@ -393,9 +352,6 @@ impl Client {
                 Ok(SessionSummary {
                     session: string(entry, "session")?,
                     cwd: PathBuf::from(string(entry, "cwd")?),
-                    key: conversation_key(&entry["key"])?,
-                    session_file: entry["sessionFile"].as_str().map(PathBuf::from),
-                    title: entry["title"].as_str().map(str::to_owned),
                     state: SessionState::parse(entry["state"].as_str())?,
                     exit_code: entry["exitCode"].as_i64().map(|code| code as i32),
                     last_seq: number(entry, "lastSeq")?,
@@ -449,16 +405,12 @@ impl Client {
         &self,
         session: &str,
         since: Option<u64>,
-        expected_conversation_id: Option<&str>,
     ) -> Result<(Session, EventStream), ClientError> {
         let since = since.unwrap_or(0);
         let mut message = Map::new();
         message.insert("type".into(), "host.attach".into());
         message.insert("session".into(), session.into());
         message.insert("since".into(), since.into());
-        if let Some(expected) = expected_conversation_id {
-            message.insert("expectedConversationId".into(), expected.into());
-        }
         self.attach_with(message, since).await
     }
 
@@ -483,22 +435,15 @@ impl Client {
             .await?;
         let data = &response["data"];
         let info = AttachInfo {
-            cwd: PathBuf::from(string(data, "cwd")?),
-            key: conversation_key(&data["key"])?,
-            session_file: data["sessionFile"].as_str().map(PathBuf::from),
-            title: data["title"].as_str().map(str::to_owned),
             state: SessionState::parse(data["state"].as_str())?,
             first_seq: number(data, "firstSeq")?,
             last_seq: number(data, "lastSeq")?,
-            is_streaming: data["isStreaming"]
-                .as_bool()
-                .ok_or_else(|| ClientError::Protocol("missing boolean field isStreaming".into()))?,
-            pending_ui_request_count: number(data, "pendingUiRequestCount")?,
             gap: data["gap"].as_bool().unwrap_or(false),
         };
         let session = Session {
             client: self.clone(),
             id: string(data, "session")?,
+            cwd: PathBuf::from(string(data, "cwd")?),
             info,
             shared,
         };
@@ -511,34 +456,9 @@ impl Client {
 pub struct Session {
     client: Client,
     id: String,
+    cwd: PathBuf,
     info: AttachInfo,
     shared: Arc<SessionShared>,
-}
-
-struct ConversationRequest<'a, I> {
-    kind: &'a str,
-    session: &'a str,
-    expected: &'a ConversationKey,
-    arguments: I,
-}
-
-impl<I> ConversationRequest<'_, I>
-where
-    I: IntoIterator<Item = (&'static str, Value)>,
-{
-    fn into_message(self) -> Map<String, Value> {
-        let mut message = Map::new();
-        message.insert("type".into(), self.kind.into());
-        message.insert("session".into(), self.session.into());
-        message.extend(
-            self.arguments
-                .into_iter()
-                .filter(|(name, _)| !matches!(*name, "type" | "session" | "id" | "expected"))
-                .map(|(name, value)| (name.into(), value)),
-        );
-        message.insert("expected".into(), json!(self.expected));
-        message
-    }
 }
 
 impl Session {
@@ -547,7 +467,7 @@ impl Session {
     }
 
     pub fn cwd(&self) -> &std::path::Path {
-        &self.info.cwd
+        &self.cwd
     }
 
     /// What the host said when this client attached.
@@ -560,53 +480,36 @@ impl Session {
         self.shared.last_seq.load(Ordering::Acquire)
     }
 
-    pub async fn request<I>(
-        &self,
-        kind: &str,
-        expected: &ConversationKey,
-        fields: I,
-    ) -> Result<Value, ClientError>
+    /// Sends the session command `kind` (`prompt`, `get_state`, `abort` and the like) with
+    /// `fields` and waits for its response. Returns the whole response object; `data` holds the
+    /// result. A command that fails on the host is `ClientError::Command`.
+    pub async fn request<I>(&self, kind: &str, fields: I) -> Result<Value, ClientError>
     where
         I: IntoIterator<Item = (&'static str, Value)>,
     {
-        let request = ConversationRequest {
-            kind,
-            session: &self.id,
-            expected,
-            arguments: fields,
-        };
-        self.client.request(request.into_message()).await
-    }
-
-    pub async fn send<I>(
-        &self,
-        kind: &str,
-        expected: &ConversationKey,
-        fields: I,
-    ) -> Result<(), ClientError>
-    where
-        I: IntoIterator<Item = (&'static str, Value)>,
-    {
-        self.request(kind, expected, fields).await.map(|_| ())
-    }
-
-    pub async fn snapshot(&self) -> Result<SessionSnapshot, ClientError> {
-        let mut response = self.client.request(self.message("get_messages")).await?;
-        let outer_key = response
-            .get("key")
-            .filter(|key| !key.is_null())
-            .ok_or_else(|| ClientError::Protocol("snapshot response is missing key".into()))?;
-        let inner_key = response["data"]
-            .get("key")
-            .filter(|key| !key.is_null())
-            .ok_or_else(|| ClientError::Protocol("snapshot response is missing data.key".into()))?;
-        if outer_key != inner_key {
-            return Err(ClientError::Protocol(
-                "snapshot response key does not match data.key".into(),
-            ));
+        let mut message = self.message(kind);
+        for (name, value) in fields {
+            message.insert(name.into(), value);
         }
-        serde_json::from_value(response["data"].take())
-            .map_err(|error| ClientError::Protocol(format!("invalid snapshot: {error}")))
+        self.client.request(message).await
+    }
+
+    /// Sends a command that has no response, such as `extension_ui_response`.
+    pub async fn send<I>(&self, kind: &str, fields: I) -> Result<(), ClientError>
+    where
+        I: IntoIterator<Item = (&'static str, Value)>,
+    {
+        let mut message = self.message(kind);
+        for (name, value) in fields {
+            message.insert(name.into(), value);
+        }
+        let (reply, answer) = oneshot::channel();
+        self.client
+            .shared
+            .commands
+            .send(Command::Send { message, reply })
+            .map_err(|_| ClientError::Closed)?;
+        answer.await.map_err(|_| ClientError::Closed)?
     }
 
     fn message(&self, kind: &str) -> Map<String, Value> {
@@ -631,11 +534,10 @@ impl Session {
             .map_err(|_| ClientError::Closed)?;
         match answer.await {
             Ok(Some(_)) => Ok(EventStream { receiver }),
-            Ok(None) => Err(ClientError::Command(CommandError {
-                message: format!("Session {} is not attached", self.id),
-                key: None,
-                current: None,
-            })),
+            Ok(None) => Err(ClientError::Command(format!(
+                "Session {} is not attached",
+                self.id
+            ))),
             Err(_) => Err(ClientError::Closed),
         }
     }
@@ -657,11 +559,6 @@ impl Session {
         self.client.request(message).await?;
         Ok(())
     }
-}
-
-pub(crate) fn conversation_key(value: &Value) -> Result<ConversationKey, ClientError> {
-    ConversationKey::deserialize(value)
-        .map_err(|error| ClientError::Protocol(format!("invalid conversation key: {error}")))
 }
 
 fn sessions_of(response: &Value) -> Result<&Vec<Value>, ClientError> {

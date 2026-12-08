@@ -394,11 +394,6 @@ impl Execution {
                         .clone()
                         .unwrap_or_else(|| to_codemode_identifier(&tool.name)),
                     description: tool.description.clone().unwrap_or_default(),
-                    return_text: execution
-                        .executors
-                        .tools
-                        .get(&tool.name)
-                        .is_some_and(|tool| tool.return_text),
                 })
                 .collect(),
             globals: options
@@ -714,7 +709,7 @@ impl Execution {
         let controller = AbortController::new();
         let signal = controller.signal();
         let started_at = Instant::now();
-        let call_index = {
+        {
             let mut inner = self.inner.lock();
             let record = is_tool.then(|| {
                 inner.calls.push(CodemodeCall {
@@ -732,18 +727,14 @@ impl Execution {
                     controller,
                 },
             );
-            record
-        };
+        }
 
         let executors = if is_tool {
             &self.executors.tools
         } else {
             &self.executors.globals
         };
-        let tool = executors.get(&name);
-        let return_text = tool.filter(|tool| tool.return_text).map(|_| Arc::default());
-        let on_error = tool.and_then(|tool| tool.on_error.clone());
-        let prepared: Result<crate::types::ToolFuture, String> = match tool {
+        let prepared: Result<crate::types::ToolFuture, String> = match executors.get(&name) {
             None => Err(format!(
                 "Unknown {} \"{name}\"",
                 if is_tool { "tool" } else { "global" }
@@ -753,14 +744,7 @@ impl Execution {
                 .transpose()
             {
                 Err(error) => Err(error.to_string()),
-                Ok(args) => Ok((tool.execute)(
-                    args,
-                    CodemodeToolContext {
-                        signal,
-                        call_index,
-                        return_text: return_text.clone(),
-                    },
-                )),
+                Ok(args) => Ok((tool.execute)(args, CodemodeToolContext { signal })),
             },
         };
         let target = self.clone();
@@ -772,19 +756,9 @@ impl Execution {
                 },
                 Err(message) => Err(message),
             };
-            let (ok, payload, properties) = match outcome {
-                Ok(value) => {
-                    let properties = return_text
-                        .and_then(|slot| slot.lock().take())
-                        .map(|text| json_stringify(&Value::String(text)));
-                    (true, value.as_ref().map(json_stringify), properties)
-                }
-                Err(message) => {
-                    if let (Some(handler), Some(index)) = (on_error, call_index) {
-                        handler(index, &message);
-                    }
-                    (false, Some(message), None)
-                }
+            let (ok, payload) = match outcome {
+                Ok(value) => (true, value.as_ref().map(json_stringify)),
+                Err(message) => (false, Some(message)),
             };
             {
                 let mut inner = target.inner.lock();
@@ -807,7 +781,7 @@ impl Execution {
                 payload,
                 seq: None,
                 now: None,
-                properties,
+                properties: None,
             });
         });
     }

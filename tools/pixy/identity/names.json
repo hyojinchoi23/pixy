@@ -120,7 +120,6 @@
   { "id": "extension.bridge.prefix", "kind": "bridgeTag", "product": "extension.", "original": "pi." },
   { "id": "extension.bridge.fs.prefix", "kind": "bridgeTag", "product": "extension.fs.", "original": "pi.fs." },
   { "id": "extension.bridge.appendEntry", "kind": "bridgeTag", "product": "extension.appendEntry", "original": "pi.appendEntry" },
-  { "id": "extension.bridge.appendUsage", "kind": "bridgeTag", "product": "extension.appendUsage", "original": "pi.appendUsage" },
   { "id": "extension.bridge.events.emit", "kind": "bridgeTag", "product": "extension.events.emit", "original": "pi.events.emit" },
   { "id": "extension.bridge.events.on", "kind": "bridgeTag", "product": "extension.events.on", "original": "pi.events.on" },
   { "id": "extension.bridge.exec", "kind": "bridgeTag", "product": "extension.exec", "original": "pi.exec" },

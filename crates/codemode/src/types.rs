@@ -79,20 +79,6 @@ pub struct CodemodeToolContext {
     /// Aborted when the script finishes (including unawaited calls), the
     /// execution times out, the caller aborts, or the sandbox is closed.
     pub signal: AbortSignal,
-    pub(crate) call_index: Option<usize>,
-    pub(crate) return_text: Option<Arc<Mutex<Option<String>>>>,
-}
-
-impl CodemodeToolContext {
-    pub fn call_index(&self) -> Option<usize> {
-        self.call_index
-    }
-
-    pub fn set_return_text(&self, text: String) {
-        if let Some(slot) = &self.return_text {
-            *slot.lock() = Some(text);
-        }
-    }
 }
 
 /// A JSON Schema document. Only used to render declarations; values are not validated against it.
@@ -100,7 +86,6 @@ pub type CodemodeJsonSchema = Value;
 
 pub type ToolFuture = BoxFuture<'static, Result<Option<Value>, String>>;
 pub type ToolFn = Arc<dyn Fn(Option<Value>, CodemodeToolContext) -> ToolFuture + Send + Sync>;
-type ToolErrorHandler = Arc<dyn Fn(usize, &str) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct CodemodeTool {
@@ -123,8 +108,6 @@ pub struct CodemodeTool {
     /// `args` is whatever the script passed, after a JSON round trip. The return value must be
     /// JSON-serializable; an `Err` surfaces in the script as an `Error` with the same message.
     pub execute: ToolFn,
-    pub(crate) return_text: bool,
-    pub(crate) on_error: Option<ToolErrorHandler>,
 }
 
 impl CodemodeTool {
@@ -137,8 +120,6 @@ impl CodemodeTool {
             spread: false,
             signature: None,
             execute,
-            return_text: false,
-            on_error: None,
         }
     }
 
@@ -169,19 +150,6 @@ impl CodemodeTool {
 
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
-        self
-    }
-
-    pub fn with_return_text(mut self, enabled: bool) -> Self {
-        self.return_text = enabled;
-        self
-    }
-
-    pub fn with_error_handler(
-        mut self,
-        handler: impl Fn(usize, &str) + Send + Sync + 'static,
-    ) -> Self {
-        self.on_error = Some(Arc::new(handler));
         self
     }
 

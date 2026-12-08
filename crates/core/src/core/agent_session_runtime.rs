@@ -6,15 +6,13 @@ use std::{
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
-use tokio_util::sync::CancellationToken;
 
 use crate::utils::paths::{paths_equal, resolve_path};
 
 use super::{
-    agent_session::{AgentSession, NavigateTreeOptions, NavigateTreeResult},
+    agent_session::AgentSession,
     agent_session_services::{AgentSessionRuntimeDiagnostic, AgentSessionServices},
     extensions::{
         ForkOptions, ForkPosition, NewSessionOptions, ProjectTrustContext, ReplacedSessionContext,
@@ -104,8 +102,6 @@ pub enum AgentSessionRuntimeError {
     Create(RuntimeFactoryError),
     #[error("{0}")]
     Extension(String),
-    #[error("Conversation changed or a conversation change is in progress")]
-    StaleConversation { current: ConversationKey },
     #[error("{0}")]
     Invalid(&'static str),
 }
@@ -137,135 +133,7 @@ fn extract_user_message_text(content: &Value) -> String {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConversationKey {
-    pub conversation_id: String,
-    pub generation: u64,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ConversationChangeReason {
-    SwitchSession,
-    NewSession,
-    Fork,
-    Clone,
-    NavigateTree,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ConversationChanged {
-    pub previous: ConversationKey,
-    pub current: ConversationKey,
-    pub session_file: Option<PathBuf>,
-    pub reason: ConversationChangeReason,
-}
-
-pub type ConversationChangedListener =
-    Arc<dyn Fn(&ConversationChanged, &AgentSession, &CancellationToken) + Send + Sync>;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ConversationWork {
-    Mutation,
-    ExtensionCommand,
-}
-
-pub(crate) struct AcceptedConversation {
-    pub session: AgentSession,
-    pub key: ConversationKey,
-    runtime: AgentSessionRuntime,
-    work: ConversationWork,
-}
-
-impl Drop for AcceptedConversation {
-    fn drop(&mut self) {
-        let mut state = self.runtime.inner.state.lock();
-        if state.key != self.key {
-            return;
-        }
-        match self.work {
-            ConversationWork::Mutation => state.mutations -= 1,
-            ConversationWork::ExtensionCommand => state.extension_commands -= 1,
-        }
-    }
-}
-
-pub(crate) struct ConversationTransition<'a> {
-    runtime: &'a AgentSessionRuntime,
-    reason: ConversationChangeReason,
-    pub key: ConversationKey,
-    pub current: ConversationKey,
-    pub session: AgentSession,
-    reserved: bool,
-}
-
-impl ConversationTransition<'_> {
-    fn release(&mut self) {
-        if std::mem::take(&mut self.reserved) {
-            self.runtime.inner.state.lock().transition_owner = None;
-        }
-    }
-
-    fn confirm(&mut self, replacement: Option<CreateAgentSessionRuntimeResult>) {
-        let (change, session, cancel, listener) = {
-            let mut state = self.runtime.inner.state.lock();
-            let generation = state.key.generation + 1;
-            if let Some(result) = replacement {
-                state
-                    .session
-                    .transfer_shell_tasks_to(&result.session, generation);
-                state.session = result.session;
-                state.services = result.services;
-                state.diagnostics = result.diagnostics;
-                state.model_fallback_message = result.model_fallback_message;
-            } else {
-                state.session.update_shell_task_generation(generation);
-            }
-            state.cancel.cancel();
-            state.cancel = CancellationToken::new();
-            state.key = ConversationKey {
-                conversation_id: state.session.session_id(),
-                generation,
-            };
-            state.available = true;
-            state.mutations = 0;
-            state.extension_commands = 0;
-            self.current = state.key.clone();
-            (
-                ConversationChanged {
-                    previous: self.key.clone(),
-                    current: self.current.clone(),
-                    session_file: state.session.session_file(),
-                    reason: self.reason,
-                },
-                state.session.clone(),
-                state.cancel.clone(),
-                state.conversation_changed.clone(),
-            )
-        };
-        if let Some(listener) = listener {
-            listener(&change, &session, &cancel);
-        }
-    }
-}
-
-impl Drop for ConversationTransition<'_> {
-    fn drop(&mut self) {
-        self.release();
-    }
-}
-
 struct RuntimeState {
-    key: ConversationKey,
-    require_expected: bool,
-    available: bool,
-    transition_owner: Option<u64>,
-    mutations: usize,
-    extension_commands: usize,
-    cancel: CancellationToken,
-    conversation_changed: Option<ConversationChangedListener>,
     rebind_session: Option<RebindSession>,
     before_session_invalidate: Option<BeforeSessionInvalidate>,
     session: AgentSession,
@@ -300,23 +168,11 @@ impl AgentSessionRuntime {
         diagnostics: Vec<AgentSessionRuntimeDiagnostic>,
         model_fallback_message: Option<String>,
     ) -> Self {
-        let key = ConversationKey {
-            conversation_id: session.session_id(),
-            generation: session.shell_task_generation(),
-        };
         Self {
             inner: Arc::new(RuntimeInner {
                 environment,
                 create_runtime,
                 state: Mutex::new(RuntimeState {
-                    key,
-                    require_expected: false,
-                    available: true,
-                    transition_owner: None,
-                    mutations: 0,
-                    extension_commands: 0,
-                    cancel: CancellationToken::new(),
-                    conversation_changed: None,
                     rebind_session: None,
                     before_session_invalidate: None,
                     session,
@@ -327,106 +183,6 @@ impl AgentSessionRuntime {
                 }),
             }),
         }
-    }
-
-    pub fn set_require_expected_conversation(&self, required: bool) {
-        self.inner.state.lock().require_expected = required;
-    }
-
-    pub fn requires_expected_conversation(&self) -> bool {
-        self.inner.state.lock().require_expected
-    }
-
-    pub fn conversation_key(&self) -> ConversationKey {
-        self.inner.state.lock().key.clone()
-    }
-
-    pub fn set_conversation_changed_listener(&self, listener: Option<ConversationChangedListener>) {
-        self.inner.state.lock().conversation_changed = listener;
-    }
-
-    pub(crate) fn conversation(&self) -> (AgentSession, ConversationKey, CancellationToken) {
-        let state = self.inner.state.lock();
-        (
-            state.session.clone(),
-            state.key.clone(),
-            state.cancel.clone(),
-        )
-    }
-
-    fn check_conversation(
-        state: &RuntimeState,
-        expected: Option<&ConversationKey>,
-        required: bool,
-        allow_reserved_transition: bool,
-    ) -> RuntimeResult<()> {
-        if !state.available
-            || state.transition_owner.is_some_and(|generation| {
-                !allow_reserved_transition || generation != state.key.generation
-            })
-            || expected.map_or(required && state.require_expected, |key| key != &state.key)
-        {
-            return Err(AgentSessionRuntimeError::StaleConversation {
-                current: state.key.clone(),
-            });
-        }
-        Ok(())
-    }
-
-    pub(crate) fn accept_command(
-        &self,
-        expected: Option<&ConversationKey>,
-        prompt: Option<&str>,
-    ) -> RuntimeResult<AcceptedConversation> {
-        let mut state = self.inner.state.lock();
-        Self::check_conversation(&state, expected, true, false)?;
-        let work = if prompt.is_some_and(|text| state.session.is_extension_command(text)) {
-            ConversationWork::ExtensionCommand
-        } else {
-            ConversationWork::Mutation
-        };
-        match work {
-            ConversationWork::Mutation => state.mutations += 1,
-            ConversationWork::ExtensionCommand => state.extension_commands += 1,
-        }
-        Ok(AcceptedConversation {
-            session: state.session.clone(),
-            key: state.key.clone(),
-            runtime: self.clone(),
-            work,
-        })
-    }
-
-    pub(crate) fn accept_ui_response(
-        &self,
-        expected: Option<&ConversationKey>,
-        respond: impl FnOnce(&ConversationKey),
-    ) -> RuntimeResult<ConversationKey> {
-        let state = self.inner.state.lock();
-        if expected.is_some() || state.require_expected {
-            Self::check_conversation(&state, expected, true, true)?;
-        }
-        respond(&state.key);
-        Ok(state.key.clone())
-    }
-
-    pub(crate) fn begin_transition(
-        &self,
-        expected: Option<&ConversationKey>,
-        reason: ConversationChangeReason,
-        rpc: bool,
-    ) -> RuntimeResult<ConversationTransition<'_>> {
-        let mut state = self.inner.state.lock();
-        Self::check_conversation(&state, expected, rpc, false)?;
-        state.transition_owner = Some(state.key.generation);
-        Ok(ConversationTransition {
-            runtime: self,
-            reason,
-            key: state.key.clone(),
-            current: state.key.clone(),
-            session: state.session.clone(),
-            reserved: true,
-        })
     }
 
     pub fn services(&self) -> AgentSessionRuntimeServices {
@@ -535,14 +291,6 @@ impl AgentSessionRuntime {
         target_session_file: Option<PathBuf>,
     ) {
         let session = self.session();
-        {
-            let mut state = self.inner.state.lock();
-            state.available = false;
-            if state.require_expected {
-                state.cancel.cancel();
-            }
-        }
-        session.retire();
         session.abort().await;
         emit_session_shutdown_event(
             &session.extension_runner(),
@@ -553,7 +301,7 @@ impl AgentSessionRuntime {
         )
         .await;
         self.invalidate_hook();
-        session.dispose_for_replacement();
+        session.dispose();
     }
 
     async fn create_runtime(
@@ -575,17 +323,41 @@ impl AgentSessionRuntime {
         .map_err(AgentSessionRuntimeError::Create)
     }
 
+    fn apply_runtime(&self, result: CreateAgentSessionRuntimeResult) {
+        let mut state = self.inner.state.lock();
+        state.session = result.session;
+        state.services = result.services;
+        state.diagnostics = result.diagnostics;
+        state.model_fallback_message = result.model_fallback_message;
+    }
+
+    async fn create_and_apply(
+        &self,
+        cwd: PathBuf,
+        session_manager: SharedSession,
+        session_start_event: SessionStartEvent,
+        project_trust_context: Option<ProjectTrustContext>,
+    ) -> RuntimeResult<()> {
+        let result = self
+            .create_runtime(
+                cwd,
+                session_manager,
+                session_start_event,
+                project_trust_context,
+            )
+            .await?;
+        self.apply_runtime(result);
+        Ok(())
+    }
+
     async fn finish_session_replacement(
         &self,
-        transition: &mut ConversationTransition<'_>,
         with_session: Option<WithSession>,
     ) -> RuntimeResult<()> {
         let rebind = self.inner.state.lock().rebind_session.clone();
         let session = self.session();
-        let binding = rebind.map(|rebind| rebind(session.clone()));
-        transition.release();
-        if let Some(binding) = binding {
-            binding.await;
+        if let Some(rebind) = rebind {
+            rebind(session.clone()).await;
         }
         if let Some(with_session) = with_session {
             let context: ReplacedSessionContext =
@@ -602,18 +374,6 @@ impl AgentSessionRuntime {
         session_path: &Path,
         options: RuntimeSwitchSessionOptions,
     ) -> RuntimeResult<SessionChange> {
-        let mut transition =
-            self.begin_transition(None, ConversationChangeReason::SwitchSession, false)?;
-        self.switch_session_accepted(&mut transition, session_path, options)
-            .await
-    }
-
-    pub(crate) async fn switch_session_accepted(
-        &self,
-        transition: &mut ConversationTransition<'_>,
-        session_path: &Path,
-        options: RuntimeSwitchSessionOptions,
-    ) -> RuntimeResult<SessionChange> {
         if self
             .emit_before_switch(SessionSwitchReason::Resume, Some(session_path.to_owned()))
             .await
@@ -621,7 +381,7 @@ impl AgentSessionRuntime {
             return Ok(SessionChange { cancelled: true });
         }
 
-        let session = transition.session.clone();
+        let session = self.session();
         let previous_session_file = session.session_file();
         let custom_session_dir = session
             .session_manager()
@@ -639,24 +399,6 @@ impl AgentSessionRuntime {
         assert_session_cwd_exists(&*session_manager, &self.environment_in(&self.cwd()))?;
         let target_session_file = session_manager.get_session_file().map(Path::to_owned);
         let session_cwd = session_manager.get_cwd().to_owned();
-        let same_file = previous_session_file
-            .as_deref()
-            .zip(target_session_file.as_deref())
-            .is_some_and(|(previous, target)| {
-                paths_equal(previous, target, &self.inner.environment)
-            });
-        if same_file
-            && session_cwd == self.cwd()
-            && options.with_session.is_none()
-            && options.project_trust_context_factory.is_none()
-        {
-            let manager = session.session_manager().lock();
-            if manager.get_session_id() == session_manager.get_session_id()
-                && manager.get_leaf_id() == session_manager.get_leaf_id()
-            {
-                return Ok(SessionChange { cancelled: false });
-            }
-        }
         let project_trust_context = options
             .project_trust_context_factory
             .as_ref()
@@ -674,24 +416,14 @@ impl AgentSessionRuntime {
             .await?;
         self.teardown_current(SessionShutdownReason::Resume, target_session_file)
             .await;
-        transition.confirm(Some(created));
-        self.finish_session_replacement(transition, options.with_session)
+        self.apply_runtime(created);
+        self.finish_session_replacement(options.with_session)
             .await?;
         Ok(SessionChange { cancelled: false })
     }
 
     pub async fn new_session(
         &self,
-        options: Option<NewSessionOptions>,
-    ) -> RuntimeResult<SessionChange> {
-        let mut transition =
-            self.begin_transition(None, ConversationChangeReason::NewSession, false)?;
-        self.new_session_accepted(&mut transition, options).await
-    }
-
-    pub(crate) async fn new_session_accepted(
-        &self,
-        transition: &mut ConversationTransition<'_>,
         options: Option<NewSessionOptions>,
     ) -> RuntimeResult<SessionChange> {
         if self
@@ -702,7 +434,7 @@ impl AgentSessionRuntime {
         }
 
         let options = options.unwrap_or_default();
-        let session = transition.session.clone();
+        let session = self.session();
         let previous_session_file = session.session_file();
         let cwd = self.cwd();
         let environment = self.environment_in(&cwd);
@@ -738,76 +470,50 @@ impl AgentSessionRuntime {
         }
 
         let target_session_file = session_manager.get_session_file().map(Path::to_owned);
-        let created = self
-            .create_runtime(
-                cwd,
-                Arc::new(Mutex::new(session_manager)),
-                SessionStartEvent {
-                    reason: SessionStartReason::New,
-                    previous_session_file,
-                },
-                None,
-            )
-            .await?;
-        let setup_result = if let Some(setup) = options.setup {
-            let result = setup(created.session.session_manager().clone()).await;
-            created.session.refresh_context();
-            result
-        } else {
-            Ok(())
-        };
         self.teardown_current(SessionShutdownReason::New, target_session_file)
             .await;
-        transition.confirm(Some(created));
-        if let Err(error) = setup_result {
-            self.finish_session_replacement(transition, None).await?;
-            return Err(AgentSessionRuntimeError::Extension(error));
+        self.create_and_apply(
+            cwd,
+            Arc::new(Mutex::new(session_manager)),
+            SessionStartEvent {
+                reason: SessionStartReason::New,
+                previous_session_file,
+            },
+            None,
+        )
+        .await?;
+        if let Some(setup) = options.setup {
+            let session = self.session();
+            setup(session.session_manager().clone())
+                .await
+                .map_err(AgentSessionRuntimeError::Extension)?;
+            session.refresh_context();
         }
-        self.finish_session_replacement(transition, options.with_session)
+        self.finish_session_replacement(options.with_session)
             .await?;
         Ok(SessionChange { cancelled: false })
     }
 
     async fn replace_for_fork(
         &self,
-        transition: &mut ConversationTransition<'_>,
         cwd: PathBuf,
         session_manager: SharedSession,
         previous_session_file: Option<PathBuf>,
     ) -> RuntimeResult<()> {
-        let target_session_file = session_manager
-            .lock()
-            .get_session_file()
-            .map(Path::to_owned);
-        let created = self
-            .create_runtime(
-                cwd,
-                session_manager,
-                SessionStartEvent {
-                    reason: SessionStartReason::Fork,
-                    previous_session_file,
-                },
-                None,
-            )
-            .await?;
-        self.teardown_current(SessionShutdownReason::Fork, target_session_file)
-            .await;
-        transition.confirm(Some(created));
-        Ok(())
+        self.create_and_apply(
+            cwd,
+            session_manager,
+            SessionStartEvent {
+                reason: SessionStartReason::Fork,
+                previous_session_file,
+            },
+            None,
+        )
+        .await
     }
 
     pub async fn fork(
         &self,
-        entry_id: &str,
-        options: Option<ForkOptions>,
-    ) -> RuntimeResult<ForkResult> {
-        let mut transition = self.begin_transition(None, ConversationChangeReason::Fork, false)?;
-        self.fork_accepted(&mut transition, entry_id, options).await
-    }
-
-    pub(crate) async fn fork_accepted(
-        &self,
-        transition: &mut ConversationTransition<'_>,
         entry_id: &str,
         options: Option<ForkOptions>,
     ) -> RuntimeResult<ForkResult> {
@@ -820,7 +526,7 @@ impl AgentSessionRuntime {
             });
         }
 
-        let session = transition.session.clone();
+        let session = self.session();
         let selected_entry = session
             .session_manager()
             .lock()
@@ -876,14 +582,16 @@ impl AgentSessionRuntime {
                     id: None,
                     parent_session: Some(current_session_file),
                 })?;
+                let target_session_file = session_manager.get_session_file().map(Path::to_owned);
+                self.teardown_current(SessionShutdownReason::Fork, target_session_file)
+                    .await;
                 self.replace_for_fork(
-                    transition,
                     cwd,
                     Arc::new(Mutex::new(session_manager)),
                     previous_session_file,
                 )
                 .await?;
-                self.finish_session_replacement(transition, options.with_session)
+                self.finish_session_replacement(options.with_session)
                     .await?;
                 return Ok(ForkResult {
                     cancelled: false,
@@ -912,15 +620,17 @@ impl AgentSessionRuntime {
                     "Failed to create forked session",
                 ));
             }
+            let target_session_file = session_manager.get_session_file().map(Path::to_owned);
             let session_cwd = session_manager.get_cwd().to_owned();
+            self.teardown_current(SessionShutdownReason::Fork, target_session_file)
+                .await;
             self.replace_for_fork(
-                transition,
                 session_cwd,
                 Arc::new(Mutex::new(session_manager)),
                 previous_session_file,
             )
             .await?;
-            self.finish_session_replacement(transition, options.with_session)
+            self.finish_session_replacement(options.with_session)
                 .await?;
             return Ok(ForkResult {
                 cancelled: false,
@@ -928,77 +638,36 @@ impl AgentSessionRuntime {
             });
         }
 
-        let entries = {
-            let manager = session.session_manager().lock();
-            manager
-                .get_header()
-                .into_iter()
-                .cloned()
-                .chain(manager.get_entries())
-                .collect()
-        };
-        let environment = self.environment_in(&cwd);
-        let mut session_manager = environment.session_storage().open_session(
-            &environment,
-            SessionSource::Memory {
-                options: StorageNewSessionOptions::default(),
-                entries,
-            },
-        )?;
+        let session_manager = session.session_manager().clone();
+        let target_session_file = session_manager
+            .lock()
+            .get_session_file()
+            .map(Path::to_owned);
+        self.teardown_current(SessionShutdownReason::Fork, target_session_file)
+            .await;
         match &target_leaf_id {
             None => {
-                session_manager.new_session(StorageNewSessionOptions {
-                    id: None,
-                    parent_session: previous_session_file.clone(),
-                })?;
+                session_manager
+                    .lock()
+                    .new_session(StorageNewSessionOptions {
+                        id: None,
+                        parent_session: previous_session_file.clone(),
+                    })?;
             }
             Some(target_leaf_id) => {
-                session_manager.create_branched_session(target_leaf_id)?;
+                session_manager
+                    .lock()
+                    .create_branched_session(target_leaf_id)?;
             }
         }
-        self.replace_for_fork(
-            transition,
-            cwd,
-            Arc::new(Mutex::new(session_manager)),
-            previous_session_file,
-        )
-        .await?;
-        self.finish_session_replacement(transition, options.with_session)
+        self.replace_for_fork(cwd, session_manager, previous_session_file)
+            .await?;
+        self.finish_session_replacement(options.with_session)
             .await?;
         Ok(ForkResult {
             cancelled: false,
             selected_text,
         })
-    }
-
-    pub(crate) async fn navigate_tree_accepted(
-        &self,
-        transition: &mut ConversationTransition<'_>,
-        target_id: &str,
-        options: NavigateTreeOptions,
-        from_extension: bool,
-    ) -> Result<NavigateTreeResult, String> {
-        {
-            let state = self.inner.state.lock();
-            if state.mutations > 0 || state.extension_commands > usize::from(from_extension) {
-                return Err(
-                    "Wait for the current response to finish before navigating the session tree."
-                        .to_owned(),
-                );
-            }
-        }
-        let session = transition.session.clone();
-        session
-            .navigate_tree_with_confirmation(
-                target_id,
-                options,
-                Some(&mut || {
-                    session.clear_queue();
-                    transition.confirm(None);
-                    transition.release();
-                }),
-            )
-            .await
     }
 
     /// Import a session JSONL file and switch runtime state to the imported session.
@@ -1012,8 +681,6 @@ impl AgentSessionRuntime {
         input_path: &Path,
         cwd_override: Option<&Path>,
     ) -> RuntimeResult<SessionChange> {
-        let mut transition =
-            self.begin_transition(None, ConversationChangeReason::SwitchSession, false)?;
         let resolved_path = resolve_path(input_path, &self.inner.environment)?;
         if !resolved_path.exists() {
             return Err(SessionImportFileNotFoundError {
@@ -1101,9 +768,8 @@ impl AgentSessionRuntime {
             .await?;
         self.teardown_current(SessionShutdownReason::Resume, target_session_file)
             .await;
-        transition.confirm(Some(created));
-        self.finish_session_replacement(&mut transition, None)
-            .await?;
+        self.apply_runtime(created);
+        self.finish_session_replacement(None).await?;
         Ok(SessionChange { cancelled: false })
     }
 

@@ -1,0 +1,200 @@
+{
+  "unit": "packages/schema/src/formats/typebox/",
+  "files": 35,
+  "fingerprint": "3462b498159577ad",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false
+  },
+  "cases": 4648,
+  "cases_hash": "3ecc0ac3d0f77e85",
+  "coverage": {
+    "lines": 1347,
+    "reached": 1209,
+    "files": [
+      {
+        "file": "packages/schema/src/formats/typebox/date.ts",
+        "lines": 38,
+        "reached": 32,
+        "missed": "32-34, 43-45"
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/date_time.ts",
+        "lines": 31,
+        "reached": 31,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/duration.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/email.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/hostname.ts",
+        "lines": 30,
+        "reached": 30,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idn_email.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idn_hostname.ts",
+        "lines": 31,
+        "reached": 31,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idna/format/bidi.ts",
+        "lines": 116,
+        "reached": 72,
+        "missed": "49-54, 65, 69, 71, 73, 94-127"
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idna/format/puny.ts",
+        "lines": 157,
+        "reached": 112,
+        "missed": "45-47, 71-112"
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idna/hostname.ts",
+        "lines": 33,
+        "reached": 33,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idna/idn-hostname.ts",
+        "lines": 63,
+        "reached": 63,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idna/index.ts",
+        "lines": 22,
+        "reached": 22,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idna/label/ascii.ts",
+        "lines": 31,
+        "reached": 31,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idna/label/puny.ts",
+        "lines": 44,
+        "reached": 29,
+        "missed": "38-52"
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idna/label/unicode.ts",
+        "lines": 113,
+        "reached": 96,
+        "missed": "93-94, 96-97, 99-101, 103-112"
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/idna/pattern/pattern.ts",
+        "lines": 98,
+        "reached": 98,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/ipv4.ts",
+        "lines": 28,
+        "reached": 28,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/ipv6.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/iri.ts",
+        "lines": 53,
+        "reached": 53,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/iri_reference.ts",
+        "lines": 32,
+        "reached": 32,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/json_pointer.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/json_pointer_uri_fragment.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/regex.ts",
+        "lines": 32,
+        "reached": 32,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/relative_json_pointer.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/time.ts",
+        "lines": 47,
+        "reached": 36,
+        "missed": "38, 40-42, 44-50"
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/uri.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/uri_reference.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/uri_template.ts",
+        "lines": 30,
+        "reached": 30,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/url.ts",
+        "lines": 28,
+        "reached": 28,
+        "missed": ""
+      },
+      {
+        "file": "packages/schema/src/formats/typebox/uuid.ts",
+        "lines": 29,
+        "reached": 29,
+        "missed": ""
+      }
+    ]
+  },
+  "generated": 4648,
+  "dropped": 0,
+  "inapplicable": 0
+}

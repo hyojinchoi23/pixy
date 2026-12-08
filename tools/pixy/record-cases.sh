@@ -4,16 +4,11 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 cd "$root"
 
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
-cases="$work/inputs.jsonl"
+cases="$(mktemp)"
+trap 'rm -f "$cases"' EXIT
 { node tools/pixy/cases/print-modes.mjs; node tools/pixy/cases/entry-edges.mjs; } >"$cases"
-node --input-type=module - "$work" <<'JS'
-import { stageRecording } from './tools/pixy/app-replay/stage.mjs';
-stageRecording(process.cwd(), process.argv[2]);
-JS
 
-tools/pixy/with-mock.sh rust-anything app record "$work" \
+tools/pixy/with-mock.sh rust-anything app record . \
 	--no-traps \
 	--normalize timestamps \
 	--normalize uuids \

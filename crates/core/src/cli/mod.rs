@@ -11,4 +11,3 @@ pub mod initial_message;
 pub mod list_models;
 pub mod project_trust;
 pub mod setup;
-pub mod tool_command;

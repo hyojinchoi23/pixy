@@ -2,24 +2,15 @@ pub mod execute;
 pub mod renderer;
 pub mod tool;
 
-#[cfg(test)]
-mod tests;
+use std::sync::Arc;
 
-use std::{path::PathBuf, sync::Arc};
+use serde_json::Value;
 
-use serde_json::{Value, json};
-
-use crate::core::{
-    extensions::{ExtensionAPI, ExtensionResult, ToolOptions},
-    settings_manager::effective_bash_settings,
-    settings_schema::ToolMode,
-    source_info::BUILTIN_PATH_PREFIX,
-    tools::ToolName,
-};
+use crate::core::extensions::{ExtensionAPI, ExtensionResult, ToolOptions};
 
 use execute::{CodemodeEnv, CodemodeWorkerLimiter};
 use tool::{
-    AppendEntry, CodemodeToolOptions, GuidelinesGetter, NamespaceGetter,
+    AppendEntry, CodemodeMode, CodemodeToolOptions, GuidelinesGetter, NamespaceGetter,
     create_codemode_tool_definition,
 };
 
@@ -27,11 +18,26 @@ use tool::{
 /// scripts as `models` and defaults to `true`; `limiter` is shared by every session that passes the same one.
 #[derive(Clone, Default)]
 pub struct CodemodeExtensionOptions {
+    pub mode: Option<CodemodeMode>,
     pub inline_budget: Option<usize>,
     pub models: Option<bool>,
     pub limiter: Option<Arc<CodemodeWorkerLimiter>>,
     pub docs_path: Option<String>,
     pub env: Option<CodemodeEnv>,
+}
+
+fn read_mode(extension_api: &ExtensionAPI) -> CodemodeMode {
+    let mode = extension_api.get_settings().ok().and_then(|settings| {
+        settings
+            .get("codemode")
+            .and_then(|codemode| codemode.get("mode"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
+    match mode.as_deref() {
+        Some("only") => CodemodeMode::Only,
+        _ => CodemodeMode::On,
+    }
 }
 
 fn read_inline_budget(extension_api: &ExtensionAPI) -> Option<usize> {
@@ -82,57 +88,24 @@ pub fn create_codemode_extension(
                     .collect()
             })
         };
+        let mode = options.mode;
         let inline_budget = options.inline_budget;
         let tool_options = CodemodeToolOptions {
             get_tool_namespace: Some(get_tool_namespace),
             get_tool_guidelines: Some(get_tool_guidelines),
-            has_builtin_read: Some({
-                let extension_api = extension_api.clone();
-                let read = ToolName::Read.as_str();
-                let source = PathBuf::from(format!("{BUILTIN_PATH_PREFIX}{read}"));
-                Arc::new(move || {
-                    extension_api.get_all_tools().is_ok_and(|tools| {
-                        tools.iter().any(|tool| {
-                            tool.definition.name() == read && tool.extension_path == source
-                        })
-                    })
-                })
-            }),
             models: options.models.unwrap_or(true),
             append_entry: Some(append_entry),
-            get_tool_mode: Some({
+            get_mode: Some({
                 let extension_api = extension_api.clone();
-                Arc::new(move || {
-                    extension_api
-                        .get_settings()
-                        .map(|settings| ToolMode::from_settings(&settings))
-                        .unwrap_or_default()
-                })
+                Arc::new(move || mode.unwrap_or_else(|| read_mode(&extension_api)))
             }),
             get_inline_budget: Some({
                 let extension_api = extension_api.clone();
                 Arc::new(move || inline_budget.or_else(|| read_inline_budget(&extension_api)))
             }),
-            get_experimental_settings: Some({
-                let extension_api = extension_api.clone();
-                Arc::new(move || {
-                    let mut settings = extension_api.get_settings().ok()?;
-                    let bash = effective_bash_settings(&settings).into_owned();
-                    let experimental = settings.remove("experimental");
-                    match experimental {
-                        Some(Value::Object(mut options)) if bash.is_object() => {
-                            options.insert("bash".to_owned(), bash);
-                            Some(Value::Object(options))
-                        }
-                        _ if bash.is_object() => Some(json!({"bash": bash})),
-                        other => other,
-                    }
-                })
-            }),
             docs_path: options.docs_path.clone(),
             limiter: options.limiter.clone().unwrap_or_default(),
             env: options.env.clone(),
-            repl: Arc::default(),
         };
         let mut definition = create_codemode_tool_definition(tool_options);
         definition.options = ToolOptions {

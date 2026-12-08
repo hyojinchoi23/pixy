@@ -51,7 +51,6 @@ const cases = [
 	{ name: "edge-auth-check-missing", args: ["auth", "check", "--provider", "nope"], env, files: agentFiles },
 	{ name: "edge-auth-check-args", args: ["auth", "check"], env, files: agentFiles },
 	{ name: "edge-auth-print-api-key", args: ["auth", "print-api-key", "--provider", "mock"], env, files: agentFiles },
-	{ name: "edge-auth-print-api-key-model-config", args: ["auth", "print-api-key", "--model", "mock/mock-1"], env, files: agentFiles },
 	{ name: "edge-auth-logout-unknown", args: ["auth", "logout", "zzz"], env, files: agentFiles },
 	{ name: "edge-mcp-list", args: ["mcp", "list", "--json"], env, files: agentFiles },
 	{ name: "edge-print-file-arg", args: ["--model", "mock/mock-1", "--no-session", "-p", "@note.txt", "run the check"], env, files: { ...agentFiles, "note.txt": "note body\n" } },

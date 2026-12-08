@@ -273,7 +273,7 @@ fn message_to_text(message: &Message) -> String {
                 .collect::<Vec<_>>()
                 .join("\n")
         }
-        Message::User(message) | Message::Developer(message) => content_to_text(&message.content),
+        Message::User(message) => content_to_text(&message.content),
         Message::Assistant(message) => assistant_content_to_text(&message.content),
         Message::ToolResult(message) => tool_result_to_text(message),
     }
@@ -283,7 +283,6 @@ fn role_of(message: &Message) -> &'static str {
     match message {
         Message::System(_) => "system",
         Message::User(_) => "user",
-        Message::Developer(_) => "developer",
         Message::Assistant(_) => "assistant",
         Message::ToolResult(_) => "toolResult",
     }

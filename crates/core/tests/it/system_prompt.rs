@@ -116,7 +116,7 @@ fn preserves_user_preamble_and_addendum_verbatim() {
     .unwrap();
 
     assert_eq!(
-        prompt.split_once("\n\n<environment>\n").unwrap().0,
+        prompt,
         format!("{preamble}\n\n<addendum>\n{addendum}\n</addendum>\n\n<cwd>\n{CWD}\n</cwd>")
     );
 }
@@ -359,14 +359,16 @@ fn rejects_invalid_and_reserved_custom_section_names() {
 }
 
 #[test]
-fn appends_custom_sections_after_environment_and_skips_empty_ones() {
+fn appends_custom_sections_after_cwd_and_skips_empty_ones() {
     let prompt = build_system_prompt(BuildSystemPromptOptions {
         sections: pairs(&[("mcp-servers", "servers"), ("empty", "")]),
         ..with_tools(&[])
     })
     .unwrap();
 
-    assert!(prompt.ends_with("</environment>\n\n<mcp-servers>\nservers\n</mcp-servers>"));
+    assert!(
+        prompt.ends_with("<cwd>\n/work/project\n</cwd>\n\n<mcp-servers>\nservers\n</mcp-servers>")
+    );
     assert!(!prompt.contains("<empty>"));
 }
 

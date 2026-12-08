@@ -50,7 +50,6 @@ mod scan_issues;
 mod shared;
 pub mod tool_definition_wrapper;
 pub mod truncate;
-mod webfetch;
 pub mod write;
 
 pub use bash::{
@@ -167,14 +166,14 @@ register_tools! {
     },
     Grep => {
         name: "grep",
-        default_active_order: Some(4),
+        default_active_order: None,
         read_only_order: Some(1),
         default_prompt_order: None,
         file_operation: None,
     },
     Find => {
         name: "find",
-        default_active_order: Some(5),
+        default_active_order: None,
         read_only_order: Some(2),
         default_prompt_order: None,
         file_operation: None,
@@ -183,13 +182,6 @@ register_tools! {
         name: "ls",
         default_active_order: None,
         read_only_order: Some(3),
-        default_prompt_order: None,
-        file_operation: None,
-    },
-    Webfetch => {
-        name: "webfetch",
-        default_active_order: Some(6),
-        read_only_order: None,
         default_prompt_order: None,
         file_operation: None,
     },
@@ -236,15 +228,9 @@ const fn tool_name_strings<const N: usize>(tools: [ToolName; N]) -> [&'static st
     names
 }
 
-const DEFAULT_ACTIVE_TOOLS: [ToolName; 7] = ordered_tools(ToolList::DefaultActive);
+const DEFAULT_ACTIVE_TOOLS: [ToolName; 4] = ordered_tools(ToolList::DefaultActive);
 const READ_ONLY_TOOLS: [ToolName; 4] = ordered_tools(ToolList::ReadOnly);
-pub(crate) const DEFAULT_ACTIVE_TOOL_NAMES: [&str; 7] = tool_name_strings(DEFAULT_ACTIVE_TOOLS);
-pub(crate) const DEFAULT_DIRECT_TOOL_NAMES: [&str; 4] = tool_name_strings([
-    ToolName::Read,
-    ToolName::Bash,
-    ToolName::Edit,
-    ToolName::Write,
-]);
+pub(crate) const DEFAULT_ACTIVE_TOOL_NAMES: [&str; 4] = tool_name_strings(DEFAULT_ACTIVE_TOOLS);
 pub(crate) const DEFAULT_PROMPT_TOOL_NAMES: [&str; 4] =
     tool_name_strings(ordered_tools(ToolList::DefaultPrompt));
 
@@ -270,10 +256,6 @@ impl ToolName {
             .into_iter()
             .find(|tool| tool.as_str() == name)
     }
-}
-
-pub(crate) fn is_command_shell_tool(name: &str) -> bool {
-    name == ToolName::Bash.as_str() || name == ToolName::Powershell.as_str()
 }
 
 #[derive(Clone, Debug, Default)]
@@ -310,7 +292,6 @@ pub fn create_tool_definition(name: ToolName, options: &ToolsOptions) -> ToolDef
         ToolName::Grep => create_grep_tool_definition(options.grep.as_ref()),
         ToolName::Find => create_find_tool_definition(options.find.as_ref()),
         ToolName::Ls => create_ls_tool_definition(options.ls.as_ref()),
-        ToolName::Webfetch => webfetch::create_webfetch_tool_definition(),
     }
 }
 

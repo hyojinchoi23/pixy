@@ -18,10 +18,7 @@ use pixy_core::core::{
 };
 use serde_json::{Value, json};
 
-use crate::{
-    agent_session_compaction::settings,
-    session_support::{HarnessOptions, create_harness, factory, text_result, text_tool},
-};
+use crate::session_support::{HarnessOptions, create_harness, factory, text_result, text_tool};
 
 fn declaration(name: &str, description: &str) -> Tool {
     Tool {
@@ -136,11 +133,7 @@ async fn sends_default_builtin_tools_to_the_model_in_order() {
         .await
         .unwrap();
 
-    let tools = request_tools.lock();
-    assert!(
-        matches!(tools.as_slice(), [tool] if tool == "bash" || cfg!(windows) && tool == "powershell"),
-        "{tools:?}"
-    );
+    assert_eq!(*request_tools.lock(), ["read", "bash", "edit", "write"]);
 }
 
 #[tokio::test]
@@ -329,7 +322,7 @@ async fn leaves_results_without_nested_calls_unchanged() {
 }
 
 #[tokio::test]
-async fn selects_shell_by_default_and_tool_search_when_named() {
+async fn registers_codemode_and_tool_search_inactive_until_they_are_named() {
     use pixy_core::extensions::{
         codemode::create_codemode_extension, tool_search::create_tool_search_extension,
     };
@@ -354,17 +347,15 @@ async fn selects_shell_by_default_and_tool_search_when_named() {
         .collect();
     assert!(all.iter().any(|name| name == "codemode"), "{all:?}");
     assert!(all.iter().any(|name| name == "tool_search"), "{all:?}");
-    let tools = plain.session.get_active_tool_names();
-    assert!(
-        matches!(tools.as_slice(), [tool] if tool == "bash" || cfg!(windows) && tool == "powershell"),
-        "{tools:?}"
+    assert_eq!(
+        plain.session.get_active_tool_names(),
+        ["read", "bash", "edit", "write"]
     );
 
     let allowed = create_harness(HarnessOptions {
         allowed_tool_names: Some(vec!["read".into(), "codemode".into()]),
         extension_factories: factories(),
         uses_default_tools: true,
-        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;

@@ -7,7 +7,6 @@ use futures::future::BoxFuture;
 use indexmap::IndexMap;
 use pixy_ai::{
     auth::{
-        context::EnvContext,
         credential_store::InMemoryCredentialStore,
         types::{
             ApiKeyCredential, AuthOperationOptions, Credential, CredentialStore, OAuthCredential,
@@ -244,42 +243,24 @@ fn exposes_jev_only_through_classifier_catalog_accessors() {
     );
 }
 
-async fn routes_jev(provider: &str, id: &str, url: &str, context_window: i64) {
+async fn routes_jev(provider: &str, id: &str, url: &str) {
     let models = builtin_models(CreateModelsOptions::default());
     let jev = classifier_of(&models, provider, id);
     assert_eq!(jev.api, "typesafe-system-one");
-    assert_eq!(jev.context_window, context_window);
+    assert_eq!(jev.context_window, 32000);
     assert!(models.get_model(provider, id).is_none());
 
-    let (context, state) = if provider == "opencode" {
-        (
-            context_with_image(),
-            json!([
-                {"type": "image_url", "image_url": {"url": "data:image/png;base64,aW1hZ2U="}},
-                {"text": "yes"},
-            ]),
-        )
-    } else {
-        (context(), json!({"text": "yes"}))
-    };
     let script =
         json_script(json!({"model": id, "answers": {"approved": {"type": "noul", "noul": 0.8}}}));
     let result = models
-        .classify(jev, context, options_with(Some("secret"), &script))
+        .classify(jev, context(), options_with(Some("secret"), &script))
         .await;
 
     let requests = script.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].url, url);
     assert_eq!(requests[0].body["model"], id);
-    assert_eq!(requests[0].body["state"], state);
-    if provider == "opencode" {
-        assert!(
-            !requests[0]
-                .headers
-                .contains_key("typesafe-danger-zone-images")
-        );
-    }
+    assert_eq!(requests[0].body["state"], json!({"text": "yes"}));
     assert_eq!(requests[0].headers["authorization"], "Bearer secret");
     assert_eq!(result.stop_reason, OneShotStopReason::Stop);
     assert_eq!(
@@ -294,7 +275,6 @@ async fn routes_vercel_ai_gateway_jev_to_its_type_safe_compatible_endpoint() {
         "vercel-ai-gateway",
         "typesafe-ai/jev",
         "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-        32000,
     )
     .await;
 }
@@ -305,7 +285,6 @@ async fn routes_opencode_jev_to_its_type_safe_compatible_endpoint() {
         "opencode",
         "jev-1.13",
         "https://opencode.ai/inference/systemone/v1/systemone",
-        64000,
     )
     .await;
 }
@@ -316,85 +295,6 @@ async fn routes_opencode_free_jev_to_its_type_safe_compatible_endpoint() {
         "opencode",
         "jev-1.13-free",
         "https://opencode.ai/inference/systemone/v1/systemone",
-        64000,
-    )
-    .await;
-}
-
-async fn routes_system_one_images(provider: &str, id: &str, env_var: &'static str, url: &str) {
-    let models = builtin_models(CreateModelsOptions {
-        auth_context: Some(Arc::new(EnvContext::new(
-            move |name: &str| (name == env_var).then(|| "test-key".to_owned()),
-            None,
-        ))),
-        ..Default::default()
-    });
-    let classifier = classifier_of(&models, provider, id);
-    let classifiers = models
-        .get_available_of_type(
-            ModelType::Classifier,
-            Some(provider),
-            AuthOperationOptions::default(),
-        )
-        .await
-        .expect("available classifiers");
-    assert!(classifiers.iter().any(|model| model.id() == id));
-    let chat = models
-        .get_available(Some(provider), AuthOperationOptions::default())
-        .await
-        .expect("available chat models");
-    assert!(!chat.is_empty());
-    assert!(chat.iter().all(|model| {
-        classifiers
-            .iter()
-            .all(|classifier| classifier.id() != model.id)
-    }));
-
-    let script = json_script(json!({"answers": {"approved": {"type": "noul", "noul": 0.8}}}));
-    let result = models
-        .classify(
-            classifier,
-            context_with_image(),
-            options_with(None, &script),
-        )
-        .await;
-
-    let requests = script.requests();
-    assert_eq!(requests.len(), 1, "{:?}", result.error_message);
-    let request = &requests[0];
-    assert_eq!(request.url, url);
-    assert_eq!(request.headers["authorization"], "Bearer test-key");
-    assert!(!request.headers.contains_key("typesafe-danger-zone-images"));
-    assert_eq!(request.body["model"], id);
-    assert_eq!(
-        request.body["state"],
-        json!([
-            {"type": "image_url", "image_url": {"url": "data:image/png;base64,aW1hZ2U="}},
-            {"text": "yes"},
-        ])
-    );
-    assert_eq!(result.stop_reason, OneShotStopReason::Stop);
-    assert_eq!(result.answers, approved(0.8));
-}
-
-#[tokio::test]
-async fn routes_baseten_elephant_to_its_system_one_endpoint_with_images() {
-    routes_system_one_images(
-        "baseten",
-        "decision-models/baseten-elephant-9b-latest",
-        "BASETEN_API_KEY",
-        "https://inference.baseten.co/v1/systemone",
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn routes_opencode_go_jev_to_its_system_one_endpoint_with_images() {
-    routes_system_one_images(
-        "opencode-go",
-        "jev-1.14",
-        "OPENCODE_API_KEY",
-        "https://opencode.ai/inference/go/systemone/v1/systemone",
     )
     .await;
 }

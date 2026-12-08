@@ -448,21 +448,6 @@ async fn ignores_settled_parallel_tool_updates_while_peer_runs() {
 }
 
 #[test]
-fn replacing_the_selected_model_requires_the_expected_one() {
-    let agent = new_agent(unused(), AgentInitialState::default());
-    let old = model_named("old");
-    let chosen = model_named("chosen");
-    assert!(!agent.replace_selected_model(&old, model_named("refreshed")));
-    agent.set_model(old.clone());
-    agent.set_model(chosen.clone());
-    assert!(!agent.replace_selected_model(&old, model_named("refreshed")));
-    assert!(Arc::ptr_eq(&agent.selected_model().unwrap(), &chosen));
-    let refreshed = model_named("chosen");
-    assert!(agent.replace_selected_model(&chosen, refreshed.clone()));
-    assert!(Arc::ptr_eq(&agent.selected_model().unwrap(), &refreshed));
-}
-
-#[test]
 fn state_mutators_copy_top_level_collections() {
     let agent = new_agent(unused(), AgentInitialState::default());
     let model = model_named("new");

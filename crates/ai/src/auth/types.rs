@@ -303,19 +303,6 @@ impl AuthError {
         }
     }
 
-    pub fn for_request(kind: RequestAuthErrorKind, provider: &str) -> Self {
-        let message = match kind {
-            RequestAuthErrorKind::MissingResolvedKey => {
-                "authHeader requires a resolved API key".to_owned()
-            }
-            RequestAuthErrorKind::ProviderNotConfigured => {
-                format!("Provider is not configured: {provider}")
-            }
-            RequestAuthErrorKind::UnknownProvider => format!("Unknown provider: {provider}"),
-        };
-        Self::new(AuthErrorKind::Request(kind), message)
-    }
-
     pub fn with_cause(
         kind: AuthErrorKind,
         message: impl Into<String>,

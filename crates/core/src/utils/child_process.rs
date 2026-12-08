@@ -2,7 +2,7 @@ use std::{io, process::ExitStatus, time::Duration};
 
 use tokio::{process::Child, sync::mpsc::UnboundedReceiver, time::Instant};
 
-pub(crate) const EXIT_STDIO_GRACE: Duration = Duration::from_millis(100);
+const EXIT_STDIO_GRACE: Duration = Duration::from_millis(100);
 
 /// Activity on a child's output pipes, reported by whoever reads them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,28 +38,17 @@ pub async fn wait_for_child_exit(
     activity: &mut UnboundedReceiver<StdioActivity>,
     has_stdout: bool,
     has_stderr: bool,
-    on_exit: impl FnMut(),
-) -> io::Result<ExitStatus> {
-    wait_for_exit_and_stdio(child.wait(), activity, has_stdout, has_stderr, on_exit).await
-}
-
-pub(crate) async fn wait_for_exit_and_stdio<T>(
-    wait: impl Future<Output = io::Result<T>>,
-    activity: &mut UnboundedReceiver<StdioActivity>,
-    has_stdout: bool,
-    has_stderr: bool,
     mut on_exit: impl FnMut(),
-) -> io::Result<T> {
-    tokio::pin!(wait);
+) -> io::Result<ExitStatus> {
     let mut stdout_ended = !has_stdout;
     let mut stderr_ended = !has_stderr;
-    let mut exit = None;
+    let mut exit: Option<ExitStatus> = None;
     let mut idle_deadline: Option<Instant> = None;
     let mut activity_open = true;
     loop {
-        if stdout_ended
+        if let Some(status) = exit
+            && stdout_ended
             && stderr_ended
-            && let Some(status) = exit.take()
         {
             return Ok(status);
         }
@@ -70,7 +59,7 @@ pub(crate) async fn wait_for_exit_and_stdio<T>(
             }
         };
         tokio::select! {
-            status = &mut wait, if exit.is_none() => {
+            status = child.wait(), if exit.is_none() => {
                 let status = status?;
                 exit = Some(status);
                 on_exit();

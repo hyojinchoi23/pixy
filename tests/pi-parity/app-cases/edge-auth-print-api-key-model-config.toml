@@ -1,8 +1,0 @@
-bin.name = "pixy"
-args = ["auth", "print-api-key", "--model", "mock/mock-1"]
-env.add.HOME = "home"
-env.add.PIXY_CODING_AGENT_DIR = "home/.pixy/agent"
-env.add.USERPROFILE = "home"
-status.code = 0
-fs.sandbox = true
-fs.base = "edge-auth-print-api-key-model-config.in"

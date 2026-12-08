@@ -59,8 +59,6 @@ struct ExtensionSkill {
 
 const COMPACTION_IN_PROGRESS: &str = "Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.";
 
-const RETIRED: &str = "This session has been replaced.";
-
 const NOT_QUEUEABLE: &str = "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.";
 
 fn preflight(options: &PromptOptions, disposition: PromptDisposition) {
@@ -75,7 +73,6 @@ fn user_message(text: &str, images: &[ImageContent]) -> AgentMessage {
     AgentMessage::Llm(Message::User(Arc::new(UserMessage {
         content: Content::Blocks(blocks),
         timestamp: now_ms(),
-        host_context: false,
     })))
 }
 
@@ -88,9 +85,6 @@ impl PreflightGuard {
     fn reserve(inner: &Arc<Inner>) -> SessionResult<Self> {
         {
             let mut state = inner.state.lock();
-            if state.retired {
-                return Err(RETIRED.to_owned());
-            }
             if state.manual_compaction_cancel.is_some() || state.branch_summary_cancel.is_some() {
                 return Err(COMPACTION_IN_PROGRESS.to_owned());
             }
@@ -109,15 +103,12 @@ impl PreflightGuard {
         }
     }
 
-    fn promote_to_run(&mut self) -> SessionResult<bool> {
+    fn promote_to_run(&mut self) -> bool {
         if !self.held {
-            return Ok(false);
+            return false;
         }
         let promoted = {
             let mut state = self.inner.state.lock();
-            if state.retired {
-                return Err(RETIRED.to_owned());
-            }
             state.prompt_preflight_count -= 1;
             if state.is_agent_run_active {
                 false
@@ -131,7 +122,7 @@ impl PreflightGuard {
         if !promoted {
             self.inner.resolve_idle_wait_if_idle();
         }
-        Ok(promoted)
+        promoted
     }
 }
 
@@ -163,15 +154,6 @@ impl Drop for RunStartGuard {
 }
 
 impl AgentSession {
-    pub(crate) fn is_extension_command(&self, text: &str) -> bool {
-        text.strip_prefix('/').is_some_and(|rest| {
-            self.inner
-                .runner()
-                .get_command(rest.split(' ').next().unwrap_or_default())
-                .is_some()
-        })
-    }
-
     pub fn prompt<'a>(
         &'a self,
         text: &'a str,
@@ -184,9 +166,6 @@ impl AgentSession {
         let inner = &self.inner;
         {
             let mut state = inner.state.lock();
-            if state.retired {
-                return Err(RETIRED.to_owned());
-            }
             if state.is_emitting_agent_settled {
                 let text = text.to_owned();
                 state
@@ -219,7 +198,7 @@ impl AgentSession {
             preflight_guard.release();
             return Err(error);
         }
-        if !preflight_guard.promote_to_run()? {
+        if !preflight_guard.promote_to_run() {
             return inner.queue_prompt(prepared.0, prepared.1, &options);
         }
         let started = options.clone();
@@ -402,29 +381,14 @@ impl Inner {
         let Some(command) = self.runner().get_command(name) else {
             return false;
         };
-        let runner = self.runner();
-        let ctx = runner.create_command_context();
-        let listener = self.state.lock().extension_error_listener.clone();
+        let ctx = self.runner().create_command_context();
         let handler = command.command.options.handler.clone();
         if let Err(error) = handler((args.to_owned(), ctx)).await {
-            let error = ExtensionError {
+            self.runner().emit_error(ExtensionError {
                 extension_path: PathBuf::from(format!("command:{name}")),
                 event: "command".into(),
                 error,
-            };
-            let origin_listener = listener.filter(|listener| {
-                let state = self.state.lock();
-                state.retired
-                    || state
-                        .extension_error_listener
-                        .as_ref()
-                        .is_some_and(|current| !Arc::ptr_eq(listener, current))
             });
-            if let Some(listener) = origin_listener {
-                listener(&error);
-            } else {
-                runner.emit_error(error);
-            }
         }
         true
     }
@@ -637,7 +601,6 @@ impl Inner {
         let replacement = AgentMessage::Llm(Message::User(Arc::new(UserMessage {
             content: Content::Blocks(content),
             timestamp: user.timestamp,
-            host_context: false,
         })));
         self.state
             .lock()
@@ -673,9 +636,6 @@ impl Inner {
         let Some((text, images)) = processed else {
             return Ok(QueuedInputDisposition::Handled);
         };
-        if self.state.lock().retired {
-            return Err(RETIRED.to_owned());
-        }
         let expanded = self.expand_templates(&self.expand_skill_command(&text));
         match behavior {
             StreamingBehavior::Steer => self.queue_steer(&expanded, images.as_deref()),
@@ -813,7 +773,6 @@ impl Inner {
             })
             .collect();
         NormalizedBuildSystemPromptOptions {
-            host_context: base.host_context,
             custom_prompt: edited.custom_prompt,
             force_system_prompt: edited.force_system_prompt,
             selected_tools: edited.selected_tools,
@@ -907,18 +866,11 @@ impl Inner {
             }
         }
         let update = self.prepare_prompt_and_tool_loadout(&mut options, None)?;
-        let mut head = Vec::from_iter(update);
-        if options.host_context {
-            let history = self
-                .session_manager
-                .lock()
-                .build_session_projection()
-                .messages;
-            head.extend(self.host_context_updates(&options, &history)?);
-        }
         self.state.lock().run_system_prompt_options = Some(options);
-        head.append(&mut messages);
-        Ok(head)
+        if let Some(update) = update {
+            messages.insert(0, update);
+        }
+        Ok(messages)
     }
 
     pub(super) async fn start_run(

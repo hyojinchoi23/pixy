@@ -1,7 +1,4 @@
-use std::{
-    path::PathBuf,
-    sync::{Arc, Weak},
-};
+use std::{path::PathBuf, sync::Arc};
 
 use futures::future::BoxFuture;
 use pixy_identity::{PROMPT_SESSION_ENVIRONMENT, TEMP_POWERSHELL_PREFIX};
@@ -10,18 +7,11 @@ use super::{
     SystemPromptContribution,
     bash::{
         BashExecError, BashOperations, BashToolOptions, ExecOptions, ExecOutcome,
-        LocalShellOperations, ShellToolConfig, shell_tool_definition,
+        LocalShellOperations, ShellToolConfig, create_shell_tool_definition,
     },
 };
 use crate::{
-    core::{
-        agent_session::{
-            bash_commands::BashCommands,
-            shell_tasks::{ShellTaskProcess, ShellTasks},
-        },
-        extensions::types::ToolDefinition,
-        session_environment::SessionEnvironment,
-    },
+    core::{extensions::types::ToolDefinition, session_environment::SessionEnvironment},
     utils::{
         platform::HostPlatform,
         shell::{
@@ -112,36 +102,6 @@ impl LocalPowerShellOperations {
     }
 }
 
-impl LocalPowerShellOperations {
-    async fn run(
-        self,
-        command: String,
-        cwd: PathBuf,
-        options: ExecOptions,
-        process: Option<Arc<ShellTaskProcess>>,
-    ) -> Result<ExecOutcome, BashExecError> {
-        let shell_config = (self.resolve_shell_config)(&self.environment)
-            .map_err(|error| BashExecError::Failed(error.0))?;
-        let command = power_shell_command(&shell_config.shell, &command);
-        let operations = LocalShellOperations::new(
-            "PowerShell",
-            self.environment,
-            Arc::new(move |_| Ok(shell_config.clone())),
-        )
-        .with_platform(self.platform)
-        .with_process_control(self.process_control)
-        .with_detached_children(self.detached_children);
-        match process {
-            Some(process) => {
-                operations
-                    .exec_with_task_process(command, cwd, options, process)
-                    .await
-            }
-            None => operations.exec(command, cwd, options).await,
-        }
-    }
-}
-
 impl BashOperations for LocalPowerShellOperations {
     fn exec(
         &self,
@@ -149,17 +109,21 @@ impl BashOperations for LocalPowerShellOperations {
         cwd: PathBuf,
         options: ExecOptions,
     ) -> BoxFuture<'static, Result<ExecOutcome, BashExecError>> {
-        Box::pin(self.clone().run(command, cwd, options, None))
-    }
-
-    fn exec_with_task_process(
-        &self,
-        command: String,
-        cwd: PathBuf,
-        options: ExecOptions,
-        process: Arc<ShellTaskProcess>,
-    ) -> BoxFuture<'static, Result<ExecOutcome, BashExecError>> {
-        Box::pin(self.clone().run(command, cwd, options, Some(process)))
+        let this = self.clone();
+        Box::pin(async move {
+            let shell_config = (this.resolve_shell_config)(&this.environment)
+                .map_err(|error| BashExecError::Failed(error.0))?;
+            let command = power_shell_command(&shell_config.shell, &command);
+            let operations = LocalShellOperations::new(
+                "PowerShell",
+                this.environment.clone(),
+                Arc::new(move |_| Ok(shell_config.clone())),
+            )
+            .with_platform(this.platform)
+            .with_process_control(this.process_control.clone())
+            .with_detached_children(this.detached_children.clone());
+            operations.exec(command, cwd, options).await
+        })
     }
 }
 
@@ -177,15 +141,7 @@ fn local_power_shell_operations(
 pub fn create_power_shell_tool_definition(
     options: Option<&PowerShellToolOptions>,
 ) -> ToolDefinition {
-    power_shell_tool_definition(options, None, Weak::new())
-}
-
-pub(crate) fn power_shell_tool_definition(
-    options: Option<&PowerShellToolOptions>,
-    commands: Option<Arc<BashCommands>>,
-    tasks: Weak<ShellTasks>,
-) -> ToolDefinition {
-    shell_tool_definition(
+    create_shell_tool_definition(
         &ShellToolConfig {
             name: "powershell",
             label: "powershell",
@@ -195,7 +151,5 @@ pub(crate) fn power_shell_tool_definition(
             local_operations: local_power_shell_operations,
         },
         options,
-        commands,
-        tasks,
     )
 }

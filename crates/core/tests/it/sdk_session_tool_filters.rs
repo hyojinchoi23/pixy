@@ -220,7 +220,6 @@ async fn keeps_extension_tools_active_when_built_in_defaults_are_disabled() {
             "ls",
             "powershell",
             "read",
-            "webfetch",
             "write"
         ]
     );

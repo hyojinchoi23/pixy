@@ -7,7 +7,7 @@ use std::{
 use indexmap::IndexMap;
 use parking_lot::{Mutex, RwLock};
 use pixy_agent::types::{AgentTool, AgentToolCallOutcome, AgentToolUpdateCallback, AsyncCallback};
-use pixy_ai::types::{Model, ThinkingLevel, Usage};
+use pixy_ai::types::{Model, ThinkingLevel};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -27,7 +27,6 @@ pub(crate) type Getter<T> = Arc<dyn Fn() -> T + Send + Sync>;
 pub(crate) type Action<T> = Arc<dyn Fn(T) + Send + Sync>;
 pub type AppendEntryAction =
     Arc<dyn Fn((String, Option<Value>)) -> Result<(), String> + Send + Sync>;
-pub type AppendUsageAction = Arc<dyn Fn(UsageRecord) -> ExtensionResult<()> + Send + Sync>;
 pub(crate) type Shutdown = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -292,21 +291,11 @@ pub struct SlashCommandInfo {
     pub source: String,
 }
 
-#[derive(serde::Deserialize)]
-pub struct UsageRecord {
-    pub kind: String,
-    pub provider: String,
-    pub model: String,
-    pub usage: Usage,
-    pub note: Option<String>,
-}
-
 #[derive(Default)]
 pub struct ExtensionActions {
     pub send_message: Option<Action<(CustomMessage, SendMessageOptions)>>,
     pub send_user_message: Option<Action<(MessageContent, SendUserMessageOptions)>>,
     pub append_entry: Option<AppendEntryAction>,
-    pub append_usage: Option<AppendUsageAction>,
     pub set_session_name: Option<Action<String>>,
     pub get_session_name: Option<Getter<Option<String>>>,
     pub set_label: Option<Action<(String, Option<String>)>>,
@@ -379,7 +368,6 @@ pub struct ExtensionContextActions {
     pub set_system_prompt_options: Option<Action<SystemPromptOptions>>,
     pub execute_tool: Option<AsyncCallback<NestedToolRequest, AgentToolCallOutcome>>,
     pub get_callable_tools: Option<Getter<Vec<Arc<AgentTool>>>>,
-    pub get_declared_tool_names: Option<Getter<std::collections::HashSet<String>>>,
 }
 
 #[derive(Default)]

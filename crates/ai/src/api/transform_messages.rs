@@ -12,18 +12,6 @@ use crate::{
     utils::{event_stream::now_ms, hash::short_hash},
 };
 
-pub(super) fn developer_message_role(
-    host_context: bool,
-    instruction_role: &'static str,
-    supports_mid_convo: bool,
-) -> &'static str {
-    if host_context && (!supports_mid_convo || instruction_role != "developer") {
-        "user"
-    } else {
-        instruction_role
-    }
-}
-
 fn normalize_tool_call_id(id: &str, plain_id_limit: Option<usize>) -> String {
     fn sanitize(text: &str) -> String {
         text.encode_utf16()
@@ -220,11 +208,6 @@ pub(super) fn transform_messages_with(
             }
             Message::System(_) if pending.is_some() => held_systems.push(message.clone()),
             Message::System(_) => result.push(message.clone()),
-            Message::Developer(_) => {
-                close_pending(&mut result, pending.take(), &existing, &mut held_systems);
-                existing.clear();
-                result.push(message.clone());
-            }
             Message::User(message) => {
                 close_pending(&mut result, pending.take(), &existing, &mut held_systems);
                 existing.clear();

@@ -148,7 +148,7 @@ async fn defaults_unknown_open_ai_compatible_endpoints_to_non_strict_tools() {
 
 #[tokio::test]
 async fn preserves_strict_tools_for_capable_built_in_chat_completions_models() {
-    let model = builtin("deepseek", "deepseek-v4-pro");
+    let model = builtin("groq", "openai/gpt-oss-20b");
     assert_eq!(model_value(&model)["compat"]["supportsStrictMode"], true);
     let params = params(
         &model,
@@ -165,19 +165,6 @@ async fn preserves_strict_tools_for_capable_built_in_chat_completions_models() {
 }
 
 #[tokio::test]
-async fn sends_non_strict_tools_to_groq() {
-    let params = params(
-        &builtin("groq", "openai/gpt-oss-20b"),
-        with_tools("Call ping", vec![strict_tool()]),
-        json!({}),
-    )
-    .await;
-    let function = &params["tools"][0]["function"];
-    assert!(function.get("strict").is_none());
-    assert_eq!(function["parameters"]["required"], json!(["required"]));
-}
-
-#[tokio::test]
 async fn keeps_normal_reasoning_effort_for_groq_models_without_compat_mapping() {
     let params = params(
         &builtin("groq", "openai/gpt-oss-20b"),
@@ -186,45 +173,6 @@ async fn keeps_normal_reasoning_effort_for_groq_models_without_compat_mapping() 
     )
     .await;
     assert_eq!(params["reasoning_effort"], "medium");
-}
-
-#[tokio::test]
-async fn sends_later_system_messages_in_place_for_deepseek_flash_but_not_v4_pro() {
-    let context = pixy_ai::utils::transcript::normalize_context(
-        serde_json::from_value(json!({
-            "systemPrompt": "first",
-            "messages": [
-                {"role": "user", "content": "hi", "timestamp": 1},
-                {"role": "system", "content": "second", "timestamp": 2},
-                {"role": "user", "content": "again", "timestamp": 3}
-            ],
-        }))
-        .expect("context"),
-    );
-    let flash = params(
-        &builtin("deepseek", "deepseek-flash"),
-        context.clone(),
-        json!({}),
-    )
-    .await;
-    let pro = params(&builtin("deepseek", "deepseek-v4-pro"), context, json!({})).await;
-    assert_eq!(
-        flash["messages"],
-        json!([
-            {"role": "system", "content": "first"},
-            {"role": "user", "content": "hi"},
-            {"role": "system", "content": "second"},
-            {"role": "user", "content": "again"},
-        ])
-    );
-    assert_eq!(
-        pro["messages"],
-        json!([
-            {"role": "system", "content": "first\n\nsecond"},
-            {"role": "user", "content": "hi"},
-            {"role": "user", "content": "again"},
-        ])
-    );
 }
 
 #[tokio::test]

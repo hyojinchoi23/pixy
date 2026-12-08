@@ -40,13 +40,6 @@ const checks = {
     const build = "'" + realpathSync(binary).replaceAll("'", "'\\''") + "'";
     runAppCheck('replay', ['--build', build], { ...process.env, MOCK_LLM_MODE: 'pixy' }, true);
   },
-  'default-tools': () => {
-    const result = spawnSync(process.execPath, [
-      fileURLToPath(new URL('./default-tools.mjs', import.meta.url)), realpathSync(binary),
-    ], { cwd: root, stdio: 'inherit' });
-    if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`default-tools check exited with ${result.signal ?? result.status}`);
-  },
 };
 
 try {

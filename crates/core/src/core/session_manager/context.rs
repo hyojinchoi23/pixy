@@ -5,12 +5,9 @@ use std::{
 
 use serde_json::{Value, json};
 
-use crate::core::{
-    host_context::HOST_CONTEXT_ROLE,
-    messages::{
-        AgentMessage, create_branch_summary_message, create_compaction_summary_message,
-        create_custom_message, nonempty, text_block,
-    },
+use crate::core::messages::{
+    AgentMessage, create_branch_summary_message, create_compaction_summary_message,
+    create_custom_message, nonempty, text_block,
 };
 
 use super::{SessionEntry, SessionError, SessionResult};
@@ -155,20 +152,11 @@ pub fn session_entry_to_context_messages(entry: &SessionEntry) -> Vec<AgentMessa
                 &entry["tokensBefore"],
                 timestamp,
             );
-            let system = (!entry["systemMessage"].is_null())
-                .then(|| AgentMessage::from_entry(entry, "systemMessage"));
-            system
-                .into_iter()
-                .chain(
-                    entry["hostContext"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .cloned()
-                        .map(AgentMessage::new),
-                )
-                .chain(std::iter::once(summary))
-                .collect()
+            if entry["systemMessage"].is_null() {
+                vec![summary]
+            } else {
+                vec![AgentMessage::from_entry(entry, "systemMessage"), summary]
+            }
         }
         _ => vec![],
     }
@@ -192,13 +180,10 @@ pub(super) fn compact_path(mut path: Vec<SessionEntry>) -> Vec<SessionEntry> {
         .unwrap_or(compaction_index);
     let mut context = Vec::with_capacity(path.len() - first_kept);
     context.push(Arc::clone(compaction));
-    context.extend(path.drain(first_kept..compaction_index).filter(|entry| {
-        !(entry["type"] == "message"
-            && matches!(
-                entry["message"]["role"].as_str(),
-                Some("system" | HOST_CONTEXT_ROLE)
-            ))
-    }));
+    context.extend(
+        path.drain(first_kept..compaction_index)
+            .filter(|entry| !(entry["type"] == "message" && entry["message"]["role"] == "system")),
+    );
     context.extend(path.drain(first_kept + 1..));
     context
 }

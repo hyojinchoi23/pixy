@@ -1,19 +1,15 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { setImmediate as drainEvents } from "node:timers/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { agentLoop, agentLoopContinue } from "../../../../packages/agent/dist/agent-loop.js";
+import { createAssistantMessageEventStream } from "../../../../packages/ai/dist/utils/event-stream.js";
 import { normalizeRun } from "./normalize.mjs";
-import { referenceOutput } from "../reference.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
 const scenarioDir = join(here, "scenarios");
-const outDir = referenceOutput();
-const upstreamRoot = resolve(process.env.PI_UPSTREAM_ROOT ?? root);
-const [{ agentLoop, agentLoopContinue }, { createAssistantMessageEventStream }] = await Promise.all([
-	import(pathToFileURL(join(upstreamRoot, "packages", "agent", "dist", "agent-loop.js")).href),
-	import(pathToFileURL(join(upstreamRoot, "packages", "ai", "dist", "utils", "event-stream.js")).href),
-]);
+const outDir = resolve(process.argv[2] ?? join(root, "rust", "diff-cases", "agent-loop"));
 const timestamp = 1_700_000_000_000;
 const llmRoles = new Set(["system", "user", "assistant", "toolResult"]);
 
@@ -199,10 +195,10 @@ async function runScenario(scenario) {
 }
 
 mkdirSync(outDir, { recursive: true });
-const prefix = process.argv[3];
+const only = process.argv[3];
 for (const file of readdirSync(scenarioDir).filter((file) => file.endsWith(".json")).sort()) {
 	const scenario = JSON.parse(readFileSync(join(scenarioDir, file), "utf8"));
-	if (prefix && !scenario.name.startsWith(prefix)) continue;
+	if (only && scenario.name !== only) continue;
 	const output = await runScenario(scenario);
 	writeFileSync(join(outDir, `${scenario.name}.json`), `${JSON.stringify(output, null, 2)}\n`);
 	const lastMessage = output.messages?.at(-1);

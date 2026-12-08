@@ -16,7 +16,7 @@ use crate::core::{
         ContextFile, LoadExtensionsResult, PromptsResult, ResourceExtensionPaths, ResourceLoader,
         SkillsResult, ThemesResult,
     },
-    settings_manager::apply_tool_modifiers,
+    settings_manager::{DEFAULT_TOOL_NAMES, apply_tool_modifiers},
 };
 
 use super::session::{AgentSession, Inner};
@@ -139,7 +139,6 @@ impl AgentSession {
 
         let previous_default_tools: HashSet<String> =
             inner.default_tools_for_reload().into_iter().collect();
-        let previous_mode = inner.settings.lock().get_tool_mode();
         inner.settings.lock().reload();
         inner.sync_queue_modes_from_settings();
         let fork = inner.resource_loader.lock().fork_for_reload();
@@ -182,39 +181,9 @@ impl AgentSession {
             .into_iter()
             .filter(|name| !previous_default_tools.contains(name))
             .collect();
-        let (mode, mode_defaults, explicit) = {
-            let modifiers = inner.state.lock().default_tool_modifiers.clone();
-            let settings = inner.settings.lock();
-            (
-                settings.get_tool_mode(),
-                settings.tool_mode_defaults(),
-                settings.explicit_default_tool_names(&modifiers),
-            )
-        };
-        let mut active = inner.active_tool_names();
+        let active = inner.active_tool_names();
         {
             let mut state = inner.state.lock();
-            state
-                .mode_default_tool_names
-                .retain(|name| !explicit.contains(name));
-            if previous_mode != mode {
-                let dropped: HashSet<String> = state
-                    .mode_default_tool_names
-                    .extract_if(|name| !mode_defaults.contains(&name.as_str()))
-                    .collect();
-                active.retain(|name| !dropped.contains(name));
-                state
-                    .pending_tool_names
-                    .retain(|name| !dropped.contains(name));
-            }
-            for name in &added_default_tools {
-                if !active.contains(name)
-                    && !state.pending_tool_names.contains(name)
-                    && !explicit.contains(name)
-                {
-                    state.mode_default_tool_names.insert(name.clone());
-                }
-            }
             for name in &active {
                 if !state.pending_tool_names.contains(name) {
                     state.pending_tool_names.push(name.clone());
@@ -264,7 +233,12 @@ impl Inner {
         if !uses_default_tools {
             return Vec::new();
         }
-        let base = self.settings.lock().get_default_tool_names();
+        let base = self.settings.lock().get_default_tools().unwrap_or_else(|| {
+            DEFAULT_TOOL_NAMES
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect()
+        });
         apply_tool_modifiers(&base, &modifiers)
     }
 

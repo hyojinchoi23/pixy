@@ -1,9 +1,6 @@
-use std::{
-    fs,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
 };
 
 use pixy_ai::auth::types::{
@@ -25,10 +22,7 @@ use pixy_core::{
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    management_commands::{run, write_models},
-    support::storage,
-};
+use crate::{management_commands::run, support::storage};
 
 pub(crate) fn args(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -67,14 +61,6 @@ pub(crate) async fn create_runtime(
     entries: Vec<(&str, Credential)>,
     skip_initial_refresh: bool,
 ) -> Fixture {
-    create_runtime_with_env(entries, skip_initial_refresh, &[]).await
-}
-
-async fn create_runtime_with_env(
-    entries: Vec<(&str, Credential)>,
-    skip_initial_refresh: bool,
-    env: &[(&str, &str)],
-) -> Fixture {
     let dir = TempDir::new().unwrap();
     let credentials = storage(
         entries
@@ -82,7 +68,7 @@ async fn create_runtime_with_env(
             .map(|(id, credential)| (id.to_owned(), credential)),
     );
     let runtime = ModelRuntime::create(
-        &SessionEnvironment::new(dir.path(), dir.path(), |_| None).with_env_overrides(env),
+        &SessionEnvironment::new(dir.path(), dir.path(), |_| None),
         CreateModelRuntimeOptions {
             credentials: Some(credentials.clone()),
             models_path: ModelsPath::Disabled,
@@ -204,97 +190,6 @@ async fn resolves_model_without_provider_only_among_catalog_models_of_configured
         .await
         .unwrap(),
         "openai-test-key"
-    );
-}
-
-#[tokio::test]
-async fn resolves_model_without_provider_for_a_key_from_an_environment_variable() {
-    let fixture =
-        create_runtime_with_env(vec![], false, &[("OPENAI_API_KEY", "test-env-key")]).await;
-    let parsed = parse_args(&args(&["--model", "gpt-5.5"]));
-
-    assert_eq!(
-        resolve_credential_for_print(&parsed, &fixture.runtime, AuthCommandKind::ApiKey, None)
-            .await
-            .unwrap(),
-        "test-env-key"
-    );
-}
-
-#[tokio::test]
-async fn prints_a_models_json_key_without_an_explicit_provider() {
-    let dir = TempDir::new().unwrap();
-    write_models(dir.path());
-
-    let result = run(dir.path(), &["auth", "print-api-key", "--model", "mock-1"]).await;
-
-    assert_eq!(result.code, 0, "{}", result.stderr);
-    assert_eq!(result.stdout, "test-key\n");
-}
-
-#[tokio::test]
-async fn reports_model_not_found_when_no_auth_is_configured() {
-    let dir = TempDir::new().unwrap();
-    let result = run(dir.path(), &["auth", "print-api-key", "--model", "gpt-5.5"]).await;
-
-    assert_eq!(result.code, 1);
-    assert!(result.stdout.is_empty());
-    assert!(result.stderr.contains("Model \"gpt-5.5\" not found"));
-}
-
-#[tokio::test]
-async fn reports_ambiguous_models_in_provider_order() {
-    let dir = TempDir::new().unwrap();
-    let agent = dir.path().join("agent");
-    fs::create_dir_all(&agent).unwrap();
-    let provider = |key| {
-        serde_json::json!({
-            "baseUrl": "https://example.test/v1",
-            "api": "openai-completions",
-            "apiKey": key,
-            "models": [{"id": "shared-model", "name": "Shared model"}]
-        })
-    };
-    let models = serde_json::json!({"providers": {
-        "first": provider("test-first-key"),
-        "second": provider("test-second-key")
-    }});
-    fs::write(agent.join("models.json"), models.to_string()).unwrap();
-
-    let result = run(
-        dir.path(),
-        &["auth", "print-api-key", "--model", "shared-model"],
-    )
-    .await;
-
-    assert_eq!(result.code, 1);
-    assert!(result.stdout.is_empty());
-    assert!(
-        result
-            .stderr
-            .contains("Multiple configured providers matched (first, second). Specify --provider."),
-        "{}",
-        result.stderr
-    );
-}
-
-#[tokio::test]
-async fn does_not_print_an_environment_api_key_as_a_bearer_token() {
-    let fixture =
-        create_runtime_with_env(vec![], false, &[("OPENAI_API_KEY", "test-env-key")]).await;
-    let parsed = parse_args(&args(&["--model", "gpt-5.5"]));
-
-    assert_eq!(
-        resolve_credential_for_print(
-            &parsed,
-            &fixture.runtime,
-            AuthCommandKind::BearerToken,
-            None
-        )
-        .await
-        .unwrap_err()
-        .0,
-        "No usable OAuth bearer token is configured"
     );
 }
 

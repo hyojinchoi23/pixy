@@ -85,7 +85,7 @@ async fn resolve(
         let cli_model = requested.model.clone().unwrap_or_default();
         let models = runtime.get_models(None);
         for provider in runtime.get_providers() {
-            if type_of(&provider.id).is_none() && !runtime.has_configured_auth(&provider.id) {
+            if type_of(&provider.id).is_none() {
                 continue;
             }
             let resolved = resolve_model_reference(

@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::settings_schema::{ToolMode, TuiMode};
+use super::settings_schema::TuiMode;
 
 pub const TRANSPORT: &str = "auto";
 pub const STEERING_MODE: &str = "one-at-a-time";
@@ -41,7 +41,7 @@ pub const NOTICE_KEYS: [&str; 4] = [
     "compactionCosts",
     "reasoningDrops",
 ];
-pub const TOOL_MODE: ToolMode = ToolMode::Shell;
+pub const CODEMODE_MODE: &str = "on";
 pub const CODEMODE_INLINE_BUDGET: u64 = 3_000;
 pub const CACHE_WARMING: &str = "idle";
 pub const TUI_MODE: TuiMode = TuiMode::Fullscreen;

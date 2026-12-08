@@ -97,30 +97,10 @@ function normalize(body) {
 	return text;
 }
 
-const ENVIRONMENT_SECTION = /\n\n<environment>\nDate: \d{4}-\d{2}-\d{2} \(UTC[+-]\d{2}:\d{2}\)\n<\/environment>(?=\n\n<|$)/;
-const PLATFORM_NOTE = /\nRuns on [^\n]*$/;
-
-function removeEnvironmentSection(api, body) {
-	for (const { owner, key } of systemTextSlots(api, body)) owner[key] = owner[key].replace(ENVIRONMENT_SECTION, "");
-}
-
-export function removePlatformNote(description) {
-	return typeof description === "string" ? description.replace(PLATFORM_NOTE, "") : description;
-}
-
-function removeShellPlatformNotes(body) {
-	for (const tool of Array.isArray(body.tools) ? body.tools : []) {
-		const holder = tool?.function ?? tool;
-		if (holder?.name === "bash" || holder?.name === "powershell") holder.description = removePlatformNote(holder.description);
-	}
-}
-
 export function requestFingerprint(mode, api, scenario, body) {
 	if (mode === "pixy" && scenario.pixyDefaultPrompt === true) {
 		body = structuredClone(body);
 		restoreDefaultPrompt(api, body);
-		removeEnvironmentSection(api, body);
-		removeShellPlatformNotes(body);
 	}
 	const normalized = normalize(body);
 	const digest = createHash("sha256").update(normalized).digest("hex").slice(0, 12);

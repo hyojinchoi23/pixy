@@ -57,7 +57,7 @@ const lex = {
 	script: new RegExp(String.raw`(?<comment>${comment.source})|(?<string>${quoted.source})|(?<id>[$\p{L}_][$\p{L}\p{N}_]*)|[^\s]`, "gu"),
 	json: new RegExp(String.raw`(?<string>${quoted.source})|(?<id>[a-z]+)|[^\s]`, "g"),
 };
-const productSourcePath = /^crates\/[^/]+\/src\//;
+const productSourcePath = /^(?:crates\/[^/]+|rust\/app)\/src\//;
 const prosePi = /(?<![\p{L}\p{M}\p{N}_])Pi(?![\p{L}\p{M}\p{N}_])/gu;
 const identifierBoundary = /[_$]+|(?<=[\p{Ll}\p{N}])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/u;
 
@@ -316,6 +316,7 @@ export function scanSources(root) {
 	const srcRoots = existsSync(crates)
 		? readdirSync(crates, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => join(crates, name, "src"))
 		: [];
+	srcRoots.push(join(root, "rust", "app", "src"));
 	const files = srcRoots.flatMap(filesUnder);
 	const checked = new Set(files);
 	const embedded = new Set();

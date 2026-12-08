@@ -616,14 +616,15 @@ async fn read_text(
     }
     let user_limited_lines = limit.map(|limit| (start_line + limit).min(total) - start_line);
     let mut details = Map::new();
-    let output = if truncation.first_line_exceeds_limit {
+    let (output, script_text) = if truncation.first_line_exceeds_limit {
         let first_line_size = format_size(first_line_bytes);
         let display = js_number(start_line_display);
         details.insert("truncation".to_owned(), truncation_value(&truncation)?);
-        format!(
+        let message = format!(
             "[Line {display} is {first_line_size}, exceeds {} limit. Use bash: sed -n '{display}p' {path} | head -c {DEFAULT_MAX_BYTES}]",
             format_size(DEFAULT_MAX_BYTES)
-        )
+        );
+        (message.clone(), message)
     } else {
         let notice = if truncation.truncated {
             details.insert("truncation".to_owned(), truncation_value(&truncation)?);
@@ -655,10 +656,10 @@ async fn read_text(
             start_line as usize + 1,
             truncation.truncated || selected_before_eof,
         );
-        numbered + &notice
+        (numbered + &notice, truncation.content + &notice)
     };
-    let mut result = text_result(output.clone(), details);
-    result.structured_content = Some(Value::String(output));
+    let mut result = text_result(output, details);
+    result.structured_content = Some(Value::String(script_text));
     Ok(result)
 }
 

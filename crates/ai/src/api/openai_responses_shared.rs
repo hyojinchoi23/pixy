@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::{
     api::{
         constrained_sampling::{resolve_grammar, strict_tool_parameters},
-        transform_messages::{developer_message_role, transform_messages_with},
+        transform_messages::transform_messages_with,
     },
     providers::compat_schema::{HistoryCompat, OpenAICompletionsCompat, ResponsesToolCallIds},
     types::{
@@ -18,7 +18,7 @@ use crate::{
     },
     utils::{
         hash::short_hash,
-        text::{content_text, get_system_message_text, render_system_message_update},
+        text::{get_system_message_text, render_system_message_update},
         transcript::{TranscriptToolSupport, resolve_transcript_tools},
     },
 };
@@ -194,19 +194,7 @@ pub(super) fn prepare_responses_prompt(
                     input.push(json!({"role": instruction_role, "content": text}));
                 }
             }
-            Message::Developer(message)
-                if developer_message_role(
-                    message.host_context,
-                    instruction_role,
-                    compat.mid_convo,
-                ) != "user" =>
-            {
-                let text = content_text(&message.content);
-                if !text.is_empty() {
-                    input.push(json!({"role": instruction_role, "content": text}));
-                }
-            }
-            Message::User(message) | Message::Developer(message) => {
+            Message::User(message) => {
                 let content = match &message.content {
                     Content::Text(text) => vec![input_text(text)],
                     Content::Blocks(blocks) => blocks
@@ -580,87 +568,4 @@ pub(super) fn json_stringify(value: &Value) -> String {
     let mut serialized = String::new();
     append(&mut serialized, value);
     serialized
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::api::ported_tests::{context, model};
-
-    fn responses_input_without_inline_system_messages(message: Value) -> Vec<Value> {
-        let context = context(json!({
-            "messages": [
-                {"role": "user", "content": "Request", "timestamp": 1},
-                message
-            ]
-        }));
-        let model = model(json!({
-            "api": "openai-codex-responses",
-            "reasoning": true,
-            "compat": {"supportsMidConvoSystemMessages": false}
-        }));
-        let compat = ResponsesCompat::new(&model, true);
-        prepare_responses_prompt(&model, &context, &compat, &HashMap::new(), None, true)
-            .unwrap()
-            .input
-    }
-
-    #[test]
-    fn ordinary_developer_message_can_start_with_host_context_tag() {
-        let text = "<host_context>Ordinary developer instructions</host_context>";
-        let input = responses_input_without_inline_system_messages(
-            json!({"role": "developer", "content": text, "timestamp": 2}),
-        );
-        assert_eq!(input[1], json!({"role": "developer", "content": text}));
-    }
-
-    #[test]
-    fn host_context_uses_user_routing_independently_of_rendered_tag() {
-        for text in ["<host_context>Environment</host_context>", "Environment"] {
-            let input = responses_input_without_inline_system_messages(
-                json!({"role": "developer", "content": text, "timestamp": 2, "hostContext": true}),
-            );
-            assert_eq!(
-                input[1],
-                json!({"role": "user", "content": [{"type": "input_text", "text": text}]})
-            );
-        }
-    }
-
-    #[test]
-    fn host_context_uses_developer_only_when_inline_updates_are_supported() {
-        let environment = "<host_context>Environment</host_context>";
-        let harness = "<host_context>Harness</host_context>";
-        let context = context(json!({
-            "systemPrompt": "Static preamble",
-            "messages": [
-                {"role": "developer", "content": environment, "timestamp": 1, "hostContext": true},
-                {"role": "developer", "content": harness, "timestamp": 2, "hostContext": true},
-                {"role": "user", "content": "Request", "timestamp": 3}
-            ]
-        }));
-        for mid_convo in [true, false] {
-            let model = model(json!({
-                "api": "openai-codex-responses",
-                "reasoning": true,
-                "compat": {"supportsMidConvoSystemMessages": mid_convo}
-            }));
-            let compat = ResponsesCompat::new(&model, true);
-            let prompt =
-                prepare_responses_prompt(&model, &context, &compat, &HashMap::new(), None, true)
-                    .unwrap();
-            assert_eq!(
-                prompt.input[0],
-                json!({"role": "developer", "content": "Static preamble"})
-            );
-            for (item, text) in prompt.input[1..3].iter().zip([environment, harness]) {
-                let expected = if mid_convo {
-                    json!({"role": "developer", "content": text})
-                } else {
-                    json!({"role": "user", "content": [{"type": "input_text", "text": text}]})
-                };
-                assert_eq!(*item, expected);
-            }
-        }
-    }
 }

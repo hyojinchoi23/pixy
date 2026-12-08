@@ -4,10 +4,10 @@ import { originalName, productName } from '../identity/names.mjs';
 export const localHtmlFile = 'edge-export.out/home/exported-session.html';
 const sidebarWidth = 'export.sidebarWidthStorageKey';
 
-function replaceOnce(source, before, after, file, adr = 'ADR-073') {
+function replaceOnce(source, before, after, file) {
   const position = source.indexOf(before);
   if (position === -1 || source.indexOf(before, position + before.length) !== -1) {
-    throw new Error(`${file}: ${adr} expected one occurrence of ${JSON.stringify(before)}`);
+    throw new Error(`${file}: ADR-073 expected one occurrence of ${JSON.stringify(before)}`);
   }
   return source.slice(0, position) + after + source.slice(position + before.length);
 }
@@ -74,14 +74,9 @@ const localMessageLink = [
   "",
 ].join('\n');
 
-const liveSystemFile = /^json-(?:(?:openai-completions|openai-responses|anthropic-messages|openai-codex-responses)-(?:hello|tool-bash)|session-openai-completions-hello)\.stdout$/;
-const storedSystemFile = /^(?:json|print)-session-openai-completions-hello\.out\/home\/session\.jsonl$/;
-
 export function deriveApprovedDifference(file, source, active) {
-  if (liveSystemFile.test(file)) return addEnvironmentAndPlatformNote(source, 3, file);
-  if (storedSystemFile.test(file)) return addEnvironmentAndPlatformNote(source, 1, file);
   if (file === 'edge-version.stdout') {
-    const recordedVersion = '1.8.0\n';
+    const recordedVersion = '1.7.0\n';
     if (source !== recordedVersion) {
       throw new Error(`${file}: ADR-075 expected ${JSON.stringify(recordedVersion)}`);
     }
@@ -93,13 +88,7 @@ export function deriveApprovedDifference(file, source, active) {
     return replaceOnce(source, ', radius, ', ', ', file);
   }
   if (file === 'edge-help.stdout') {
-    const help = replaceOnce(replaceOnce(source, shareHelp, '', file), radiusToolExample, '', file);
-    const exe = productName('app.executable');
-    return replaceOnce(help,
-      `  # Add codemode to the default tools\n  ${exe} --tools +codemode\n`,
-      `  # Restore the four direct tools\n  ${exe} --tools read,bash,edit,write\n`,
-      file, 'ADR-082',
-    );
+    return replaceOnce(replaceOnce(source, shareHelp, '', file), radiusToolExample, '', file);
   }
   if (file !== localHtmlFile) return source;
 
@@ -127,17 +116,4 @@ export function deriveApprovedDifference(file, source, active) {
     `      const SIDEBAR_WIDTH_STORAGE_KEY = '${productName(sidebarWidth)}';\n`,
     file,
   );
-}
-
-const recordedCwd = '"cwd":"<cwd>\\n[CWD]\\n</cwd>"}';
-const shellDescriptionEnd = 'Optionally provide a timeout in seconds."';
-
-export function addEnvironmentAndPlatformNote(source, count, file) {
-  const cwds = source.split(recordedCwd).length - 1;
-  const shells = source.split(shellDescriptionEnd).length - 1;
-  if (cwds !== count) throw new Error(`${file}: ADR-096 expected ${count} recorded cwd sections, found ${cwds}`);
-  if (shells !== count) throw new Error(`${file}: ADR-097 expected ${count} recorded bash descriptions, found ${shells}`);
-  return source
-    .split(recordedCwd).join('"cwd":"<cwd>\\n[CWD]\\n</cwd>","environment":"<environment>\\nDate: [..]\\n</environment>"}')
-    .split(shellDescriptionEnd).join('Optionally provide a timeout in seconds.\\nRuns on [..]"');
 }

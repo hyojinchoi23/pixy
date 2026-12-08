@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,35 +8,19 @@ import { productName } from "../../identity/names.mjs";
 import { normalizeRun } from "./normalize.mjs";
 import { reverseDefaultPrompt, usesDefaultPreamble } from "./product-prompt.mjs";
 import { isMain } from "../../is-main.mjs";
-import { compareWithReference } from "../reference.mjs";
-import { buildRustRunner } from "../rust-runner.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..", "..", "..");
-const casesDir = join(root, "tests", "pi-parity", "app-cases");
-const expectedDir = join(root, "tests", "pi-parity", "diff-cases", "system-prompt");
+const casesDir = join(root, "rust", "app-cases");
+const expectedDir = join(root, "rust", "diff-cases", "system-prompt");
 const manifest = join(root, "crates", "core", "Cargo.toml");
 const pkg = join(root, "packages", "coding-agent");
-
-export function useUpstreamToolSurface(sandbox) {
-	const agentDir = join(sandbox, "home", productName("app.configDir"), "agent");
-	const path = join(agentDir, "settings.json");
-	const settings = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
-	mkdirSync(agentDir, { recursive: true });
-	writeFileSync(path, `${JSON.stringify({ ...settings, toolMode: "direct" }, null, 2)}\n`);
-}
 
 export function compareRun(expected, run, { sandbox, packageDir }) {
 	const actual = normalizeRun(run, { sandbox, packageDir });
 	const agentDir = join(sandbox, "home", productName("app.configDir"), "agent");
-	if (typeof actual.systemPrompt === "string") {
-		actual.systemPrompt = actual.systemPrompt.replace(
-			/(\n\n<cwd>\n[^\n]*\n<\/cwd>)\n\n<environment>\nDate: \d{4}-\d{2}-\d{2} \(UTC[+-]\d{2}:\d{2}\)\n<\/environment>(?=\n\n|$)/,
-			"$1",
-		);
-		if (usesDefaultPreamble(sandbox, agentDir)) {
-			actual.systemPrompt = reverseDefaultPrompt(actual.systemPrompt);
-		}
+	if (typeof actual.systemPrompt === "string" && usesDefaultPreamble(sandbox, agentDir)) {
+		actual.systemPrompt = reverseDefaultPrompt(actual.systemPrompt);
 	}
 	return differences(expected, actual);
 }
@@ -67,21 +52,24 @@ function differences(expected, actual, path = "$", out = []) {
 	return out;
 }
 
-function main(filter, referenceDir) {
+function main(filter) {
 	let passed = 0;
 	let total = 0;
-	let run;
-	for (const entry of readdirSync(referenceDir).filter((name) => name.endsWith(".json")).sort()) {
-		const name = entry.slice(0, -".json".length);
+	for (const entry of readdirSync(casesDir).filter((name) => name.endsWith(".in")).sort()) {
+		const name = entry.slice(0, -".in".length);
 		if (filter && !name.startsWith(filter)) continue;
-		run ??= buildRustRunner(root, manifest, "diff_system_prompt");
 		total++;
-		const expected = JSON.parse(readFileSync(join(referenceDir, entry), "utf8"));
+		const expected = JSON.parse(readFileSync(join(expectedDir, `${name}.json`), "utf8"));
 		const sandbox = realpathSync(mkdtempSync(join(tmpdir(), "pixy-system-prompt-")));
 		try {
-			cpSync(join(casesDir, `${name}.in`), sandbox, { recursive: true });
-			useUpstreamToolSurface(sandbox);
-			const diff = compareRun(expected, run(sandbox, pkg), { sandbox, packageDir: pkg });
+			cpSync(join(casesDir, entry), sandbox, { recursive: true });
+			const raw = execFileSync("cargo", ["run", "--quiet", "--manifest-path", manifest, "--example", "diff_system_prompt", "--", sandbox, pkg], {
+				cwd: root,
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "inherit"],
+				maxBuffer: 64 * 1024 * 1024,
+			});
+			const diff = compareRun(expected, JSON.parse(raw), { sandbox, packageDir: pkg });
 			if (diff.length === 0) {
 				passed++;
 				console.log(`pass ${name}`);
@@ -99,5 +87,5 @@ function main(filter, referenceDir) {
 }
 
 if (isMain(import.meta.url)) {
-	compareWithReference(here, expectedDir, main);
+	main(process.argv[2]);
 }

@@ -33,7 +33,6 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::{
-    agent_session_compaction::settings,
     oauth_mcp_server::{OAuthMcpServer, ServerOptions},
     session_support::{Harness, HarnessOptions, create_harness, factory},
 };
@@ -240,7 +239,6 @@ async fn setup(browser: Browser, oauth: Option<Value>) -> Setup {
     let harness = create_harness(HarnessOptions {
         initial_active_tool_names: Some(Vec::new()),
         extension_factories: vec![factory(extension)],
-        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;
