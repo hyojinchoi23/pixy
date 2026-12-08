@@ -1,30 +1,24 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    time::SystemTime,
 };
 
-use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{Value, json};
 
 use super::{
     session_environment::SessionEnvironment,
-    session_manager::{CURRENT_SESSION_VERSION, SessionStorage},
+    session_manager::{CURRENT_SESSION_VERSION, SessionStorage, format_session_time},
 };
 
 /// Export-only entries appended after the branch: `(parentId, timestamp) -> entries`.
 pub type TrailingEntries<'a> = &'a dyn Fn(Option<&str>, &str) -> Vec<Value>;
-
-fn now_iso() -> String {
-    DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Millis, true)
-}
 
 /// Serialize the current branch and optional export-only entries as JSONL.
 pub fn serialize_session_branch(
     session: &dyn SessionStorage,
     trailing: Option<TrailingEntries<'_>>,
 ) -> String {
-    let timestamp = now_iso();
+    let timestamp = format_session_time(session.session_time());
     let mut entries = vec![json!({
         "type": "session",
         "version": CURRENT_SESSION_VERSION,
@@ -69,7 +63,7 @@ pub fn export_session_to_jsonl(
         None => {
             default_name = PathBuf::from(format!(
                 "session-{}.jsonl",
-                now_iso().replace([':', '.'], "-")
+                format_session_time(session.session_time()).replace([':', '.'], "-")
             ));
             &default_name
         }

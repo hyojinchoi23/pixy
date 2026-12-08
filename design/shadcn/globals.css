@@ -1,0 +1,172 @@
+/* Pixy theme for shadcn/ui (Tailwind CSS v4). Replace your app's globals.css with this file.
+   Light (paper) is the default; class="dark" (or data-theme="dark") on <html> switches to dark.
+   Square corners and hard ink shadows come from the theme below, so stock shadcn components already look like Pixy. */
+@import "tailwindcss";
+@import "tw-animate-css";
+
+:root {
+  --radius: 0px;
+  --font-plex-sans: "IBM Plex Sans", "IBM Plex Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --font-plex-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --elevation-1: 3px 3px 0 0 rgba(20, 20, 20, 0.28);
+  --elevation-2: 4px 4px 0 0 rgba(20, 20, 20, 0.3);
+  --elevation-3: 6px 6px 0 0 rgba(20, 20, 20, 0.32);
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --card: #ffffff;
+  --card-foreground: #0a0a0a;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0a;
+  --primary: #0a0a0a;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f2f2;
+  --secondary-foreground: #0a0a0a;
+  --muted: #f2f2f2;
+  --muted-foreground: #666666;
+  --accent: #ebebeb;
+  --accent-foreground: #0a0a0a;
+  --border: #e3e3e3;
+  --border-strong: #0a0a0a;
+  --input: #8c8c8c;
+  --ring: #2440d8;
+  --brand: #2440d8;
+  --brand-foreground: #ffffff;
+  --success: #1b6e37;
+  --success-bg: #eaf4ec;
+  --warning: #985700;
+  --warning-bg: #f9ecd5;
+  --destructive: #b82e1a;
+  --destructive-foreground: #ffffff;
+  --destructive-bg: #fcebe7;
+  --diff-add: #d3ecda;
+  --diff-add-strong: #a6dab4;
+  --diff-remove: #f8dad3;
+  --diff-remove-strong: #f0b0a3;
+  --sidebar: #fafafa;
+  --sidebar-foreground: #0a0a0a;
+  --sidebar-accent: #ebebeb;
+  --sidebar-accent-foreground: #0a0a0a;
+  --sidebar-primary: #0a0a0a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-border: #e3e3e3;
+  --sidebar-ring: #2440d8;
+}
+
+.dark, [data-theme="dark"] {
+  --elevation-1: 3px 3px 0 0 rgba(0, 0, 0, 0.85);
+  --elevation-2: 4px 4px 0 0 rgba(0, 0, 0, 0.88);
+  --elevation-3: 6px 6px 0 0 rgba(0, 0, 0, 0.9);
+  --background: #1a1a1a;
+  --foreground: #fafafa;
+  --card: #232323;
+  --card-foreground: #fafafa;
+  --popover: #2a2a2a;
+  --popover-foreground: #fafafa;
+  --primary: #fafafa;
+  --primary-foreground: #0a0a0a;
+  --secondary: #262626;
+  --secondary-foreground: #fafafa;
+  --muted: #262626;
+  --muted-foreground: #a3a3a3;
+  --accent: #2e2e2e;
+  --accent-foreground: #fafafa;
+  --border: #333333;
+  --border-strong: #8c8c8c;
+  --input: #808080;
+  --ring: #8197ff;
+  --brand: #8197ff;
+  --brand-foreground: #0d0d0d;
+  --success: #6ad487;
+  --success-bg: #234430;
+  --warning: #f0b44c;
+  --warning-bg: #4a3912;
+  --destructive: #ff8a75;
+  --destructive-foreground: #121212;
+  --destructive-bg: #5a2725;
+  --diff-add: #27503a;
+  --diff-add-strong: #356b4c;
+  --diff-remove: #62292a;
+  --diff-remove-strong: #86393a;
+  --sidebar: #111111;
+  --sidebar-foreground: #fafafa;
+  --sidebar-accent: #222222;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-primary: #fafafa;
+  --sidebar-primary-foreground: #0a0a0a;
+  --sidebar-border: #333333;
+  --sidebar-ring: #8197ff;
+}
+
+@theme {
+  --shadow-*: initial;
+}
+
+@custom-variant dark (&:is(.dark *, [data-theme=dark] *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-bg: var(--destructive-bg);
+  --color-diff-add: var(--diff-add);
+  --color-diff-remove: var(--diff-remove);
+  --color-diff-add-strong: var(--diff-add-strong);
+  --color-diff-remove-strong: var(--diff-remove-strong);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-black: #000;
+  --color-white: #fff;
+  --font-sans: var(--font-plex-sans);
+  --font-mono: var(--font-plex-mono);
+  --radius-xs: var(--radius);
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --radius-3xl: var(--radius);
+  --radius-4xl: var(--radius);
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-raised: var(--elevation-1);
+  --shadow-md: var(--elevation-2);
+  --shadow-lg: var(--elevation-3);
+  --shadow-xl: var(--elevation-3);
+  --animate-blink: pixy-blink 1s steps(1, end) infinite;
+  @keyframes pixy-blink { 50% { opacity: 0; } }
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  body { @apply bg-background text-foreground font-sans antialiased; }
+}

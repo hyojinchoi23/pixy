@@ -41,8 +41,8 @@ use crate::{
         AnyModel, AssistantImages, AssistantMessageEventStream, ClassifierContext, ClassifierModel,
         ClassifierOptions, ClassifierResult, Context, ImageModel, ImagesContext, ImagesOptions,
         InputModality, Model, ModelCost, ModelType, OneShotStopReason, ProviderHeaders,
-        SharedAssistantMessage, SimpleStreamOptions, StreamError, StreamOptions, ThinkingLevel,
-        Usage, UsageCost,
+        RequestAuthErrorKind, SharedAssistantMessage, SimpleStreamOptions, StreamError,
+        StreamErrorInfo, StreamOptions, ThinkingLevel, Usage, UsageCost,
     },
     utils::{
         event_stream::now_ms,
@@ -53,6 +53,7 @@ use crate::{
         transcript::normalize_context,
     },
 };
+use lazy::lazy_stream_with_error;
 use provider::AuthOnlyProvider;
 
 pub fn clamp_thinking_level(model: &Model, level: ThinkingLevel) -> ThinkingLevel {
@@ -1051,10 +1052,7 @@ impl Models {
 
     fn request_provider(&self, model: &Arc<Model>) -> Result<Arc<dyn Provider>, AuthError> {
         self.providers.get(&model.provider).cloned().ok_or_else(|| {
-            AuthError::new(
-                AuthErrorKind::Provider,
-                format!("Unknown provider: {}", model.provider),
-            )
+            AuthError::for_request(RequestAuthErrorKind::UnknownProvider, &model.provider)
         })
     }
 
@@ -1076,10 +1074,7 @@ impl Models {
             )
             .await?
             .ok_or_else(|| {
-                AuthError::new(
-                    AuthErrorKind::Auth,
-                    format!("Provider is not configured: {}", model.provider),
-                )
+                AuthError::for_request(RequestAuthErrorKind::ProviderNotConfigured, &model.provider)
             })?;
         let AuthResult {
             auth,
@@ -1339,7 +1334,7 @@ impl Models {
         );
         let models = self.clone();
         let setup_model = model.clone();
-        lazy_stream(
+        lazy_stream_with_error(
             model,
             async move {
                 let provider = models.request_provider(&setup_model)?;
@@ -1349,10 +1344,11 @@ impl Models {
                     .await?;
                 provider
                     .stream(request_model, transcript, options)
-                    .map_err(|error| AuthError::new(AuthErrorKind::Stream, error.message))
+                    .map_err(stream_setup_error)
             },
             Some(observer),
             signal,
+            request_stream_error,
         )
     }
 
@@ -1390,7 +1386,7 @@ impl Models {
         );
         let models = self.clone();
         let setup_model = model.clone();
-        lazy_stream(
+        lazy_stream_with_error(
             model,
             async move {
                 let provider = models.request_provider(&setup_model)?;
@@ -1400,10 +1396,11 @@ impl Models {
                     .await?;
                 provider
                     .stream_simple(request_model, transcript, options)
-                    .map_err(|error| AuthError::new(AuthErrorKind::Stream, error.message))
+                    .map_err(stream_setup_error)
             },
             Some(observer),
             signal,
+            request_stream_error,
         )
     }
 
@@ -1436,7 +1433,7 @@ impl Models {
         );
         let models = self.clone();
         let setup_model = model.clone();
-        lazy_stream(
+        lazy_stream_with_error(
             model,
             async move {
                 let provider = models.request_provider(&setup_model)?;
@@ -1455,10 +1452,11 @@ impl Models {
                             ),
                         )
                     })?
-                    .map_err(|error| AuthError::new(AuthErrorKind::Stream, error.message))
+                    .map_err(stream_setup_error)
             },
             Some(observer),
             signal,
+            request_stream_error,
         )
     }
 
@@ -1499,6 +1497,27 @@ impl Models {
     }
 }
 
+fn stream_setup_error(error: StreamError) -> AuthError {
+    let kind = error
+        .error_info
+        .and_then(|info| info.request_auth_error)
+        .map_or(AuthErrorKind::Stream, AuthErrorKind::Request);
+    AuthError::new(kind, error.message)
+}
+
+fn request_stream_error(error: AuthError) -> StreamError {
+    if let AuthErrorKind::Request(kind) = error.kind {
+        let info = StreamErrorInfo {
+            detail: Some(error.message.clone()),
+            request_auth_error: Some(kind),
+            ..Default::default()
+        };
+        StreamError::new(error.message).with_info(info)
+    } else {
+        StreamError::new(error.message)
+    }
+}
+
 pub(crate) async fn apply_stream_auth(
     model: &mut Arc<Model>,
     options: &mut StreamOptions,
@@ -1507,9 +1526,9 @@ pub(crate) async fn apply_stream_auth(
         return Ok(());
     };
     if !models.providers.contains_key(&model.provider) {
-        return Err(StreamError::new(format!(
-            "Unknown provider: {}",
-            model.provider
+        return Err(request_stream_error(AuthError::for_request(
+            RequestAuthErrorKind::UnknownProvider,
+            &model.provider,
         )));
     }
     let resolved = models
@@ -1523,9 +1542,12 @@ pub(crate) async fn apply_stream_auth(
             },
         )
         .await
-        .map_err(|error| StreamError::new(error.message))?
+        .map_err(request_stream_error)?
         .ok_or_else(|| {
-            StreamError::new(format!("Provider is not configured: {}", model.provider))
+            request_stream_error(AuthError::for_request(
+                RequestAuthErrorKind::ProviderNotConfigured,
+                &model.provider,
+            ))
         })?;
     if options.api_key.is_none() {
         options.api_key = resolved.auth.api_key;

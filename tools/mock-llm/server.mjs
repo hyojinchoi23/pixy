@@ -87,9 +87,9 @@ function waitForRelease(key, res) {
 	});
 }
 
-function loadScenario(name) {
+function loadScenario(name, directory) {
 	if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error(`bad scenario name: ${name}`);
-	return JSON.parse(readFileSync(join(scenarioDir, `${name}.json`), "utf8"));
+	return JSON.parse(readFileSync(join(directory, `${name}.json`), "utf8"));
 }
 
 function usageOf(turn) {
@@ -179,7 +179,10 @@ function responsesStream(body, turn, index, text, digest) {
 					input_tokens: input,
 					output_tokens: output,
 					total_tokens: input + output,
-					input_tokens_details: { cached_tokens: 0 },
+					input_tokens_details: {
+						cached_tokens: turn.usage?.cacheRead ?? 0,
+						...(turn.usage?.cacheWrite === undefined ? {} : { cache_write_tokens: turn.usage.cacheWrite }),
+					},
 					output_tokens_details: { reasoning_tokens: 0 },
 				},
 			},
@@ -242,7 +245,7 @@ function fail(res, status, message) {
 	reply(res, status, "application/json", JSON.stringify({ error: { type: "mock_error", message } }));
 }
 
-function handleRequest(req, res, mode) {
+function handleRequest(req, res, mode, directory) {
 	const url = new URL(req.url ?? "/", "http://mock");
 	if (req.method === "GET" && url.pathname === "/health") return reply(res, 200, "text/plain", "ok");
 	if (req.method !== "POST") return fail(res, 400, "mock-llm scenario requests must use POST");
@@ -285,7 +288,7 @@ function handleRequest(req, res, mode) {
 			const rawText = decoded.toString("utf8");
 			const body = JSON.parse(rawText || "{}");
 			if (body.stream !== true) return fail(res, 400, "mock-llm serves streaming requests only");
-			const scenario = loadScenario(scenarioName);
+			const scenario = loadScenario(scenarioName, directory);
 			const assistantCount = turnIndex(api, body);
 			const turns = scenario.turns ?? [];
 			const index = selectTurn(turns, api, body, rawText, assistantCount);
@@ -321,9 +324,13 @@ function handleRequest(req, res, mode) {
 	});
 }
 
-export function startMockServer(mode) {
+export function createMockServer(mode, directory = scenarioDir) {
 	if (mode !== "original" && mode !== "pixy") throw new Error(`unknown mock-llm mode: ${mode}`);
-	const server = createServer((req, res) => handleRequest(req, res, mode));
+	return createServer((req, res) => handleRequest(req, res, mode, directory));
+}
+
+export function startMockServer(mode) {
+	const server = createMockServer(mode);
 	server.listen(port, "127.0.0.1", () => {
 		console.log(`mock-llm listening on http://127.0.0.1:${port}`);
 	});

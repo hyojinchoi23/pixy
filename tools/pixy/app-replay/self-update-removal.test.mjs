@@ -8,7 +8,7 @@ for (const id of ['edge-help', 'edge-update-help', 'edge-update-conflict']) {
   test(`derives the ADR-073 differences for ${id} from the original recording`, () => {
     const conflict = id === 'edge-update-conflict';
     const file = `${id}.${conflict ? 'stderr' : 'stdout'}`;
-    const recorded = readFileSync(new URL(`../../../rust/app-cases/${file}`, import.meta.url), 'utf8');
+    const recorded = readFileSync(new URL(`../../../tests/pi-parity/app-cases/${file}`, import.meta.url), 'utf8');
     const renamed = convertCaseFile(id, file, recorded);
     const result = applySelfUpdateRemoval(file, renamed, activeNames);
     assert.doesNotMatch(result, /--self|--force|SELF_UPDATE_COMMAND|Update pixy/);

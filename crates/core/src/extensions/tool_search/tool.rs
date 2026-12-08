@@ -13,9 +13,12 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::core::extensions::{
-    ExtensionAPI, ExtensionResult, RegisteredTool, ToolDefinition, ToolExposure, ToolNamespace,
-    ToolOptions, ToolReach,
+use crate::core::{
+    agent_session::tool_loadout::ExtensionToolLoadoutRequest,
+    extensions::{
+        ExtensionAPI, ExtensionResult, ToolDefinition, ToolExposure, ToolNamespace, ToolOptions,
+        ToolReach,
+    },
 };
 
 pub const TOOL_SEARCH_TOOL_NAME: &str = "tool_search";
@@ -390,22 +393,20 @@ pub struct ToolSearchResultTool {
 }
 
 pub trait ToolSearchTools: Send + Sync {
-    fn get_all_tools(&self) -> ExtensionResult<Vec<RegisteredTool>>;
-    fn get_active_tools(&self) -> ExtensionResult<Vec<String>>;
-    fn set_active_tools(&self, names: Vec<String>) -> ExtensionResult<()>;
+    fn search_candidates(&self) -> ExtensionResult<Vec<Arc<ToolDefinition>>>;
+    fn activate_search_matches(&self, names: Vec<String>) -> ExtensionResult<()>;
 }
 
 impl ToolSearchTools for ExtensionAPI {
-    fn get_all_tools(&self) -> ExtensionResult<Vec<RegisteredTool>> {
-        ExtensionAPI::get_all_tools(self)
+    fn search_candidates(&self) -> ExtensionResult<Vec<Arc<ToolDefinition>>> {
+        Ok(self
+            .tool_loadout(ExtensionToolLoadoutRequest::View)?
+            .search_candidates)
     }
 
-    fn get_active_tools(&self) -> ExtensionResult<Vec<String>> {
-        ExtensionAPI::get_active_tools(self)
-    }
-
-    fn set_active_tools(&self, names: Vec<String>) -> ExtensionResult<()> {
-        ExtensionAPI::set_active_tools(self, names)
+    fn activate_search_matches(&self, names: Vec<String>) -> ExtensionResult<()> {
+        self.tool_loadout(ExtensionToolLoadoutRequest::SearchMatches(names))?;
+        Ok(())
     }
 }
 
@@ -414,48 +415,34 @@ pub struct ToolSearchToolOptions {
     pub tools: Option<Arc<dyn ToolSearchTools>>,
 }
 
-fn is_searchable(exposure: ToolExposure) -> bool {
-    matches!(exposure, ToolExposure::Codemode | ToolExposure::Deferred)
-}
-
 fn search_and_load(
     tools: &dyn ToolSearchTools,
     query: &str,
     limit: usize,
 ) -> ExtensionResult<Vec<ToolSearchResultTool>> {
-    let active = tools.get_active_tools()?;
-    let candidates: Vec<RegisteredTool> = tools
-        .get_all_tools()?
-        .into_iter()
-        .filter(|tool| {
-            is_searchable(tool.definition.options.exposure)
-                && !active.iter().any(|name| name == tool.definition.name())
-        })
-        .collect();
+    let candidates = tools.search_candidates()?;
     let documents: Vec<ToolSearchDocument> = candidates
         .iter()
         .map(|tool| {
             create_tool_search_document(
-                tool.definition.name(),
-                &tool.definition.declaration.description,
-                &tool.definition.declaration.parameters,
-                tool.definition.options.namespace.as_ref(),
+                tool.name(),
+                &tool.declaration.description,
+                &tool.declaration.parameters,
+                tool.options.namespace.as_ref(),
             )
         })
         .collect();
     let matches = Bm25Ranker::default().rank(query, &documents, limit);
     if !matches.is_empty() {
-        let mut names = active;
-        names.extend(matches.iter().map(|found| found.name.clone()));
-        tools.set_active_tools(names)?;
+        tools.activate_search_matches(matches.iter().map(|found| found.name.clone()).collect())?;
     }
     Ok(matches
         .into_iter()
         .map(|found| ToolSearchResultTool {
             description: candidates
                 .iter()
-                .find(|tool| tool.definition.name() == found.name)
-                .map(|tool| tool.definition.declaration.description.clone())
+                .find(|tool| tool.name() == found.name)
+                .map(|tool| tool.declaration.description.clone())
                 .unwrap_or_default(),
             name: found.name,
         })

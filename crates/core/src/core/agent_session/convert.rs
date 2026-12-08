@@ -23,6 +23,7 @@ pub(super) fn role(message: &AgentMessage) -> String {
     match message {
         AgentMessage::Llm(Message::System(_)) => "system".into(),
         AgentMessage::Llm(Message::User(_)) => "user".into(),
+        AgentMessage::Llm(Message::Developer(_)) => "developer".into(),
         AgentMessage::Llm(Message::Assistant(_)) | AgentMessage::Partial(_) => "assistant".into(),
         AgentMessage::Llm(Message::ToolResult(_)) => "toolResult".into(),
         AgentMessage::Custom(value) => value["role"].as_str().unwrap_or_default().to_owned(),
@@ -32,7 +33,9 @@ pub(super) fn role(message: &AgentMessage) -> String {
 pub(super) fn message_ptr(message: &AgentMessage) -> Option<usize> {
     match message {
         AgentMessage::Llm(Message::System(message)) => Some(Arc::as_ptr(message) as usize),
-        AgentMessage::Llm(Message::User(message)) => Some(Arc::as_ptr(message) as usize),
+        AgentMessage::Llm(Message::User(message) | Message::Developer(message)) => {
+            Some(Arc::as_ptr(message) as usize)
+        }
         AgentMessage::Llm(Message::Assistant(message)) => Some(Arc::as_ptr(message) as usize),
         AgentMessage::Llm(Message::ToolResult(message)) => Some(Arc::as_ptr(message) as usize),
         AgentMessage::Custom(value) => Some(Arc::as_ptr(value) as usize),
@@ -49,17 +52,19 @@ pub(super) fn as_assistant(message: &AgentMessage) -> Option<Arc<AssistantMessag
 
 pub(super) fn message_text(message: &AgentMessage) -> String {
     match message {
-        AgentMessage::Llm(Message::User(message)) => match &message.content {
-            pixy_ai::types::Content::Text(text) => text.clone(),
-            pixy_ai::types::Content::Blocks(blocks) => blocks
-                .iter()
-                .filter_map(|block| match block {
-                    pixy_ai::types::InputContent::Text(text) => Some(text.text.as_str()),
-                    pixy_ai::types::InputContent::Image(_) => None,
-                })
-                .collect::<Vec<_>>()
-                .join(""),
-        },
+        AgentMessage::Llm(Message::User(message) | Message::Developer(message)) => {
+            match &message.content {
+                pixy_ai::types::Content::Text(text) => text.clone(),
+                pixy_ai::types::Content::Blocks(blocks) => blocks
+                    .iter()
+                    .filter_map(|block| match block {
+                        pixy_ai::types::InputContent::Text(text) => Some(text.text.as_str()),
+                        pixy_ai::types::InputContent::Image(_) => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join(""),
+            }
+        }
         AgentMessage::Custom(value) => crate::core::messages::content_text(&value["content"], ""),
         _ => String::new(),
     }

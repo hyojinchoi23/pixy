@@ -1015,16 +1015,19 @@ async fn tools_can_run_nested_tools_and_list_callable_tools() {
                     .boxed()
                 })),
                 get_callable_tools: Some(Arc::new(|| {
-                    vec![Arc::new(pixy_agent::types::AgentTool::new(
-                        pixy_ai::types::Tool {
-                            name: "inner".into(),
-                            description: "d".into(),
-                            parameters: json!({ "type": "object" }),
-                            constrained_sampling: None,
-                        },
-                        "inner",
-                        Arc::new(|_| async { Ok(AgentToolResult::default()) }.boxed()),
-                    ))]
+                    vec![CallableTool {
+                        tool: Arc::new(pixy_agent::types::AgentTool::new(
+                            pixy_ai::types::Tool {
+                                name: "inner".into(),
+                                description: "d".into(),
+                                parameters: json!({ "type": "object" }),
+                                constrained_sampling: None,
+                            },
+                            "inner",
+                            Arc::new(|_| async { Ok(AgentToolResult::default()) }.boxed()),
+                        )),
+                        mcp_identity: None,
+                    }]
                 })),
                 ..Default::default()
             },

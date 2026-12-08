@@ -696,6 +696,11 @@ impl ExtensionAPI {
         Ok(self.runner()?.get_mcp_servers())
     }
 
+    pub(crate) fn set_mcp_server_names(&self, names: Vec<String>) -> ExtensionResult<()> {
+        self.runner()?.inner.state.lock().mcp_server_names = names;
+        Ok(())
+    }
+
     pub fn on_event(
         &self,
         channel: impl Into<String>,

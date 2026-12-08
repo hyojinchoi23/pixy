@@ -29,6 +29,7 @@ pub use utils::{
 use utils::js_len;
 
 use super::{
+    host_context::HOST_CONTEXT_ROLE,
     messages::{AgentMessage, convert_to_llm, current_system_message, nonempty},
     session_manager::{
         ContextLeaf, ProjectedSessionEntry, SessionEntry, SessionProjection,
@@ -281,7 +282,7 @@ fn messages_from_projected_entry_for_compaction(
     entry
         .messages
         .iter()
-        .filter(|message| message["role"] != "system")
+        .filter(|message| !matches!(message["role"].as_str(), Some("system" | HOST_CONTEXT_ROLE)))
         .cloned()
         .collect()
 }
@@ -463,7 +464,7 @@ pub fn estimate_tokens(message: &Value) -> i64 {
             }
             chars
         }
-        Some("user" | "custom" | "toolResult") => {
+        Some("user" | "developer" | "custom" | "toolResult" | HOST_CONTEXT_ROLE) => {
             estimate_text_and_image_content_chars(&message["content"])
         }
         Some("assistant") => message["content"]
@@ -714,6 +715,7 @@ fn build_summarization_context(prompt_text: String) -> TranscriptContext {
                 prompt_text.as_str(),
             ))]),
             timestamp: now_ms(),
+            host_context: false,
         }))],
         tools: Vec::new(),
     })
@@ -1095,7 +1097,12 @@ async fn generate_turn_prefix_summary(
     options: &SummarizationOptions,
     custom_instructions: Option<&str>,
 ) -> Result<SummaryWithUsage, CompactionError> {
-    let conversation_text = serialize_conversation(&convert_to_llm(messages));
+    let messages: Vec<_> = messages
+        .iter()
+        .filter(|message| message["role"] != HOST_CONTEXT_ROLE)
+        .cloned()
+        .collect();
+    let conversation_text = serialize_conversation(&convert_to_llm(&messages));
     let mut prompt_text = format!(
         "# Conversation\n{conversation_text}\n\n# Instructions\n{TURN_PREFIX_SUMMARIZATION_PROMPT}"
     );

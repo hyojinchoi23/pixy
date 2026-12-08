@@ -16,20 +16,19 @@ use super::{
     oauth::{McpSignInPrompt, SignInMcpServerOptions, sign_in_mcp_server},
     patched_entry, provider_token_for,
     runtime::{McpServerConnection, McpServerConnectionOptions, ServerState},
-    servers_section::{MCP_SERVERS_SECTION, McpServerListing, render_servers_section},
+    servers_section::{MCP_SERVERS_SECTION, McpServerListing, render_servers_section_with_shell},
     transport_for,
     ui::{McpMenu, McpMenuAction, McpSelectItem, McpUi},
 };
 use crate::{
+    core::agent_session::tool_loadout::{ExtensionToolLoadoutRequest, McpDiscoveryWarning},
     core::extensions::{
         ArgumentCompletions, AutocompleteItem, BeforeAgentStartEvent, BeforeAgentStartEventResult,
         CommandOptions, DialogOptions, ExtensionAPI, ExtensionCommandContext, ExtensionContext,
-        ExtensionMode, ExtensionResult, McpServersChangeEvent, NotificationLevel,
+        ExtensionMode, ExtensionResult, McpServersChangeEvent, McpToolIdentity, NotificationLevel,
         SessionShutdownEvent, SessionStartEvent, ToolCallEvent, ToolReach, TurnStartEvent,
         UiRequest, UiResponse,
     },
-    core::mcp_servers::mcp_resource_tool,
-    extensions::{codemode::tool::CODEMODE_TOOL_NAME, tool_search::tool::TOOL_SEARCH_TOOL_NAME},
 };
 
 const MCP_USAGE: &str =
@@ -155,54 +154,26 @@ fn cancelled_future(signal: Option<CancellationToken>) -> BoxFuture<'static, ()>
 }
 
 impl Ext {
-    fn ensure_discovery_active(self: &Arc<Self>, ctx: &ExtensionContext) {
-        let mut exposures: HashSet<McpExposure> = HashSet::new();
+    fn update_discovery(self: &Arc<Self>, ctx: &ExtensionContext) {
+        let mut exposures = HashSet::new();
         for server in self.servers() {
             if server.is_enabled() {
                 exposures.extend(configured_exposures(&server.entry()));
             }
         }
-        let needs_codemode = exposures.contains(&McpExposure::Codemode);
-        let needs_tool_search = exposures.contains(&McpExposure::Deferred);
-        if !needs_codemode && !needs_tool_search {
+        let auto_enable_codemode = self.state.lock().auto_enable_codemode;
+        let Ok(loadout) =
+            self.extension_api
+                .tool_loadout(ExtensionToolLoadoutRequest::DiscoverMcp {
+                    exposures,
+                    auto_enable_codemode,
+                })
+        else {
             return;
-        }
-        let tools = self.extension_api.get_all_tools().unwrap_or_default();
-        let has_reaching_tool = |name: &str| {
-            tools.iter().any(|tool| {
-                tool.definition.name() == name && tool.definition.options.reaches_tools.is_some()
-            })
         };
-        let has_codemode = has_reaching_tool(CODEMODE_TOOL_NAME);
-        let has_tool_search = has_reaching_tool(TOOL_SEARCH_TOOL_NAME);
-        let active = self.extension_api.get_active_tools().unwrap_or_default();
-        let auto = self.state.lock().auto_enable_codemode;
-        let mut activate: Vec<String> = Vec::new();
-        if needs_codemode
-            && has_codemode
-            && auto
-            && !active.iter().any(|name| name == CODEMODE_TOOL_NAME)
-        {
-            activate.push(CODEMODE_TOOL_NAME.to_owned());
-        }
-        if needs_tool_search
-            && has_tool_search
-            && !active.iter().any(|name| name == TOOL_SEARCH_TOOL_NAME)
-        {
-            activate.push(TOOL_SEARCH_TOOL_NAME.to_owned());
-        }
-        if !activate.is_empty() {
-            let mut next = active.clone();
-            next.extend(activate.iter().cloned());
-            let _ = self.extension_api.set_active_tools(next);
-        }
-        let reachable: Vec<&String> = active.iter().chain(activate.iter()).collect();
-        if has_codemode && reachable.iter().any(|name| *name == CODEMODE_TOOL_NAME) {
+        let Some(warning) = loadout.discovery_warning else {
             return;
-        }
-        if has_tool_search && reachable.iter().any(|name| *name == TOOL_SEARCH_TOOL_NAME) {
-            return;
-        }
+        };
         {
             let mut state = self.state.lock();
             if state.warned_unreachable {
@@ -210,10 +181,9 @@ impl Ext {
             }
             state.warned_unreachable = true;
         }
-        let reason = if needs_codemode && has_codemode && !auto {
-            " (autoEnableCodemode is false)"
-        } else {
-            ""
+        let reason = match warning {
+            McpDiscoveryWarning::Unreachable => "",
+            McpDiscoveryWarning::CodemodeAutoEnableDisabled => " (autoEnableCodemode is false)",
         };
         super::notify(
             ctx,
@@ -274,7 +244,7 @@ impl Ext {
             .tokens_at_sign_in
             .retain(|(known, _)| !signed_in.iter().any(|connection| known.same(connection)));
         futures::future::join_all(signed_in.iter().map(|connection| connection.reconnect())).await;
-        self.ensure_discovery_active(ctx);
+        self.update_discovery(ctx);
     }
 
     fn create_connection(
@@ -690,16 +660,6 @@ impl Ext {
             self.register_tools(&connection);
         }
         self.sync_resource_tools();
-        let indirect: HashSet<String> = self
-            .extension_api
-            .get_all_tools()
-            .unwrap_or_default()
-            .iter()
-            .filter(|tool| {
-                tool.definition.options.exposure != crate::core::extensions::ToolExposure::Direct
-            })
-            .map(|tool| tool.definition.name().to_owned())
-            .collect();
         let tools = self
             .state
             .lock()
@@ -707,13 +667,9 @@ impl Ext {
             .get(&server.name)
             .cloned()
             .unwrap_or_default();
-        let active = self.extension_api.get_active_tools().unwrap_or_default();
-        let _ = self.extension_api.set_active_tools(
-            active
-                .into_iter()
-                .filter(|name| !tools.contains(name) || !indirect.contains(name))
-                .collect(),
-        );
+        let _ = self
+            .extension_api
+            .tool_loadout(ExtensionToolLoadoutRequest::McpExposureChanged(tools));
         self.emit_change();
         None
     }
@@ -1137,7 +1093,7 @@ impl Ext {
                 return;
             }
             server.fields.lock().message = message;
-            ext.ensure_discovery_active(&ctx);
+            ext.update_discovery(&ctx);
             ext.emit_change();
         });
         tokio::spawn(work);
@@ -1186,7 +1142,7 @@ impl Ext {
             return;
         }
         server.fields.lock().message = message;
-        self.ensure_discovery_active(ctx);
+        self.update_discovery(ctx);
         self.emit_change();
     }
 
@@ -1451,7 +1407,7 @@ impl Ext {
             super::notify(&ctx.session, &failure.message(), level);
             return;
         }
-        self.ensure_discovery_active(&ctx.session);
+        self.update_discovery(&ctx.session);
         let tools = server
             .connection()
             .map_or(0, |connection| connection.tools().len());
@@ -1495,7 +1451,7 @@ impl Ext {
         servers.extend(registered);
         self.state.lock().servers = servers;
         self.emit_change();
-        self.ensure_discovery_active(ctx);
+        self.update_discovery(ctx);
         let enabled: Vec<Arc<McpServer>> = self
             .servers()
             .into_iter()
@@ -1722,7 +1678,7 @@ impl Ext {
                         super::notify(&ctx.session, &failure, NotificationLevel::Error)
                     }
                     None => {
-                        self.ensure_discovery_active(&ctx.session);
+                        self.update_discovery(&ctx.session);
                         super::notify(
                             &ctx.session,
                             &format!(
@@ -1765,8 +1721,13 @@ impl Ext {
                                 .and_then(|connection| connection.instructions()),
                         })
                         .collect();
+                    let via_shell = ext
+                        .extension_api
+                        .tool_loadout(ExtensionToolLoadoutRequest::View)
+                        .ok()
+                        .and_then(|loadout| loadout.mcp_shell);
                     let mut options = options.write();
-                    match render_servers_section(&listings) {
+                    match render_servers_section_with_shell(&listings, via_shell.as_deref()) {
                         Some(section) => {
                             options
                                 .sections
@@ -1807,24 +1768,17 @@ impl Ext {
                     .reaches_tools
                     .as_ref()
                     .map(|reach| reach(&input));
-                let waiting: Vec<Arc<McpServer>> = if let Some(reach) = reach {
-                    ready_servers
+                let waiting = match (reach, tool.definition.mcp_identity()) {
+                    (Some(reach), _) => ready_servers
                         .into_iter()
                         .filter(|server| reaches_server(&reach, &server.name))
-                        .collect()
-                } else if mcp_resource_tool(&tool_name).is_some() {
-                    ready_servers
-                } else {
-                    let owner = ext
-                        .state
-                        .lock()
-                        .tool_owners
-                        .get(&tool_name)
-                        .and_then(|owner| owner.split('\0').next().map(str::to_owned));
-                    ready_servers
+                        .collect(),
+                    (None, Some(McpToolIdentity::Tool { server, .. })) => ready_servers
                         .into_iter()
-                        .filter(|server| Some(&server.name) == owner.as_ref())
-                        .collect()
+                        .filter(|candidate| &candidate.name == server)
+                        .collect(),
+                    (None, Some(McpToolIdentity::Resource { .. })) => ready_servers,
+                    (None, None) => return Ok(None),
                 };
                 ext.wait_for_servers(waiting, ctx.signal().ok().flatten())
                     .await;
@@ -1937,7 +1891,7 @@ impl Ext {
             .collect();
         self.state.lock().servers.extend(added.iter().cloned());
         self.emit_change();
-        self.ensure_discovery_active(ctx);
+        self.update_discovery(ctx);
         futures::future::join_all(
             removed
                 .iter()

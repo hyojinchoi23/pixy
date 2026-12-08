@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use crate::types::{Model, TranscriptContext};
 use crate::utils::transcript::normalize_context;
 
+mod allocation_count;
 mod clamp_max_tokens;
 mod compat_targets;
 mod completions_reasoning;

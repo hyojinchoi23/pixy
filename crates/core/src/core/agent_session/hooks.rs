@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::{DateTime, FixedOffset};
 use pixy_agent::{
     AgentContext,
     types::{
@@ -22,6 +23,7 @@ use crate::core::{
         ExtensionError, ModelRouteReason, SessionBoundaryDraft, ToolCallEvent, ToolInvocation,
         ToolResultEvent, TurnEndEvent,
     },
+    host_context::HOST_CONTEXT_ROLE,
     messages::{AgentMessage as CoreMessage, convert_to_llm},
     model_runtime::{ResolveModelOptions, resolve_shared},
     session_manager::{
@@ -36,7 +38,9 @@ use crate::core::{
 
 use super::{
     convert::{as_assistant, from_core, message_ptr, to_core},
+    meter::project_meter,
     session::Inner,
+    shell_tasks::TASK_NOTICE_GROUP,
     types::{AgentSessionEvent, CompactionEventReason},
 };
 use crate::utils::tool_result_images::{
@@ -65,7 +69,24 @@ impl Inner {
                     let Some(inner) = weak.upgrade() else {
                         return Ok(None);
                     };
-                    inner.prepare_request(request, signal, previous).await
+                    let mut update = inner.prepare_request(request, signal, previous).await?;
+                    if inner.settings.lock().bash_background_tasks_enabled()
+                        && let Some(context) =
+                            update.as_mut().and_then(|update| update.context.as_mut())
+                    {
+                        inner.shell_tasks.report_completions(|content| {
+                            let notice = AgentMessage::Custom(Arc::new(json!({
+                                "role": HOST_CONTEXT_ROLE,
+                                "group": TASK_NOTICE_GROUP,
+                                "content": content,
+                                "timestamp": now_ms(),
+                            })));
+                            inner.persist_message(&notice, &notice)?;
+                            context.messages.push(notice);
+                            Ok::<_, StreamError>(())
+                        })?;
+                    }
+                    Ok(update)
                 })
             }));
 
@@ -139,7 +160,9 @@ impl Inner {
         let mut event = ToolCallEvent {
             call: ToolInvocation {
                 tool_call_id: context.tool_call.id.clone(),
-                tool_name: context.tool_call.name.clone(),
+                tool_name: self
+                    .registered_tool_name(&context.tool_call.name)
+                    .to_owned(),
                 parent_tool_call_id: parent,
             },
             input,
@@ -170,7 +193,7 @@ impl Inner {
                 .emit_tool_result(ToolResultEvent {
                     call: ToolInvocation {
                         tool_call_id: call.tool_call.id.clone(),
-                        tool_name: call.tool_call.name.clone(),
+                        tool_name: self.registered_tool_name(&call.tool_call.name).to_owned(),
                         parent_tool_call_id: parent,
                     },
                     input: call.args.as_object().cloned().unwrap_or_default(),
@@ -218,9 +241,16 @@ impl Inner {
         signal: Option<tokio_util::sync::CancellationToken>,
         previous: Option<pixy_agent::types::PrepareRequest>,
     ) -> Result<Option<AgentRequestUpdate>, StreamError> {
-        let failed = self.state.lock().failed_response.take();
+        let (failed, first_date) = {
+            let mut state = self.state.lock();
+            (
+                state.failed_response.take(),
+                state.first_request_prompt_date.take(),
+            )
+        };
+        let date = first_date.unwrap_or_else(|| self.environment.prompt_date());
         let (mut update, mut projection) = self
-            .prepare_request_base(signal.clone(), previous.clone())
+            .prepare_request_base(signal.clone(), previous.clone(), date)
             .await?;
         let state = self.agent.state();
         let model = update.model.clone().unwrap_or(state.model);
@@ -286,7 +316,7 @@ impl Inner {
         if self.exceeds_compaction_threshold(&route.model, &projection) {
             self.run_auto_compaction(CompactionEventReason::Threshold, false)
                 .await;
-            (update, projection) = self.prepare_request_base(signal, previous).await?;
+            (update, projection) = self.prepare_request_base(signal, previous, date).await?;
         }
         let _ = projection;
         update.model = Some(route.model.model.clone());
@@ -298,9 +328,37 @@ impl Inner {
         &self,
         signal: Option<tokio_util::sync::CancellationToken>,
         previous: Option<pixy_agent::types::PrepareRequest>,
+        date: DateTime<FixedOffset>,
     ) -> Result<(AgentRequestUpdate, SessionProjection), StreamError> {
         let state = self.agent.state();
-        let projection = self.session_manager.lock().build_session_projection();
+        let mut projection = self.session_manager.lock().build_session_projection();
+        let (host_options, send_environment_section) = {
+            let state = self.state.lock();
+            let options = state
+                .run_system_prompt_options
+                .as_ref()
+                .or(state.base_system_prompt_options.as_ref());
+            (
+                options.filter(|options| options.host_context).cloned(),
+                options.is_some_and(|options| {
+                    !options.host_context && options.force_system_prompt.is_none()
+                }),
+            )
+        };
+        let updates = if let Some(options) = host_options {
+            self.host_context_updates(&options, &projection.messages, date)
+                .map_err(StreamError::new)?
+        } else if send_environment_section {
+            Vec::from_iter(Self::environment_section_update(&projection.messages, date))
+        } else {
+            Vec::new()
+        };
+        if !updates.is_empty() {
+            for update in updates {
+                self.persist_message(&update, &update)?;
+            }
+            projection = self.session_manager.lock().build_session_projection();
+        }
         let canonical = AgentContext {
             messages: self.adopt_projection(&projection),
             tools: Some(state.tools.clone()),
@@ -358,7 +416,7 @@ impl Inner {
         };
         let mut update = previous_update.unwrap_or_default();
         let next_context = update.context.take().unwrap_or(context);
-        let mut options = {
+        let options = {
             let state = self.state.lock();
             let base = state.base_system_prompt_options.clone();
             let run = state.run_system_prompt_options.clone();
@@ -372,11 +430,15 @@ impl Inner {
             options.tool_guidelines = guidelines;
             options
         };
-        options.selected_tools = self.active_tool_names();
         let options = normalize_options_struct(options);
         let mut options = options;
         let patch = self
-            .prepare_prompt_and_tool_loadout(&mut options, Some(&next_context.messages))
+            .prepare_prompt_and_tool_loadout(
+                &mut options,
+                false,
+                Some(&next_context.messages),
+                None,
+            )
             .map_err(StreamError::new)?;
         self.state.lock().run_system_prompt_options = Some(options);
         let state = self.agent.state();
@@ -433,8 +495,9 @@ impl Inner {
         } else {
             messages
         };
-        let hidden = self.state.lock().hidden_declarations.clone();
-        if !hidden.is_empty() {
+        if let Some(loadout) = self.tool_loadout()
+            && loadout.has_hidden_declarations()
+        {
             messages = messages
                 .into_iter()
                 .map(|message| match message {
@@ -445,10 +508,10 @@ impl Inner {
                         let inner = Arc::make_mut(&mut system);
                         inner
                             .tools_added
-                            .retain(|tool| !hidden.contains(&tool.name));
+                            .retain(|tool| !loadout.hides_declaration(&tool.name));
                         inner
                             .tools_removed
-                            .retain(|tool| !hidden.contains(&tool.name));
+                            .retain(|tool| !loadout.hides_declaration(&tool.name));
                         AgentMessage::Llm(Message::System(system))
                     }
                     other => other,
@@ -461,31 +524,42 @@ impl Inner {
             .run_system_prompt_options
             .as_ref()
             .and_then(|options| options.force_system_prompt.clone());
-        let Some(forced) = forced else {
-            return messages;
+        if let Some(forced) = forced {
+            let llm: Vec<Message> = messages
+                .iter()
+                .filter_map(|message| message.as_llm().cloned())
+                .collect();
+            let tools = get_current_tools(llm.iter());
+            let timestamp = messages
+                .iter()
+                .find_map(|message| match message {
+                    AgentMessage::Llm(Message::System(system)) => Some(system.timestamp),
+                    _ => None,
+                })
+                .unwrap_or_else(now_ms);
+            let head = AgentMessage::Llm(Message::System(Arc::new(SystemMessage {
+                content: Content::Text(forced),
+                sections: Default::default(),
+                tools_added: tools,
+                tools_removed: Vec::new(),
+                timestamp,
+            })));
+            messages = std::iter::once(head)
+                .chain(messages.into_iter().filter(|message| !message.is_system()))
+                .collect();
+        }
+        let (settings, host_context_enabled) = {
+            let settings = self.settings.lock();
+            (settings.get_settings(), settings.host_context_enabled())
         };
-        let llm: Vec<Message> = messages
-            .iter()
-            .filter_map(|message| message.as_llm().cloned())
-            .collect();
-        let tools = get_current_tools(llm.iter());
-        let timestamp = messages
-            .iter()
-            .find_map(|message| match message {
-                AgentMessage::Llm(Message::System(system)) => Some(system.timestamp),
-                _ => None,
-            })
-            .unwrap_or_else(now_ms);
-        let head = AgentMessage::Llm(Message::System(Arc::new(SystemMessage {
-            content: Content::Text(forced),
-            sections: Default::default(),
-            tools_added: tools,
-            tools_removed: Vec::new(),
-            timestamp,
-        })));
-        std::iter::once(head)
-            .chain(messages.into_iter().filter(|message| !message.is_system()))
-            .collect()
+        if !host_context_enabled {
+            messages.retain(|message| {
+                !matches!(message, AgentMessage::Custom(value)
+                    if value["role"] == HOST_CONTEXT_ROLE && value["group"] != TASK_NOTICE_GROUP)
+            });
+        }
+        let context_window = self.current_model().map_or(0, |model| model.context_window);
+        project_meter(messages, &settings, context_window)
     }
 
     pub(super) fn adopt_projection(&self, projection: &SessionProjection) -> Vec<AgentMessage> {
@@ -780,6 +854,7 @@ fn normalize_options_struct(
     options: NormalizedBuildSystemPromptOptions,
 ) -> NormalizedBuildSystemPromptOptions {
     normalize_build_system_prompt_options(crate::core::system_prompt::BuildSystemPromptOptions {
+        host_context: options.host_context,
         custom_prompt: options.custom_prompt,
         force_system_prompt: options.force_system_prompt,
         selected_tools: Some(options.selected_tools),
@@ -848,6 +923,7 @@ fn convert_messages_to_llm(messages: Vec<AgentMessage>, block: bool) -> Vec<Mess
                     Message::User(Arc::new(UserMessage {
                         content: Content::Blocks(block_images(blocks.clone())),
                         timestamp: user.timestamp,
+                        host_context: false,
                     }))
                 }
                 _ => Message::User(user),

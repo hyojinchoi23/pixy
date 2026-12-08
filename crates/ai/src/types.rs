@@ -527,6 +527,8 @@ pub struct UserMessage {
     #[serde(default, deserialize_with = "content_or_empty")]
     pub content: Content,
     pub timestamp: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub host_context: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -603,6 +605,7 @@ impl Serialize for ToolResultMessage {
 pub enum Message {
     System(Arc<SystemMessage>),
     User(Arc<UserMessage>),
+    Developer(Arc<UserMessage>),
     Assistant(Arc<AssistantMessage>),
     ToolResult(Arc<ToolResultMessage>),
 }
@@ -797,6 +800,13 @@ impl StreamErrorInfo {
 impl StreamError {
     pub fn new(message: impl Into<String>) -> Self {
         Self::named("Error", message)
+    }
+
+    pub fn with_request_auth_error(mut self, kind: RequestAuthErrorKind) -> Self {
+        self.error_info
+            .get_or_insert_with(Box::default)
+            .request_auth_error = Some(kind);
+        self
     }
 
     pub(crate) fn named(name: &str, message: impl Into<String>) -> Self {

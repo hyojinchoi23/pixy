@@ -1,5 +1,7 @@
 use pixy_agent::types::AgentMessage;
-use pixy_ai::types::{AssistantContent, AssistantMessageEvent, Message};
+use pixy_ai::types::{
+    AssistantContent, AssistantMessageEvent, Message, SharedAssistantMessage, StopReason,
+};
 use serde_json::{Map, Value, json};
 use thiserror::Error;
 
@@ -35,103 +37,179 @@ fn reason_name(reason: CompactionEventReason) -> &'static str {
     }
 }
 
-fn to_json_assistant_message_event(event: &AssistantMessageEvent) -> Result<Value, JsonEventError> {
-    let mut wire = Map::new();
-    let index = |content_index: &usize| ("contentIndex", json!(content_index));
-    let (kind, fields): (&str, Vec<(&str, Value)>) = match event {
-        AssistantMessageEvent::Start { .. } => ("start", Vec::new()),
-        AssistantMessageEvent::TextStart { content_index, .. } => {
-            ("text_start", vec![index(content_index)])
-        }
-        AssistantMessageEvent::TextDelta {
-            content_index,
-            delta,
-            ..
-        } => (
-            "text_delta",
-            vec![index(content_index), ("delta", json!(delta))],
-        ),
-        AssistantMessageEvent::TextEnd {
-            content_index,
-            content,
-            ..
-        } => (
-            "text_end",
-            vec![index(content_index), ("content", json!(content))],
-        ),
-        AssistantMessageEvent::ThinkingStart { content_index, .. } => {
-            ("thinking_start", vec![index(content_index)])
-        }
-        AssistantMessageEvent::ThinkingDelta {
-            content_index,
-            delta,
-            ..
-        } => (
-            "thinking_delta",
-            vec![index(content_index), ("delta", json!(delta))],
-        ),
-        AssistantMessageEvent::ThinkingEnd {
-            content_index,
-            content,
-            ..
-        } => (
-            "thinking_end",
-            vec![index(content_index), ("content", json!(content))],
-        ),
-        AssistantMessageEvent::ToolCallStart {
-            content_index,
-            partial,
-        } => {
-            let (id, name) = partial
-                .read(|message| match message.content.get(*content_index) {
-                    Some(AssistantContent::ToolCall(call)) => {
-                        Some((call.id.clone(), call.name.clone()))
-                    }
-                    _ => None,
-                })
-                .ok_or(JsonEventError::NotToolCall(*content_index))?;
-            (
-                "toolcall_start",
-                vec![
-                    index(content_index),
-                    ("id", Value::String(id)),
-                    ("toolName", Value::String(name)),
-                ],
-            )
-        }
-        AssistantMessageEvent::ToolCallDelta {
-            content_index,
-            delta,
-            ..
-        } => (
-            "toolcall_delta",
-            vec![index(content_index), ("delta", json!(delta))],
-        ),
-        AssistantMessageEvent::ToolCallEnd {
-            content_index,
-            tool_call,
-            ..
-        } => (
-            "toolcall_end",
-            vec![index(content_index), ("toolCall", value_of(tool_call)?)],
-        ),
-        AssistantMessageEvent::Done { reason, message } => (
-            "done",
-            vec![
-                ("reason", value_of(reason)?),
-                ("message", value_of(message)?),
-            ],
-        ),
-        AssistantMessageEvent::Error { reason, error } => (
-            "error",
-            vec![("reason", value_of(reason)?), ("error", value_of(error)?)],
-        ),
-    };
-    wire.insert("type".into(), json!(kind));
-    for (name, value) in fields {
-        wire.insert(name.into(), value);
+pub enum SessionEventSnapshot<'a> {
+    Event(&'a AgentSessionEvent),
+    MessageStart { assistant: Option<Value> },
+    MessageUpdate(AssistantUpdate<'a>),
+}
+
+pub struct AssistantUpdate<'a> {
+    pub usage: Value,
+    pub delta: AssistantDelta<'a>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum AssistantDelta<'a> {
+    Start,
+    TextStart {
+        content_index: usize,
+    },
+    TextDelta {
+        content_index: usize,
+        delta: &'a str,
+    },
+    TextEnd {
+        content_index: usize,
+        content: &'a str,
+    },
+    ThinkingStart {
+        content_index: usize,
+    },
+    ThinkingDelta {
+        content_index: usize,
+        delta: &'a str,
+    },
+    ThinkingEnd {
+        content_index: usize,
+        content: &'a str,
+    },
+    #[serde(rename = "toolcall_start")]
+    ToolCallStart {
+        content_index: usize,
+        id: String,
+        tool_name: String,
+    },
+    #[serde(rename = "toolcall_delta")]
+    ToolCallDelta {
+        content_index: usize,
+        delta: &'a str,
+    },
+    #[serde(rename = "toolcall_end")]
+    ToolCallEnd {
+        content_index: usize,
+        tool_call: Value,
+    },
+    Done {
+        reason: StopReason,
+        message: Value,
+    },
+    Error {
+        reason: StopReason,
+        error: Value,
+    },
+}
+
+impl<'a> AssistantUpdate<'a> {
+    fn capture(
+        message: &AgentMessage,
+        event: &'a AssistantMessageEvent,
+    ) -> Result<Self, JsonEventError> {
+        let usage = assistant_usage(message)?;
+        let delta = match event {
+            AssistantMessageEvent::Start { .. } => AssistantDelta::Start,
+            AssistantMessageEvent::TextStart { content_index, .. } => AssistantDelta::TextStart {
+                content_index: *content_index,
+            },
+            AssistantMessageEvent::TextDelta {
+                content_index,
+                delta,
+                ..
+            } => AssistantDelta::TextDelta {
+                content_index: *content_index,
+                delta,
+            },
+            AssistantMessageEvent::TextEnd {
+                content_index,
+                content,
+                ..
+            } => AssistantDelta::TextEnd {
+                content_index: *content_index,
+                content,
+            },
+            AssistantMessageEvent::ThinkingStart { content_index, .. } => {
+                AssistantDelta::ThinkingStart {
+                    content_index: *content_index,
+                }
+            }
+            AssistantMessageEvent::ThinkingDelta {
+                content_index,
+                delta,
+                ..
+            } => AssistantDelta::ThinkingDelta {
+                content_index: *content_index,
+                delta,
+            },
+            AssistantMessageEvent::ThinkingEnd {
+                content_index,
+                content,
+                ..
+            } => AssistantDelta::ThinkingEnd {
+                content_index: *content_index,
+                content,
+            },
+            AssistantMessageEvent::ToolCallStart {
+                content_index,
+                partial,
+            } => {
+                let (id, tool_name) = tool_call_identity(partial, *content_index)?;
+                AssistantDelta::ToolCallStart {
+                    content_index: *content_index,
+                    id,
+                    tool_name,
+                }
+            }
+            AssistantMessageEvent::ToolCallDelta {
+                content_index,
+                delta,
+                ..
+            } => AssistantDelta::ToolCallDelta {
+                content_index: *content_index,
+                delta,
+            },
+            AssistantMessageEvent::ToolCallEnd {
+                content_index,
+                tool_call,
+                ..
+            } => AssistantDelta::ToolCallEnd {
+                content_index: *content_index,
+                tool_call: value_of(tool_call)?,
+            },
+            AssistantMessageEvent::Done { reason, message } => AssistantDelta::Done {
+                reason: *reason,
+                message: value_of(message)?,
+            },
+            AssistantMessageEvent::Error { reason, error } => AssistantDelta::Error {
+                reason: *reason,
+                error: value_of(error)?,
+            },
+        };
+        Ok(Self { usage, delta })
     }
-    Ok(Value::Object(wire))
+
+    fn wire(&self) -> Result<Value, JsonEventError> {
+        Ok(Value::Object(object([
+            ("type", json!("message_update")),
+            ("usage", self.usage.clone()),
+            ("assistantMessageEvent", value_of(&self.delta)?),
+        ])))
+    }
+}
+
+fn tool_call_identity(
+    partial: &SharedAssistantMessage,
+    content_index: usize,
+) -> Result<(String, String), JsonEventError> {
+    partial
+        .read(|message| match message.content.get(content_index) {
+            Some(AssistantContent::ToolCall(call)) => Some((call.id.clone(), call.name.clone())),
+            _ => None,
+        })
+        .ok_or(JsonEventError::NotToolCall(content_index))
 }
 
 fn assistant_usage(message: &AgentMessage) -> Result<Value, JsonEventError> {
@@ -139,6 +217,42 @@ fn assistant_usage(message: &AgentMessage) -> Result<Value, JsonEventError> {
         AgentMessage::Llm(Message::Assistant(message)) => value_of(&message.usage),
         AgentMessage::Partial(message) => message.read(|message| value_of(&message.usage)),
         _ => Err(JsonEventError::NotAssistantMessage),
+    }
+}
+
+pub fn is_snapshot_assistant(message: &AgentMessage) -> bool {
+    message.is_assistant()
+        || matches!(message, AgentMessage::Custom(value) if value["role"] == "assistant")
+}
+
+fn message_start_wire(message: Value) -> Value {
+    Value::Object(object([
+        ("type", json!("message_start")),
+        ("message", message),
+    ]))
+}
+
+pub fn capture_session_event(
+    event: &AgentSessionEvent,
+) -> Result<(SessionEventSnapshot<'_>, Value), JsonEventError> {
+    match event {
+        AgentSessionEvent::MessageStart { message } => {
+            let captured = value_of(message)?;
+            let assistant = is_snapshot_assistant(message).then(|| captured.clone());
+            Ok((
+                SessionEventSnapshot::MessageStart { assistant },
+                message_start_wire(captured),
+            ))
+        }
+        AgentSessionEvent::MessageUpdate {
+            message,
+            assistant_message_event,
+        } => {
+            let update = AssistantUpdate::capture(message, assistant_message_event)?;
+            let wire = update.wire()?;
+            Ok((SessionEventSnapshot::MessageUpdate(update), wire))
+        }
+        _ => Ok((SessionEventSnapshot::Event(event), to_json_event(event)?)),
     }
 }
 
@@ -198,17 +312,11 @@ pub fn to_json_event(event: &AgentSessionEvent) -> Result<Value, JsonEventError>
             "message": value_of(message)?,
             "toolResults": value_of(tool_results)?,
         }),
-        AgentSessionEvent::MessageStart { message } => {
-            json!({"type": "message_start", "message": value_of(message)?})
-        }
+        AgentSessionEvent::MessageStart { message } => message_start_wire(value_of(message)?),
         AgentSessionEvent::MessageUpdate {
             message,
             assistant_message_event,
-        } => json!({
-            "type": "message_update",
-            "usage": assistant_usage(message)?,
-            "assistantMessageEvent": to_json_assistant_message_event(assistant_message_event)?,
-        }),
+        } => AssistantUpdate::capture(message, assistant_message_event)?.wire()?,
         AgentSessionEvent::MessageEnd { message } => {
             json!({"type": "message_end", "message": value_of(message)?})
         }

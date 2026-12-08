@@ -1,5 +1,4 @@
 use std::{
-    collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -16,10 +15,9 @@ use crate::core::{
         ContextFile, LoadExtensionsResult, PromptsResult, ResourceExtensionPaths, ResourceLoader,
         SkillsResult, ThemesResult,
     },
-    settings_manager::{DEFAULT_TOOL_NAMES, apply_tool_modifiers},
 };
 
-use super::session::{AgentSession, Inner};
+use super::session::{AgentSession, Inner, State};
 
 #[derive(Default)]
 pub struct ReloadOptions {
@@ -137,9 +135,12 @@ impl AgentSession {
         old_runner.invalidate(None);
         inner.model_runtime.lock().clear_extension_providers();
 
-        let previous_default_tools: HashSet<String> =
-            inner.default_tools_for_reload().into_iter().collect();
-        inner.settings.lock().reload();
+        let previous_defaults = {
+            let mut settings = inner.settings.lock();
+            let defaults = settings.tool_defaults();
+            settings.reload();
+            defaults
+        };
         inner.sync_queue_modes_from_settings();
         let fork = inner.resource_loader.lock().fork_for_reload();
         let handle = tokio::runtime::Handle::current();
@@ -176,30 +177,30 @@ impl AgentSession {
             }
         }
 
-        let added_default_tools: Vec<String> = inner
-            .default_tools_for_reload()
-            .into_iter()
-            .filter(|name| !previous_default_tools.contains(name))
-            .collect();
-        let active = inner.active_tool_names();
-        {
+        let defaults = inner.settings.lock().tool_defaults();
+        let current = inner.active_tool_names();
+        let next_active = {
             let mut state = inner.state.lock();
-            for name in &active {
-                if !state.pending_tool_names.contains(name) {
-                    state.pending_tool_names.push(name.clone());
-                }
-            }
-            state.restored_tool_names = active.iter().cloned().collect();
-        }
+            let State {
+                tool_origins,
+                pending_tool_names,
+                ..
+            } = &mut *state;
+            inner.tool_selection.reload(
+                &previous_defaults,
+                &defaults,
+                tool_origins,
+                pending_tool_names,
+                &current,
+            )
+        };
 
         let new_runner = inner.resource_loader.lock().get_extensions().runner.clone();
         for (name, value) in previous_flag_values {
             new_runner.set_flag_value(name, value);
         }
         inner.install_runner(new_runner);
-        let mut next_active = active;
-        next_active.extend(added_default_tools);
-        inner.build_runtime(Some(next_active), true).await;
+        inner.build_runtime(next_active).await;
 
         if inner.state.lock().extensions_bound {
             if let Some(before_session_start) = options.before_session_start {
@@ -222,26 +223,6 @@ impl AgentSession {
 }
 
 impl Inner {
-    fn default_tools_for_reload(&self) -> Vec<String> {
-        let (uses_default_tools, modifiers) = {
-            let state = self.state.lock();
-            (
-                state.uses_default_tools,
-                state.default_tool_modifiers.clone(),
-            )
-        };
-        if !uses_default_tools {
-            return Vec::new();
-        }
-        let base = self.settings.lock().get_default_tools().unwrap_or_else(|| {
-            DEFAULT_TOOL_NAMES
-                .iter()
-                .map(|name| (*name).to_owned())
-                .collect()
-        });
-        apply_tool_modifiers(&base, &modifiers)
-    }
-
     pub(super) fn install_runner(
         self: &Arc<Self>,
         runner: Arc<crate::core::extensions::ExtensionRunner>,

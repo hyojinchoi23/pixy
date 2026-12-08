@@ -6,19 +6,23 @@ use std::{
 
 use indexmap::IndexMap;
 use parking_lot::{Mutex, RwLock};
-use pixy_agent::types::{AgentTool, AgentToolCallOutcome, AgentToolUpdateCallback, AsyncCallback};
-use pixy_ai::types::{Model, ThinkingLevel};
+use pixy_agent::types::{AgentToolCallOutcome, AgentToolUpdateCallback, AsyncCallback};
+use pixy_ai::types::{Model, ThinkingLevel, Usage};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::core::{
-    model_resolver::ScopedModel, model_runtime::ModelRuntime, session_manager::SharedSession,
-    settings_schema::Settings, tools::DEFAULT_PROMPT_TOOL_NAMES,
+    agent_session::tool_loadout::{ExtensionToolLoadout, ExtensionToolLoadoutRequest},
+    model_resolver::ScopedModel,
+    model_runtime::ModelRuntime,
+    session_manager::SharedSession,
+    settings_schema::Settings,
+    tools::DEFAULT_PROMPT_TOOL_NAMES,
 };
 
 use super::super::runner::RunnerInner;
 use super::{
-    CompactionResult, CustomMessage, ExtensionFuture, ExtensionResult, ForkPosition,
+    CallableTool, CompactionResult, CustomMessage, ExtensionFuture, ExtensionResult, ForkPosition,
     MessageContent, NativeProvider, ProviderConfig, RegisteredTool, RenderComponent,
     VirtualModelDefinition,
 };
@@ -27,7 +31,10 @@ pub(crate) type Getter<T> = Arc<dyn Fn() -> T + Send + Sync>;
 pub(crate) type Action<T> = Arc<dyn Fn(T) + Send + Sync>;
 pub type AppendEntryAction =
     Arc<dyn Fn((String, Option<Value>)) -> Result<(), String> + Send + Sync>;
+pub type AppendUsageAction = Arc<dyn Fn(UsageRecord) -> ExtensionResult<()> + Send + Sync>;
 pub(crate) type Shutdown = Arc<dyn Fn() + Send + Sync>;
+pub type ToolLoadoutAction =
+    Arc<dyn Fn(ExtensionToolLoadoutRequest) -> ExtensionResult<ExtensionToolLoadout> + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExtensionMode {
@@ -291,11 +298,21 @@ pub struct SlashCommandInfo {
     pub source: String,
 }
 
+#[derive(serde::Deserialize)]
+pub struct UsageRecord {
+    pub kind: String,
+    pub provider: String,
+    pub model: String,
+    pub usage: Usage,
+    pub note: Option<String>,
+}
+
 #[derive(Default)]
 pub struct ExtensionActions {
     pub send_message: Option<Action<(CustomMessage, SendMessageOptions)>>,
     pub send_user_message: Option<Action<(MessageContent, SendUserMessageOptions)>>,
     pub append_entry: Option<AppendEntryAction>,
+    pub append_usage: Option<AppendUsageAction>,
     pub set_session_name: Option<Action<String>>,
     pub get_session_name: Option<Getter<Option<String>>>,
     pub set_label: Option<Action<(String, Option<String>)>>,
@@ -304,6 +321,7 @@ pub struct ExtensionActions {
     pub get_settings: Option<Getter<Settings>>,
     pub set_active_tools: Option<Action<Vec<String>>>,
     pub refresh_tools: Option<Shutdown>,
+    pub tool_loadout: Option<ToolLoadoutAction>,
     pub get_commands: Option<Getter<Vec<SlashCommandInfo>>>,
     pub set_model: Option<AsyncCallback<Arc<Model>, bool>>,
     pub get_thinking_level: Option<Getter<ThinkingLevel>>,
@@ -367,7 +385,8 @@ pub struct ExtensionContextActions {
     pub get_system_prompt_options: Option<Getter<SystemPromptOptions>>,
     pub set_system_prompt_options: Option<Action<SystemPromptOptions>>,
     pub execute_tool: Option<AsyncCallback<NestedToolRequest, AgentToolCallOutcome>>,
-    pub get_callable_tools: Option<Getter<Vec<Arc<AgentTool>>>>,
+    pub get_callable_tools: Option<Getter<Vec<CallableTool>>>,
+    pub get_codemode_tools: Option<Getter<Vec<CallableTool>>>,
 }
 
 #[derive(Default)]

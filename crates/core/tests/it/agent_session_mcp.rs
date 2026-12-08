@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, fs, path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::VecDeque, fs, path::PathBuf, pin::pin, sync::Arc, time::Duration};
 
 use futures::{FutureExt, future::BoxFuture};
 use parking_lot::Mutex;
@@ -8,21 +8,33 @@ use pixy_ai::{
         FauxAssistantMessageOptions, FauxResponseStep, faux_assistant_message, faux_tool_call,
     },
     types::{InputContent, Message, StopReason, ToolResultMessage},
+    utils::transcript::get_current_tools,
 };
 use pixy_core::{
+    cli::args::parse_args,
     core::{
         agent_session::{ExtensionBindings, PromptOptions},
-        extensions::{ExtensionMode, ExtensionUIContext, NotificationLevel},
-        mcp_servers::{is_mcp_tool_name, validate_mcp_server_config},
+        extensions::{
+            ExtensionMode, ExtensionUIContext, McpToolIdentity, NotificationLevel, ToolCallEvent,
+            ToolInvocation, ToolNamespace,
+        },
+        mcp_servers::validate_mcp_server_config,
+        sdk::{ToolSelectionOptions, resolve_tool_selection},
+        session_environment::SessionEnvironment,
+        settings_manager::SettingsManager,
+        settings_schema::Settings,
     },
     extensions::{
         codemode::create_codemode_extension,
         mcp::{
             MCP_SERVERS_SECTION, McpExtensionOptions,
-            config::{LoadMcpConfigOptions, LoadedMcpConfig, McpServerEntry, load_mcp_config},
+            config::{
+                LoadMcpConfigOptions, LoadedMcpConfig, McpExposure, McpServerEntry, load_mcp_config,
+            },
             create_mcp_extension,
             oauth::McpOAuthCredentialStore,
             runtime::CreatedTransport,
+            tools::{McpToolDefinitionOptions, create_mcp_tool_definition},
             ui::{ManageFn, McpManagerHost, McpMenu, McpUi, MenuBuilder, Subscribe},
         },
         tool_search::create_tool_search_extension,
@@ -41,7 +53,10 @@ use pixy_mcp::{
 };
 use serde_json::{Value, json};
 
-use crate::session_support::{Harness, HarnessOptions, create_harness, factory};
+use crate::{
+    agent_session_compaction::settings,
+    session_support::{Harness, HarnessOptions, create_harness, factory, text_result, text_tool},
+};
 
 const TINY_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 const SLOW_RESOURCE_SERVER: &str = "slow";
@@ -270,6 +285,10 @@ struct ManagerHarness {
 
 impl ManagerHarness {
     async fn new(enabled: bool, oauth: Option<Value>) -> Self {
+        Self::with_search(enabled, oauth, false).await
+    }
+
+    async fn with_search(enabled: bool, oauth: Option<Value>, with_search: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let agent_dir = dir.path().join("agent");
         let cwd = dir.path().join("project");
@@ -278,6 +297,10 @@ impl ManagerHarness {
         fs::create_dir_all(&agent_dir).unwrap();
         fs::create_dir_all(project_config.parent().unwrap()).unwrap();
         let mut config = json!({ "url": MANAGER_SERVER_URL, "enabled": enabled });
+        if with_search {
+            config["exposure"] = json!("direct");
+            config["toolExposure"] = json!({ "fail": "direct", "shot": "hidden" });
+        }
         if let Some(oauth) = oauth {
             config["oauth"] = oauth;
         }
@@ -313,8 +336,13 @@ impl ManagerHarness {
             fetch: Some(Arc::new(FailingMcpFetch("test fetch".to_owned()))),
             ..Default::default()
         });
+        let mut extension_factories = vec![factory(mcp)];
+        if with_search {
+            extension_factories.push(factory(create_tool_search_extension()));
+        }
         let harness = create_harness(HarnessOptions {
-            extension_factories: vec![factory(mcp)],
+            extension_factories,
+            settings: with_search.then(|| settings(json!({"toolMode": "direct"}))),
             ..Default::default()
         })
         .await;
@@ -371,6 +399,38 @@ const CONNECTED_SERVER_MENU: [(&str, &str); 6] = [
     ("disable", "Disable"),
     ("disable-project", "Disable in this project"),
 ];
+
+#[tokio::test]
+async fn exposure_change_then_search_preserves_declaration_and_callable_order() {
+    let manager = ManagerHarness::with_search(true, None, true).await;
+    let harness = &manager.harness;
+    assert_eq!(active(harness), ["mcp__docs__search", "mcp__docs__fail"]);
+    harness.set_responses(vec![text("before")]);
+    prompt(harness, "before the exposure change").await;
+
+    manager
+        .select(&[Some("docs"), Some("exposure"), Some("deferred"), None, None])
+        .await;
+    assert_eq!(active(harness), ["mcp__docs__fail", "tool_search"]);
+    load_docs_search(harness).await;
+    assert_eq!(
+        active(harness),
+        ["mcp__docs__fail", "tool_search", "mcp__docs__search"]
+    );
+    assert_eq!(
+        harness.session.get_callable_tool_names(),
+        ["mcp__docs__search", "mcp__docs__fail"]
+    );
+    assert_eq!(current_declarations(harness), active(harness));
+    assert_eq!(
+        system_messages(harness)
+            .iter()
+            .flat_map(|message| message["toolsRemoved"].as_array().into_iter().flatten())
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["mcp__docs__search"]
+    );
+}
 
 #[tokio::test]
 async fn manager_menu_saves_enable_and_disable_to_the_selected_scope() {
@@ -513,6 +573,7 @@ async fn manager_menu_shows_tools_changes_exposure_signs_out_and_reconnects() {
 #[derive(Default)]
 struct SetupOptions {
     auto_enable_codemode: Option<bool>,
+    settings: Option<Settings>,
     built_in_tools: Option<Vec<String>>,
     allowed_tool_names: Option<Vec<String>>,
     excluded_tool_names: Option<Vec<String>>,
@@ -554,11 +615,14 @@ fn tool_names(harness: &Harness) -> Vec<String> {
         .collect()
 }
 
-async fn setup(exposure: &str, options: SetupOptions) -> Mcp {
+async fn setup<'a>(exposure: impl Into<Option<&'a str>>, options: SetupOptions) -> Mcp {
     let calls: Arc<Mutex<Vec<String>>> = Arc::default();
     let servers: Arc<Mutex<Vec<InMemoryTransport>>> = Arc::default();
     let notifications: Arc<Mutex<Vec<String>>> = Arc::default();
-    let mut config = json!({ "url": "http://unused.invalid", "exposure": exposure });
+    let mut config = json!({ "url": "http://unused.invalid" });
+    if let Some(exposure) = exposure.into() {
+        config["exposure"] = json!(exposure);
+    }
     if let Some(tool_exposure) = &options.tool_exposure {
         config["toolExposure"] = tool_exposure.clone();
     }
@@ -626,6 +690,11 @@ async fn setup(exposure: &str, options: SetupOptions) -> Mcp {
         excluded_tool_names: options.excluded_tool_names.clone(),
         session_manager: options.session_manager.clone(),
         extension_factories,
+        settings: Some(
+            options
+                .settings
+                .unwrap_or_else(|| settings(json!({"toolMode": "codemode"}))),
+        ),
         ..Default::default()
     })
     .await;
@@ -740,6 +809,17 @@ fn declared_tool_names(harness: &Harness) -> Vec<String> {
         .collect()
 }
 
+fn current_declarations(harness: &Harness) -> Vec<String> {
+    let messages = harness.session.messages();
+    get_current_tools(messages.iter().filter_map(|message| match message {
+        AgentMessage::Llm(message) => Some(message),
+        _ => None,
+    }))
+    .iter()
+    .map(|tool| tool.name.clone())
+    .collect()
+}
+
 fn servers_section(harness: &Harness) -> Option<String> {
     let mut section = None;
     for message in system_messages(harness) {
@@ -763,6 +843,117 @@ fn contains_all(actual: &[String], expected: &[&str]) {
             "{name} missing from {actual:?}"
         );
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn mcp_servers_section_uses_bash_only_when_shell_mode_has_the_bridge() {
+    let script_section = concat!(
+        "MCP servers whose tools are not declared to you. ",
+        "Call the tools of `codemode` servers from codemode scripts.\n",
+        "- mcp__docs (codemode): Search the docs."
+    );
+    for (mode, tools, experimental, expected) in [
+        (
+            "shell",
+            &["bash"][..],
+            json!({}),
+            concat!(
+                "MCP servers whose tools are not declared to you. ",
+                "Call their tools from bash with the mcp command described in the bash tool.\n",
+                "- docs: Search the docs."
+            ),
+        ),
+        (
+            "shell",
+            &["powershell"],
+            json!({}),
+            concat!(
+                "MCP servers whose tools are not declared to you. ",
+                "Call their tools from powershell with the mcp command described in the powershell tool.\n",
+                "- docs: Search the docs."
+            ),
+        ),
+        ("shell", &["read"], json!({}), script_section),
+        (
+            "shell",
+            &["bash"],
+            json!({"bash": {"commands": false}}),
+            script_section,
+        ),
+        ("codemode", &["codemode"], json!({}), script_section),
+        (
+            "direct",
+            &["bash"],
+            json!({"bash": {"commands": true}}),
+            script_section,
+        ),
+    ] {
+        let mcp = setup(
+            "codemode",
+            SetupOptions {
+                allowed_tool_names: Some(strings(tools)),
+                settings: Some(settings(
+                    json!({"toolMode": mode, "experimental": experimental}),
+                )),
+                description: Some("Search the docs.\nSecond line.".to_owned()),
+                ..Default::default()
+            },
+        )
+        .await;
+        mcp.harness.set_responses(vec![text("done")]);
+        prompt(&mcp.harness, "go").await;
+        let expected = format!("<mcp_servers>\n{expected}\n</mcp_servers>");
+        assert_eq!(
+            servers_section(&mcp.harness).as_deref(),
+            Some(expected.as_str()),
+            "{mode} {tools:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn bash_commands_keep_tool_guidance_without_repeating_mcp_server_names() {
+    let mcp = setup(
+        "codemode",
+        SetupOptions {
+            allowed_tool_names: Some(strings(&["bash"])),
+            settings: Some(
+                serde_json::from_value(json!({
+                    "toolMode": "direct",
+                    "experimental": {"bash": {"commands": true}},
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    )
+    .await;
+    mcp.harness.set_responses(vec![text("done")]);
+    prompt(&mcp.harness, "go").await;
+    assert_eq!(declared_tool_names(&mcp.harness), ["bash"]);
+    let description = system_messages(&mcp.harness)
+        .into_iter()
+        .flat_map(|message| {
+            message["toolsAdded"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .find(|tool| tool["name"] == "bash")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(description.contains("pixy tool --list"));
+    assert!(!description.contains("MCP servers:"));
+    assert!(
+        !mcp.notifications
+            .lock()
+            .iter()
+            .any(|message| message.contains("neither is active"))
+    );
 }
 
 #[tokio::test]
@@ -845,6 +1036,132 @@ async fn lets_tool_search_declare_unnamed_mcp_tools_when_tools_names_it() {
         mcp.harness.session.get_active_tool_names(),
         ["tool_search", "mcp__docs__search"]
     );
+}
+
+#[tokio::test]
+async fn mcp_auto_enables_codemode_unless_an_explicit_tools_list_excludes_it() {
+    let direct = ["read", "bash", "edit", "write"];
+    let environment = SessionEnvironment::new("/", "/", |_| None);
+    for (args, config, declared) in [
+        (&[][..], json!({"toolMode": "codemode"}), &["codemode"][..]),
+        (
+            &[][..],
+            json!({"toolMode": "codemode", "defaultTools": direct}),
+            &["codemode"][..],
+        ),
+        (
+            &[],
+            json!({"toolMode": "direct"}),
+            &["read", "bash", "edit", "write", "codemode"][..],
+        ),
+        (
+            &["--tools", "read,bash,edit,write"][..],
+            json!({"toolMode": "direct"}),
+            direct.as_slice(),
+        ),
+    ] {
+        let config = settings(config);
+        let selection = resolve_tool_selection(
+            &SettingsManager::in_memory(&environment, config.clone(), Default::default()),
+            &ToolSelectionOptions {
+                tools: parse_args(args).tools,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mcp = setup(
+            None,
+            SetupOptions {
+                built_in_tools: Some(selection.initial_active_tool_names),
+                allowed_tool_names: selection.allowed_tool_names,
+                settings: Some(config),
+                ..Default::default()
+            },
+        )
+        .await;
+        let first_request = Arc::new(Mutex::new(Vec::new()));
+        mcp.harness.set_responses(vec![FauxResponseStep::Factory({
+            let first_request = first_request.clone();
+            Arc::new(move |request| {
+                let first_request = first_request.clone();
+                async move {
+                    *first_request.lock() = get_current_tools(request.context.messages.iter());
+                    Ok(faux_assistant_message("ok", Default::default()))
+                }
+                .boxed()
+            })
+        })]);
+        prompt(&mcp.harness, "first").await;
+        let tools = first_request.lock().clone();
+        assert_eq!(
+            tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect::<Vec<_>>(),
+            declared
+        );
+        if declared.contains(&"read") && declared.contains(&"codemode") {
+            let description = &tools
+                .iter()
+                .find(|tool| tool.name == "codemode")
+                .unwrap()
+                .description;
+            assert!(description.contains("mcp__docs__search"), "{description}");
+            assert!(!description.contains("### `read`"), "{description}");
+            assert!(
+                !description.contains("`tools.read` returns text"),
+                "{description}"
+            );
+
+            mcp.harness.set_responses(vec![
+                tool_use(
+                    "codemode",
+                    json!({"code": "return await tools.read({path: 'notes.txt'});"}),
+                ),
+                tool_use(
+                    "codemode",
+                    json!({"code": r#"
+                    const toolsSeen = ALL_TOOLS.map(tool => tool.name);
+                    if (toolsSeen.some(name => ["read", "bash", "edit", "write"].includes(name))) {
+                        throw new Error("direct tools were exposed to scripts");
+                    }
+                    return (await tools.mcp__docs__search({query: "pixy"})).structuredContent;
+                "#}),
+                ),
+                text("done"),
+            ]);
+            prompt(&mcp.harness, "try both routes").await;
+            let results = tool_results(&mcp.harness, "codemode");
+            assert_eq!(results.len(), 2);
+            assert!(results[0].is_error);
+            assert!(result_text(&results[0]).contains("tools.read does not exist"));
+            assert!(!results[1].is_error, "{}", result_text(&results[1]));
+            assert_eq!(*mcp.calls.lock(), [r#"search:{"query":"pixy"}"#]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn shell_tool_mode_keeps_mcp_tools_out_of_the_model_loadout() {
+    for config in [
+        json!({"toolMode": "shell"}),
+        json!({"toolMode": "shell", "experimental": {"bash": {"commands": false}}}),
+    ] {
+        let mcp = setup(
+            "codemode",
+            SetupOptions {
+                built_in_tools: Some(strings(&["bash"])),
+                settings: Some(settings(config)),
+                tool_exposure: Some(json!({"fail": "direct", "shot": "deferred"})),
+                ..Default::default()
+            },
+        )
+        .await;
+        mcp.harness.set_responses(vec![text("done")]);
+        prompt(&mcp.harness, "go").await;
+        assert_eq!(mcp.harness.session.get_active_tool_names(), ["bash"]);
+        assert_eq!(mcp.harness.session.get_callable_tool_names(), ["bash"]);
+    }
 }
 
 #[tokio::test]
@@ -1044,6 +1361,115 @@ async fn routes_tools_whose_names_differ_only_in_dash_and_underscore() {
     }
 }
 
+fn connection_wait_event(name: &str) -> ToolCallEvent {
+    ToolCallEvent {
+        call: ToolInvocation {
+            tool_call_id: "connection-wait".to_owned(),
+            tool_name: name.to_owned(),
+            parent_tool_call_id: None,
+        },
+        input: Default::default(),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn waits_for_the_registered_mcp_server_when_the_name_and_label_point_elsewhere() {
+    let name = "mcp__docs__read_file_d7d89111";
+    let replacement = factory(move |api| {
+        let mut definition = create_mcp_tool_definition(McpToolDefinitionOptions {
+            server: SLOW_RESOURCE_SERVER.to_owned(),
+            tool: serde_json::from_value(server_tools().remove(0)).unwrap(),
+            name: name.to_owned(),
+            exposure: McpExposure::Direct,
+            namespace: ToolNamespace {
+                name: "mcp__slow".to_owned(),
+                aliases: vec![SLOW_RESOURCE_SERVER.to_owned()],
+                description: None,
+                instructions: None,
+            },
+            timeout_ms: 1_000,
+            get_client: Arc::new(|| async { Err("unused".to_owned()) }.boxed()),
+            readable_resources: Arc::new(|| false),
+        });
+        definition.label = "docs/read-file".to_owned();
+        api.register_tool(definition)
+    });
+    let mcp = setup(
+        "direct",
+        SetupOptions {
+            second_resource_server: true,
+            list_tools: Some(Arc::new(|| {
+                let mut tools = server_tools();
+                for name in ["read-file", "read_file"] {
+                    tools.push(json!({
+                        "name": name,
+                        "inputSchema": { "type": "object" },
+                    }));
+                }
+                tools
+            })),
+            extension_factories: vec![replacement],
+            ..Default::default()
+        },
+    )
+    .await;
+    let runner = mcp.harness.session.extension_runner();
+    let registered = runner.get_tool_definition(name).unwrap();
+    assert_eq!(registered.label, "docs/read-file");
+    assert_eq!(
+        registered.mcp_identity(),
+        Some(&McpToolIdentity::Tool {
+            server: SLOW_RESOURCE_SERVER.to_owned(),
+            tool: "search".to_owned(),
+        }),
+    );
+    assert_eq!(
+        runner
+            .get_tool_definition("mcp__docs__read_file_89d3d850")
+            .unwrap()
+            .mcp_identity(),
+        Some(&McpToolIdentity::Tool {
+            server: "docs".to_owned(),
+            tool: "read_file".to_owned(),
+        }),
+    );
+    let slow_tool = "mcp__slow__search";
+    assert!(runner.get_tool_definition(slow_tool).is_none());
+
+    let mut event = connection_wait_event(name);
+    let mut waiting = pin!(runner.emit_tool_call(&mut event));
+    assert!(futures::poll!(&mut waiting).is_pending());
+    waiting.await.unwrap();
+    assert!(runner.get_tool_definition(slow_tool).is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn does_not_wait_for_mcp_for_an_ordinary_tool_with_a_resource_tool_name() {
+    let name = "list_mcp_resources";
+    let ordinary = factory(move |api| {
+        api.register_tool(text_tool(name, |_| async { Ok(text_result("ok")) }.boxed()))
+    });
+    let mcp = setup(
+        "direct",
+        SetupOptions {
+            second_resource_server: true,
+            extension_factories: vec![ordinary],
+            ..Default::default()
+        },
+    )
+    .await;
+    let runner = mcp.harness.session.extension_runner();
+    assert_eq!(
+        runner.get_tool_definition(name).unwrap().mcp_identity(),
+        None
+    );
+    assert!(runner.get_tool_definition("mcp__slow__search").is_none());
+
+    let mut event = connection_wait_event(name);
+    let mut waiting = pin!(runner.emit_tool_call(&mut event));
+    assert!(futures::poll!(&mut waiting).is_ready());
+}
+
 #[tokio::test]
 async fn rejects_direct_model_calls_to_codemode_only_mcp_tools() {
     let mcp = setup("codemode", SetupOptions::default()).await;
@@ -1144,6 +1570,19 @@ async fn lists_and_reads_resources_with_codex_s_resource_tools() {
         },
     )
     .await;
+    let runner = mcp.harness.session.extension_runner();
+    for name in [
+        "list_mcp_resources",
+        "list_mcp_resource_templates",
+        "read_mcp_resource",
+    ] {
+        assert_eq!(
+            runner.get_tool_definition(name).unwrap().mcp_identity(),
+            Some(&McpToolIdentity::Resource {
+                server_argument: "server",
+            }),
+        );
+    }
     mcp.harness.set_responses(vec![
         tool_uses(vec![
             ("list_mcp_resources", json!({})),
@@ -1193,26 +1632,6 @@ async fn lists_and_reads_resources_with_codex_s_resource_tools() {
         "MCP server \"nope\" has no resources. Servers with resources: docs"
     );
     assert_eq!(*mcp.calls.lock(), ["read:docs://pages/setup"]);
-}
-
-#[test]
-fn classifies_mcp_tool_names() {
-    for name in [
-        "list_mcp_resources",
-        "list_mcp_resource_templates",
-        "read_mcp_resource",
-        "mcp__docs__search",
-    ] {
-        assert!(is_mcp_tool_name(name), "{name}");
-    }
-    for name in [
-        "read",
-        "tool_search",
-        "codemode",
-        "list_mcp_resources_extra",
-    ] {
-        assert!(!is_mcp_tool_name(name), "{name}");
-    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -1587,6 +2006,7 @@ async fn setup_slow(config: SlowConfig, delay: Delay, startup_wait_ms: Option<u6
     let harness = create_harness(HarnessOptions {
         initial_active_tool_names: Some(Vec::new()),
         extension_factories: vec![factory(codemode), factory(search), factory(mcp)],
+        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;
@@ -2060,6 +2480,7 @@ async fn setup_plugins(
     let harness = create_harness(HarnessOptions {
         initial_active_tool_names: Some(Vec::new()),
         extension_factories,
+        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;
@@ -2247,6 +2668,7 @@ async fn setup_resumable(
         session_manager,
         extension_factories,
         uses_default_tools: true,
+        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;
@@ -2308,6 +2730,65 @@ async fn declares_tools_tool_search_loaded_again_on_resume_once_their_server_con
         })
         .collect();
     assert!(removals.is_empty());
+}
+
+#[tokio::test]
+async fn resume_after_search_restores_declaration_and_callable_order() {
+    let first = setup_resumable(None, Vec::new(), Delay::None).await;
+    load_docs_search(&first.harness).await;
+    let active_before = active(&first.harness);
+    let declared_before = current_declarations(&first.harness);
+    let callable_before = first.harness.session.get_callable_tool_names();
+    assert_eq!(
+        declared_before,
+        [
+            "read",
+            "bash",
+            "edit",
+            "write",
+            "grep",
+            "find",
+            "webfetch",
+            "tool_search",
+            "mcp__docs__search",
+        ]
+    );
+    assert_eq!(
+        callable_before,
+        [
+            "read",
+            "bash",
+            "edit",
+            "write",
+            "grep",
+            "find",
+            "webfetch",
+            "mcp__docs__search",
+            "mcp__docs__fail",
+            "mcp__docs__shot",
+        ]
+    );
+
+    let second = setup_resumable(
+        Some(first.harness.session_manager.clone()),
+        Vec::new(),
+        Delay::None,
+    )
+    .await;
+    wait_for(|| active(&second.harness).contains(&"mcp__docs__search".to_owned())).await;
+    second.harness.set_responses(vec![text("resumed")]);
+    prompt(&second.harness, "resume after search").await;
+    assert_eq!(active(&second.harness), active_before);
+    assert_eq!(current_declarations(&second.harness), declared_before);
+    assert_eq!(
+        second.harness.session.get_callable_tool_names(),
+        callable_before
+    );
+    assert!(
+        system_messages(&second.harness)
+            .iter()
+            .all(|message| { message["toolsRemoved"].as_array().is_none_or(Vec::is_empty) })
+    );
 }
 
 fn set_loadout_extension(loadout: Option<Vec<String>>) -> crate::session_support::Factory {
@@ -2471,29 +2952,6 @@ async fn does_not_declare_unnamed_mcp_tools_restored_from_the_transcript() {
         .unwrap();
     assert!(second.harness.session.get_active_tool_names().is_empty());
     assert!(tool_names(&second.harness).contains(&"mcp__docs__search".to_owned()));
-}
-
-#[tokio::test]
-async fn tells_scripts_what_directly_exposed_mcp_tools_resolve_to() {
-    let mcp = setup("direct", SetupOptions::default()).await;
-    let mut names = mcp.harness.session.get_active_tool_names();
-    names.push("codemode".to_owned());
-    mcp.harness.session.set_active_tools_by_name(&names);
-    let state = mcp.harness.session.state();
-    let description = |name: &str| {
-        state
-            .tools
-            .iter()
-            .find(|tool| tool.declaration().name == name)
-            .map(|tool| tool.declaration().description.clone())
-            .unwrap_or_default()
-    };
-    assert!(description("mcp__docs__search").contains(
-        "Codemode: `tools.mcp__docs__search(args)` resolves to `{ content, structuredContent?: { hits }, isError? }`."
-    ));
-    assert!(description("mcp__docs__fail").contains(
-        "Codemode: `tools.mcp__docs__fail(args)` resolves to `{ content, structuredContent?, isError? }`."
-    ));
 }
 
 fn other_codemode(reaches: bool) -> crate::session_support::Factory {

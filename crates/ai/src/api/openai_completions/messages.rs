@@ -6,7 +6,7 @@ use crate::{
     api::{
         constrained_sampling::{resolve_grammar, strict_tool_parameters},
         openai_completions_reasoning::{ThinkingSignature, resolve_reasoning_replay},
-        transform_messages::transform_messages,
+        transform_messages::{developer_message_role, transform_messages},
     },
     providers::compat_schema::ResolvedCompat,
     types::{
@@ -57,7 +57,7 @@ pub(super) fn convert_messages(
                     converted.push(json!({ "role": instruction_role, "content": text }));
                 }
             }
-            Message::User(message) => {
+            original @ (Message::User(message) | Message::Developer(message)) => {
                 if last_was_tool && compat.requires_assistant_after_tool_result {
                     converted.push(json!({ "role": "assistant", "content": AFTER_TOOL }));
                 }
@@ -80,7 +80,16 @@ pub(super) fn convert_messages(
                         json!(parts)
                     }
                 };
-                converted.push(json!({ "role": "user", "content": content }));
+                let role = if matches!(original, Message::Developer(_)) {
+                    developer_message_role(
+                        message.host_context,
+                        instruction_role,
+                        compat.supports_mid_convo_system_messages,
+                    )
+                } else {
+                    "user"
+                };
+                converted.push(json!({ "role": role, "content": content }));
             }
             Message::Assistant(message) => {
                 let Some(message) = convert_assistant(model, message, compat, properties)? else {

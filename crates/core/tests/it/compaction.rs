@@ -33,7 +33,7 @@ fn load_large_session_entries() -> Vec<SessionEntry> {
         .join("../../packages/coding-agent/test/fixtures/large-session.jsonl");
     let content = std::fs::read_to_string(path).unwrap();
     let mut entries = parse_session_entries(&content);
-    migrate_session_entries(&mut entries);
+    migrate_session_entries(&mut entries).unwrap();
     entries
         .into_iter()
         .filter(|entry| entry["type"] != "session")

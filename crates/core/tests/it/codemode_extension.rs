@@ -90,44 +90,28 @@ async fn registers_codemode_and_tool_search_inactive_and_model_only() {
 
 #[tokio::test]
 async fn tool_search_loads_matching_deferred_tools() {
-    let runner = runner();
-    runner
-        .register_extension("docs", |api| {
-            let mut definition = ToolDefinition::new(
-                Tool {
-                    name: "mcp__docs__search".to_owned(),
-                    description: "Search the documentation.".to_owned(),
-                    parameters: json!({ "type": "object", "properties": {} }),
-                    constrained_sampling: None,
-                },
-                "search",
-                Arc::new(|_| async { Ok(AgentToolResult::default()) }.boxed()),
-            );
-            definition.options.exposure = ToolExposure::Deferred;
-            api.register_tool(definition)
-        })
-        .unwrap();
-    load_built_ins(&runner);
-    let registered = runner.get_all_registered_tools();
-    let active = Arc::new(Mutex::new(vec!["tool_search".to_owned()]));
-    runner
-        .bind_core(CoreBindings {
-            actions: ExtensionActions {
-                get_all_tools: Some(Arc::new(move || registered.clone())),
-                get_active_tools: Some({
-                    let active = active.clone();
-                    Arc::new(move || active.lock().clone())
-                }),
-                set_active_tools: Some({
-                    let active = active.clone();
-                    Arc::new(move |names| *active.lock() = names)
-                }),
-                ..Default::default()
-            },
-            ..Default::default()
-        })
-        .await
-        .unwrap();
+    use crate::session_support::{HarnessOptions, create_harness, factory};
+    use pixy_core::extensions::tool_search::create_tool_search_extension;
+
+    let mut definition = ToolDefinition::new(
+        Tool {
+            name: "mcp__docs__search".to_owned(),
+            description: "Search the documentation.".to_owned(),
+            parameters: json!({ "type": "object", "properties": {} }),
+            constrained_sampling: None,
+        },
+        "search",
+        Arc::new(|_| async { Ok(AgentToolResult::default()) }.boxed()),
+    );
+    definition.options.exposure = ToolExposure::Deferred;
+    let harness = create_harness(HarnessOptions {
+        tools: vec![definition],
+        initial_active_tool_names: Some(vec!["tool_search".to_owned()]),
+        extension_factories: vec![factory(create_tool_search_extension())],
+        ..Default::default()
+    })
+    .await;
+    let runner = harness.session.extension_runner();
     let search = runner
         .get_all_registered_tools()
         .into_iter()
@@ -152,7 +136,10 @@ async fn tool_search_loads_matching_deferred_tools() {
         result.details,
         Some(json!({ "loaded": ["mcp__docs__search"] }))
     );
-    assert_eq!(*active.lock(), ["tool_search", "mcp__docs__search"]);
+    assert_eq!(
+        harness.session.get_active_tool_names(),
+        ["tool_search", "mcp__docs__search"]
+    );
 
     let empty = (tool.execute)(ToolExecution {
         tool_call_id: "call".to_owned(),
@@ -192,7 +179,12 @@ async fn codemode_scripts_call_nested_tools_and_keep_store_writes() {
                 ..Default::default()
             },
             context: ExtensionContextActions {
-                get_callable_tools: Some(Arc::new(move || vec![echo.clone()])),
+                get_codemode_tools: Some(Arc::new(move || {
+                    vec![CallableTool {
+                        tool: echo.clone(),
+                        mcp_identity: None,
+                    }]
+                })),
                 execute_tool: Some(Arc::new(|request| {
                     async move {
                         AgentToolCallOutcome {

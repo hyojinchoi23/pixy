@@ -1,8 +1,13 @@
 use super::*;
 use pixy_core::{
     config::{AppConfig, get_sessions_dir},
-    core::session_manager::{
-        SessionError, SessionInfo, find_most_recent_session, load_entries_from_file,
+    core::{
+        session_environment::SessionIdKind,
+        session_export::{export_session_to_jsonl, serialize_session_branch},
+        session_manager::{
+            SessionError, SessionInfo, SessionSource, find_most_recent_session,
+            load_entries_from_file,
+        },
     },
 };
 use std::{
@@ -13,6 +18,148 @@ use std::{
     time::{Duration, SystemTime},
 };
 use tokio_util::sync::CancellationToken;
+
+const SESSION_TIME: &str = "2025-04-03T02:01:00.987Z";
+const SESSION_ID: &str = "0195fa2c-6500-7123-8456-0123456789ab";
+const ENTRY_ID: &str = "12345678-0000-4000-8000-000000000001";
+const COLLIDING_ID: &str = "12345678-0000-4000-8000-000000000002";
+const RETRIED_ID: &str = "abcdef01-0000-4000-8000-000000000003";
+
+fn scripted_environment<'a>(
+    fixture: &Fixture,
+    header: Option<&str>,
+    entries: impl IntoIterator<Item = &'a str>,
+) -> SessionEnvironment {
+    let time = "2025-04-03T02:01:00.987654Z".parse().unwrap();
+    let ids = header
+        .into_iter()
+        .map(|id| (SessionIdKind::Header, id))
+        .chain(entries.into_iter().map(|id| (SessionIdKind::Entry, id)))
+        .map(|(kind, id)| (kind, uuid::Uuid::parse_str(id).unwrap()))
+        .collect::<Vec<_>>();
+    let ids = parking_lot::Mutex::new(ids.into_iter());
+    fixture
+        .env
+        .clone()
+        .with_session_clock(move || time)
+        .with_session_id_provider(move |kind| {
+            let (expected, id) = ids.lock().next().expect("unexpected ID request");
+            assert_eq!(kind, expected);
+            id
+        })
+}
+
+#[test]
+fn writes_the_injected_header_and_retries_a_colliding_entry_id() {
+    let fixture = Fixture::new();
+    let env = scripted_environment(
+        &fixture,
+        Some(SESSION_ID),
+        [ENTRY_ID, COLLIDING_ID, RETRIED_ID],
+    );
+    let mut session = env
+        .session_storage()
+        .open_session(
+            &env,
+            SessionSource::Create {
+                directory: Some(fixture.path()),
+                options: NewSessionOptions::default(),
+            },
+        )
+        .unwrap();
+    session.append_message(user("first", 1)).unwrap();
+    session.append_message(user("second", 2)).unwrap();
+
+    let path = session.get_session_file().unwrap();
+    assert_eq!(
+        path.file_name().unwrap(),
+        "2025-04-03T02-01-00-987Z_0195fa2c-6500-7123-8456-0123456789ab.jsonl"
+    );
+    let header = json!({
+        "type": "session", "version": 3, "id": SESSION_ID, "timestamp": SESSION_TIME, "cwd": session.get_cwd(),
+    });
+    let first = json!({
+        "type": "message", "id": "12345678", "parentId": null, "timestamp": SESSION_TIME,
+        "message": {"role": "user", "content": "first", "timestamp": 1},
+    });
+    let second = json!({
+        "type": "message", "id": "abcdef01", "parentId": "12345678", "timestamp": SESSION_TIME,
+        "message": {"role": "user", "content": "second", "timestamp": 2},
+    });
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        format!("{header}\n{first}\n{second}\n")
+    );
+}
+
+#[test]
+fn writes_the_full_uuid_v4_after_one_hundred_collisions() {
+    let fixture = Fixture::new();
+    let env = scripted_environment(
+        &fixture,
+        None,
+        [ENTRY_ID]
+            .into_iter()
+            .chain(std::iter::repeat_n(COLLIDING_ID, 100))
+            .chain([RETRIED_ID]),
+    );
+    let mut session =
+        SessionManager::create(&env, Some(fixture.path()), options("user-supplied")).unwrap();
+    push(&mut session, "first", 1);
+    push(&mut session, "second", 2);
+
+    let path = session.get_session_file().unwrap();
+    assert_eq!(
+        path.file_name().unwrap(),
+        "2025-04-03T02-01-00-987Z_user-supplied.jsonl"
+    );
+    let entries = fixture.load(path);
+    assert_eq!(entries[0]["id"], "user-supplied");
+    assert_eq!(entries[1]["id"], "12345678");
+    assert_eq!(entries[2]["id"], RETRIED_ID);
+    assert_eq!(entries[2]["parentId"], "12345678");
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry["timestamp"] == SESSION_TIME)
+    );
+}
+
+#[test]
+fn names_and_serializes_the_export_with_the_session_clock() {
+    let fixture = Fixture::new();
+    let env = scripted_environment(&fixture, None, [ENTRY_ID]);
+    let stored_header = Arc::new(json!({
+        "type": "session", "version": 3, "id": "export-id", "timestamp": "2024-01-01T00:00:00.000Z",
+        "cwd": env.cwd(),
+    }));
+    let mut session =
+        SessionManager::in_memory(&env, NewSessionOptions::default(), vec![stored_header]).unwrap();
+    session.append_message(user("original", 7)).unwrap();
+    let trailing = |parent: Option<&str>, timestamp: &str| {
+        vec![json!({"type": "custom", "parentId": parent, "timestamp": timestamp})]
+    };
+
+    let path = export_session_to_jsonl(&session, None, &fixture.env, Some(&trailing)).unwrap();
+    assert_eq!(
+        path.file_name().unwrap(),
+        "session-2025-04-03T02-01-00-987Z.jsonl"
+    );
+    let header = json!({
+        "type": "session", "version": 3, "id": "export-id", "timestamp": SESSION_TIME, "cwd": session.get_cwd(),
+    });
+    let message = json!({
+        "type": "message", "id": "12345678", "parentId": null, "timestamp": SESSION_TIME,
+        "message": {"role": "user", "content": "original", "timestamp": 7},
+    });
+    let tail = json!({"type": "custom", "parentId": "12345678", "timestamp": SESSION_TIME});
+    let expected = format!("{header}\n{message}\n{tail}\n");
+    assert_eq!(fs::read_to_string(path).unwrap(), expected);
+    assert_eq!(
+        serialize_session_branch(&session, Some(&trailing)),
+        expected
+    );
+}
 
 const HEADER_SCAN_LIMIT_BYTES: usize = 1024 * 1024;
 const HEADER: &str =

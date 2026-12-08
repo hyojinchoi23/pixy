@@ -4,11 +4,12 @@
     "name-based-dispatch": []
   },
   "sharedStatics": [
+    "crates/ai/src/api/ported_tests/allocation_count.rs",
     "crates/core/tests/it/auth_login.rs"
   ],
   "envAccess": [
-    "rust/app/src/units/entry.rs",
-    "rust/app/src/assets.rs",
+    "crates/app/src/units/entry.rs",
+    "crates/app/src/assets.rs",
     "crates/core/tests/it/common/host.rs",
     "crates/ai/src/bin/pixy-ai.rs"
   ],
@@ -17,6 +18,7 @@
     "crates/ext-host"
   ],
   "unsafeFiles": [
+    "crates/ai/src/api/ported_tests/allocation_count.rs",
     "crates/codemode/src/runtime/engine.rs",
     "crates/core/src/modes/rpc/rpc_client.rs",
     "crates/core/src/utils/console_echo.rs",

@@ -466,6 +466,14 @@ pub async fn refresh_shared(
     runtime: &Mutex<ModelRuntime>,
     options: SharedRefreshOptions,
 ) -> SharedRefreshResult {
+    refresh_shared_with_notification(runtime, options, |_| || {}).await
+}
+
+pub(crate) async fn refresh_shared_with_notification<Notify: FnOnce() + Send>(
+    runtime: &Mutex<ModelRuntime>,
+    options: SharedRefreshOptions,
+    prepare_notification: impl Fn(&ModelRuntime) -> Notify + Send + Sync,
+) -> SharedRefreshResult {
     let signal = &options.signal;
     let ids: Vec<String> = match &options.providers {
         Some(ids) => ids.clone(),
@@ -478,6 +486,7 @@ pub async fn refresh_shared(
     let shared = &options;
     let work = mine.into_iter().map(|(id, generation)| {
         let options = shared;
+        let prepare_notification = &prepare_notification;
         async move {
             let outcome: AuthResultValue<()> = async {
                 check_signal(Some(signal))?;
@@ -540,11 +549,12 @@ pub async fn refresh_shared(
                     ),
                 )
                 .await?;
-                {
+                let notify = {
                     let mut runtime = runtime.lock();
                     if !runtime.generation_is_current(&id, generation) {
                         return Ok(());
                     }
+                    let notify = prepare_notification(&runtime);
                     if let Some(local) = local {
                         runtime.apply_local_catalog(&id, local);
                     }
@@ -556,9 +566,11 @@ pub async fn refresh_shared(
                     }
                     runtime.rebuild_providers(true);
                     runtime.publish_availability(&id, availability);
-                }
-                run_pending_modifications_off_lock(runtime, signal).await?;
-                Ok(())
+                    notify
+                };
+                let modifications = run_pending_modifications_off_lock(runtime, signal).await;
+                notify();
+                modifications
             }
             .await;
             (id, outcome)

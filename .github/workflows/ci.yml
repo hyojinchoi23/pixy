@@ -42,9 +42,7 @@ jobs:
           npm run build:offline
 
       - name: codebase checks
-        run: |
-          node tools/pixy/checks/codebase.mjs
-          node --test tools/pixy/app-replay/*.test.mjs
+        run: node tools/pixy/checks/codebase.mjs
 
       - name: rust crates (clippy, test)
         timeout-minutes: 45
@@ -52,10 +50,6 @@ jobs:
           failed=()
           cargo clippy --workspace --all-targets -- -D warnings || failed+=("clippy workspace")
           cargo test --workspace --no-fail-fast || failed+=("test workspace")
-          for manifest in rust/*/Cargo.toml; do
-            cargo clippy --all-targets --manifest-path "$manifest" -- -D warnings || failed+=("clippy $manifest")
-            cargo test --no-fail-fast --manifest-path "$manifest" || failed+=("test $manifest")
-          done
           if [ "${#failed[@]}" -gt 0 ]; then
             printf 'failed: %s\n' "${failed[@]}"
             exit 1
@@ -64,8 +58,8 @@ jobs:
       - name: app drift (original) and replay (Pixy)
         if: runner.os != 'Windows'
         run: |
-          cargo build --manifest-path rust/app/Cargo.toml
-          bin="$PWD/rust/app/target/debug/pixy"
+          cargo build -p pixy
+          bin="$PWD/target/debug/pixy"
           [ -f "$bin.exe" ] && bin="$bin.exe"
           node tools/pixy/app-replay/run.mjs "$bin"
 
@@ -76,7 +70,7 @@ jobs:
       - name: replay Rust build against recorded RPC cases
         if: runner.os != 'Windows'
         run: |
-          bin="$PWD/rust/app/target/debug/pixy"
+          bin="$PWD/target/debug/pixy"
           [ -f "$bin.exe" ] && bin="$bin.exe"
           native_bin="$bin"
           if command -v cygpath >/dev/null; then

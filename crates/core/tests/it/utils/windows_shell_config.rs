@@ -282,32 +282,34 @@ fn keeps_git_bash_under_program_files_first_without_running_git() {
 }
 
 #[test]
-fn falls_back_to_bash_exe_on_path_without_a_usable_git_shell() {
-    let cases: [Option<&'static str>; 3] = [
-        None,
-        Some("G:/Tools/sh.exe"),
-        Some("G:/Programmi Aggiuntivi/Other/usr/bin/sh.exe"),
-    ];
-    for git_shell_path in cases {
-        let probe = on_path(git_shell_path, &[GIT, GIT_BASH, WSL_BASH]);
+fn shell_mode_selects_powershell_when_the_only_bash_is_wsl() {
+    use pixy_core::core::{settings_manager::shell_mode_tool, tools::ToolName};
+
+    for git_shell_path in [None, Some("G:/Tools/sh.exe")] {
+        let probe = on_path(git_shell_path, &[GIT, WSL_BASH]);
         let env = discovery_env();
-        let config = get_shell_config(
-            &ShellContext {
-                platform: HostPlatform::Win32,
-                environment: &env,
-                probe: &probe,
-            },
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            config,
-            ShellConfig {
-                shell: WSL_BASH.into(),
-                args: vec!["-s".into()],
-                command_transport: Some(CommandTransport::Stdin),
-            },
-            "{git_shell_path:?}"
-        );
+        let context = ShellContext {
+            platform: HostPlatform::Win32,
+            environment: &env,
+            probe: &probe,
+        };
+        assert_eq!(shell_mode_tool(&context, None), ToolName::Powershell);
+        assert_eq!(shell_mode_tool(&context, Some(WSL_BASH)), ToolName::Bash);
     }
+}
+
+#[test]
+fn searches_past_the_wsl_launcher_for_bash_on_path() {
+    let probe = FakeProbe::only(&[WSL_BASH, GIT_BASH]).with_runs(|command, args| {
+        assert_eq!(command, "where");
+        match args[0] {
+            "git.exe" => not_found(),
+            "bash.exe" => found(&format!("{WSL_BASH}\r\n{GIT_BASH}\r\n")),
+            _ => panic!("unexpected lookup: {args:?}"),
+        }
+    });
+    assert_eq!(
+        windows_config(&[("SystemRoot", "C:\\Windows")], &probe, None).shell,
+        GIT_BASH
+    );
 }

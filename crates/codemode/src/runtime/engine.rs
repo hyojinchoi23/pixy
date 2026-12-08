@@ -1,14 +1,16 @@
 //! The only module that talks to QuickJS (`rquickjs`, ADR-016, rule P6). Everything else drives a
 //! VM through [`Engine`] and [`EngineVm`].
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
+use std::ptr;
 use std::rc::Rc;
 
+use rquickjs::allocator::{Allocator, RustAllocator};
 use rquickjs::convert::Coerced;
 use rquickjs::function::Rest;
 use rquickjs::{
-    Context, Ctx, Function, Object, Persistent, Runtime, Value, context::EvalOptions, qjs,
+    Context, Ctx, Function, Object, Persistent, Promise, Runtime, Value, context::EvalOptions, qjs,
 };
 
 const HOST_SHIM: &str = include_str!("host-shim.js");
@@ -154,6 +156,85 @@ impl Engine for QuickJsEngine {
         if let Some(limit) = config.memory_limit {
             runtime.set_memory_limit(limit);
         }
+        Ok(Box::new(QuickJsVm::new(runtime, config, callbacks, false)?))
+    }
+}
+
+struct ReplAllocator {
+    limit: usize,
+    used: usize,
+    exhausted: Rc<Cell<bool>>,
+}
+
+impl ReplAllocator {
+    fn permits(&self, size: usize, replacing: usize) -> bool {
+        let allowed = size <= self.limit.saturating_sub(self.used - replacing);
+        if !allowed {
+            self.exhausted.set(true);
+        }
+        allowed
+    }
+
+    fn account(&mut self, allocation: *mut u8, replacing: usize) -> *mut u8 {
+        if allocation.is_null() {
+            self.exhausted.set(true);
+        } else {
+            // SAFETY: `allocation` is non-null and was just returned by `RustAllocator`.
+            self.used = self.used - replacing + unsafe { RustAllocator::usable_size(allocation) };
+        }
+        allocation
+    }
+}
+
+// SAFETY: every allocation is delegated to `RustAllocator`; this type only counts usable sizes and refuses requests over the limit.
+unsafe impl Allocator for ReplAllocator {
+    fn alloc(&mut self, size: usize) -> *mut u8 {
+        if !self.permits(size, 0) {
+            return ptr::null_mut();
+        }
+        self.account(RustAllocator.alloc(size), 0)
+    }
+
+    fn calloc(&mut self, count: usize, size: usize) -> *mut u8 {
+        if !self.permits(count.saturating_mul(size), 0) {
+            return ptr::null_mut();
+        }
+        self.account(RustAllocator.calloc(count, size), 0)
+    }
+
+    unsafe fn dealloc(&mut self, allocation: *mut u8) {
+        // SAFETY: QuickJS passes a live allocation previously returned by this allocator, which delegates to `RustAllocator`.
+        self.used -= unsafe { RustAllocator::usable_size(allocation) };
+        // SAFETY: same allocation as above; it is freed exactly once here.
+        unsafe { RustAllocator.dealloc(allocation) };
+    }
+
+    unsafe fn realloc(&mut self, allocation: *mut u8, size: usize) -> *mut u8 {
+        if allocation.is_null() {
+            return self.alloc(size);
+        }
+        // SAFETY: `allocation` is non-null and was returned by this allocator, which delegates to `RustAllocator`.
+        let previous = unsafe { RustAllocator::usable_size(allocation) };
+        if !self.permits(size, previous) {
+            return ptr::null_mut();
+        }
+        // SAFETY: `allocation` is a live allocation from `RustAllocator`; QuickJS stops using it after realloc.
+        self.account(unsafe { RustAllocator.realloc(allocation, size) }, previous)
+    }
+
+    unsafe fn usable_size(allocation: *mut u8) -> usize {
+        // SAFETY: the caller passes an allocation from this allocator, which delegates to `RustAllocator`.
+        unsafe { RustAllocator::usable_size(allocation) }
+    }
+}
+
+impl QuickJsVm {
+    fn new(
+        runtime: Runtime,
+        config: EngineConfig,
+        callbacks: EngineCallbacks,
+        persistent: bool,
+    ) -> Result<Self, EngineError> {
         runtime.set_max_stack_size(config.max_stack_size);
         runtime.set_interrupt_handler(Some(callbacks.interrupt));
         let context = Context::full(&runtime).map_err(failed)?;
@@ -161,13 +242,14 @@ impl Engine for QuickJsEngine {
         context
             .with(|ctx| install_host(&ctx, &clock))
             .map_err(|error| failed_in(&context, error))?;
-        Ok(Box::new(QuickJsVm {
+        Ok(Self {
             api: None,
             bridge: Rc::new(RefCell::new(callbacks.bridge)),
             max_stack_size: config.max_stack_size,
             context,
-            _runtime: runtime,
-        }))
+            runtime,
+            persistent,
+        })
     }
 }
 
@@ -244,17 +326,19 @@ fn install_host(ctx: &Ctx<'_>, clock: &HostClock) -> rquickjs::Result<()> {
 }
 
 struct Api {
+    begin: Persistent<Function<'static>>,
     settle: Persistent<Function<'static>>,
     run: Persistent<Function<'static>>,
     stalled: Persistent<Function<'static>>,
 }
 
-struct QuickJsVm {
+pub(super) struct QuickJsVm {
     api: Option<Api>,
     bridge: SharedBridge,
     max_stack_size: usize,
     context: Context,
-    _runtime: Runtime,
+    runtime: Runtime,
+    persistent: bool,
 }
 
 unsafe extern "C" fn prepare_stack_trace(
@@ -403,10 +487,15 @@ impl EngineVm for QuickJsVm {
                     globals_json.to_owned(),
                     store_json.to_owned(),
                     stack_frames,
+                    self.persistent,
                 ))?;
                 Ok(Api {
+                    begin: Persistent::save(&ctx, api.get::<_, Function>("begin")?),
                     settle: Persistent::save(&ctx, api.get::<_, Function>("settle")?),
-                    run: Persistent::save(&ctx, api.get::<_, Function>("run")?),
+                    run: Persistent::save(
+                        &ctx,
+                        api.get::<_, Function>(if self.persistent { "runRepl" } else { "run" })?,
+                    ),
                     stalled: Persistent::save(&ctx, api.get::<_, Function>("stalled")?),
                 })
             })();
@@ -423,19 +512,25 @@ impl EngineVm for QuickJsVm {
             ));
         };
         self.context.with(|ctx| {
-            let compiled: rquickjs::Result<Function> = ctx.eval_with_options(
-                format!("(async () => {{{code}\n}})"),
-                eval_options("codemode.js"),
-            );
-            let function = match compiled {
-                Ok(function) => function,
+            let options = eval_options("codemode.js");
+            let compiled = if self.persistent {
+                let mut options = options;
+                options.promise = true;
+                ctx.eval_with_options::<Promise, _>(code, options)
+                    .map(|promise| promise.into_value())
+            } else {
+                ctx.eval_with_options::<Function, _>(format!("(async () => {{{code}\n}})"), options)
+                    .map(|function| function.into_value())
+            };
+            let script = match compiled {
+                Ok(script) => script,
                 Err(rquickjs::Error::Exception) => {
                     return Err(EngineError::Compile(exception_of(&ctx.catch())));
                 }
                 Err(error) => return Err(failed(error)),
             };
             let run = api.run.clone().restore(&ctx).map_err(failed)?;
-            run.call::<_, ()>((function,))
+            run.call::<_, ()>((script,))
                 .map_err(|error| caught(&ctx, error))
         })
     }
@@ -493,6 +588,47 @@ impl EngineVm for QuickJsVm {
                 Err(error) => Err(failed(error)),
             },
         })
+    }
+}
+
+impl QuickJsVm {
+    pub(super) fn new_repl(
+        config: EngineConfig,
+        callbacks: EngineCallbacks,
+        exhausted: Rc<Cell<bool>>,
+    ) -> Result<Self, EngineError> {
+        let runtime = Runtime::new_with_alloc(ReplAllocator {
+            limit: config
+                .memory_limit
+                .filter(|limit| *limit != 0)
+                .unwrap_or(usize::MAX),
+            used: 0,
+            exhausted,
+        })
+        .map_err(failed)?;
+        Self::new(runtime, config, callbacks, true)
+    }
+
+    pub(super) fn begin_repl(
+        &mut self,
+        prelude: &str,
+        tools_json: &str,
+        globals_json: &str,
+        store_json: &str,
+    ) -> Result<(), EngineError> {
+        let Some(api) = &self.api else {
+            return self.install_prelude(prelude, tools_json, globals_json, store_json);
+        };
+        self.context.with(|ctx| {
+            let begin = api.begin.clone().restore(&ctx).map_err(failed)?;
+            begin
+                .call((tools_json, store_json))
+                .map_err(|error| caught(&ctx, error))
+        })
+    }
+
+    pub(super) fn has_pending_jobs(&self) -> bool {
+        self.runtime.is_job_pending()
     }
 }
 

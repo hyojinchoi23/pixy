@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use syn::punctuated::Punctuated;
 use syn::{Attribute, Expr, Item, ItemMod, Lit, Meta, Token};
 
-use super::{FileHit, flow, relative};
+use super::{FileHit, executable, flow, relative};
 
 type Files = BTreeMap<PathBuf, Result<syn::File, String>>;
 
@@ -17,8 +17,7 @@ pub fn scan(root: &Path) -> Result<Vec<FileHit>, Vec<String>> {
     let mut crate_roots = Vec::new();
     let crates = root.join("crates");
     let entries = fs::read_dir(&crates).map_err(|error| vec![format!("crates: {error}")])?;
-    let app = root.join("rust/app/src");
-    let mut dirs = vec![app];
+    let mut dirs = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|error| vec![format!("crates: {error}")])?;
         if entry.path().join("src").is_dir() {
@@ -137,6 +136,7 @@ fn scan_files(
                 hits.extend(
                     flow::scan(&source.items, &module, &scope, &fixed)
                         .into_iter()
+                        .chain(executable::scan(&path, &source.items))
                         .map(|hit| FileHit {
                             path: path.clone(),
                             hit,
@@ -324,6 +324,258 @@ fn cfg_value(meta: &Meta) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_prompt_clock_and_executable_calls_inside_object_macros() {
+        let root = Path::new("/repo");
+        let files = [
+            (
+                "crates/core/src/core/system_prompt.rs",
+                r#"fn bypass() { json!({"k": chrono::Local::now().to_rfc3339()}); }"#,
+                crate::PROMPT_CLOCK_RULE,
+            ),
+            (
+                "crates/app/src/units/entry.rs",
+                r#"fn bypass() { json!({"k": std::env::current_exe().unwrap()}); }"#,
+                crate::EXECUTABLE_RULE,
+            ),
+        ];
+        let found: Vec<_> = files
+            .iter()
+            .map(|(path, source, _)| {
+                let path = root.join(path);
+                let sources = Files::from([(path.clone(), Ok(syn::parse_file(source).unwrap()))]);
+                scan_files(root, &sources, &[path])
+                    .unwrap()
+                    .into_iter()
+                    .map(|hit| hit.hit.rule)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(found, files.map(|(_, _, rule)| vec![rule]));
+    }
+
+    #[test]
+    fn rejects_direct_session_sources_in_store_submodules() {
+        let root = Path::new("/repo");
+        let file = root.join("crates/core/src/core/session_manager/file.rs");
+        let source = r#"
+            fn bypass() {
+                crate::core::session_environment::system_session_id(SessionIdKind::Entry);
+                std::time::SystemTime::now();
+                uuid::Uuid::new_v4();
+            }
+        "#;
+        let files = Files::from([(file.clone(), Ok(syn::parse_file(source).unwrap()))]);
+        let mut hits = scan_files(root, &files, &[file]).unwrap();
+        hits.sort_by_key(|hit| hit.hit.line);
+        let rules: Vec<_> = hits.iter().map(|hit| hit.hit.rule).collect();
+        assert_eq!(
+            rules,
+            [
+                crate::SESSION_ID_RULE,
+                crate::SESSION_CLOCK_RULE,
+                crate::SESSION_ID_RULE
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_direct_prompt_clock_reads_in_converted_modules() {
+        let root = Path::new("/repo");
+        let file = root.join("crates/core/src/core/system_prompt.rs");
+        let boundary = root.join("crates/core/src/core/session_environment.rs");
+        let source = r#"
+            fn fully_qualified() { let _ = ::chrono::Local::now(); }
+            use chrono::{Local, Utc as Clock};
+            use chrono as time;
+            fn imported() { let _ = Local::now(); }
+            fn renamed() { let _ = Clock::now().with_timezone(&Local); }
+            fn crate_alias() { dbg!(time::Local::now()); }
+            fn system_time() { let _ = std::time::SystemTime::now(); }
+            fn injected(environment: SessionEnvironment) { let _ = environment.prompt_date(); }
+            #[cfg(test)] fn test_helper() { let _ = chrono::Local::now(); }
+            fn legacy_date() { let _ = chrono::offset::Local::today(); }
+            fn function_value() { let _ = chrono::prelude::Utc::now; }
+            fn aliased_time() { use std::time::SystemTime as WallTime; let _ = WallTime::now(); }
+        "#;
+        let boundary_source = "fn system_prompt_date() { chrono::Local::now(); }\n\
+                               fn bypass() { chrono::Local::now(); }";
+        let files = Files::from([
+            (file.clone(), Ok(syn::parse_file(source).unwrap())),
+            (
+                boundary.clone(),
+                Ok(syn::parse_file(boundary_source).unwrap()),
+            ),
+        ]);
+        let hits = scan_files(root, &files, &[file, boundary]).unwrap();
+        let (boundary_hits, renderer_hits): (Vec<_>, Vec<_>) = hits
+            .iter()
+            .filter(|hit| hit.hit.rule == crate::PROMPT_CLOCK_RULE)
+            .partition(|hit| hit.path.ends_with("/session_environment.rs"));
+        let mut lines: Vec<_> = renderer_hits.iter().map(|hit| hit.hit.line).collect();
+        lines.sort_unstable();
+        assert_eq!(lines, [2, 5, 6, 7, 8, 11, 12, 13]);
+        assert_eq!(boundary_hits.len(), 1);
+        assert_eq!(boundary_hits[0].hit.line, 2);
+    }
+
+    #[test]
+    fn rejects_direct_session_file_sources_and_accepts_the_injected_providers() {
+        let root = Path::new("/repo");
+        let store = root.join("crates/core/src/core/session_manager.rs");
+        let export = root.join("crates/core/src/core/session_export.rs");
+        let boundary = root.join("crates/core/src/core/session_environment.rs");
+        let injected = r#"
+            fn injected(environment: SessionEnvironment) {
+                let _ = environment.session_time();
+                let _ = environment.session_id(SessionIdKind::Header);
+                let _ = uuid::Uuid::parse_str("x");
+            }
+            #[cfg(test)]
+            fn test_only() {
+                std::time::SystemTime::now();
+                uuid::Uuid::new_v4();
+            }
+        "#;
+        let direct = r#"
+            use chrono::Utc as WallClock;
+            use uuid::{self as ids, Uuid as Generator};
+            fn bypass() {
+                let _ = WallClock::now();
+                let _ = std::time::SystemTime::now;
+                let _ = pixy_ai::utils::event_stream::now_ms();
+                let _ = Generator::now_v7();
+                dbg!(ids::Uuid::new_v4());
+                json!({"timestamp": WallClock::now()});
+            }
+        "#;
+        let provider = r#"
+            fn system_session_time() { std::time::SystemTime::now(); }
+            fn system_session_id() { uuid::Uuid::now_v7(); uuid::Uuid::new_v4(); }
+        "#;
+        let sources = |extra: &str| {
+            let consumers = format!("{injected}{extra}");
+            Files::from([
+                (store.clone(), Ok(syn::parse_file(&consumers).unwrap())),
+                (export.clone(), Ok(syn::parse_file(&consumers).unwrap())),
+                (boundary.clone(), Ok(syn::parse_file(provider).unwrap())),
+            ])
+        };
+        let roots = [store.clone(), export.clone(), boundary.clone()];
+        let hits = scan_files(root, &sources(direct), &roots).unwrap();
+        for file in [&store, &export] {
+            let mut found: Vec<_> = hits
+                .iter()
+                .filter(|hit| hit.path == relative(root, file))
+                .map(|hit| (hit.hit.rule, hit.hit.symbol.as_str()))
+                .collect();
+            found.sort_unstable();
+            assert_eq!(
+                found,
+                [
+                    ("session-clock", "chrono::Utc::now"),
+                    ("session-clock", "chrono::Utc::now"),
+                    ("session-clock", "pixy_ai::utils::event_stream::now_ms"),
+                    ("session-clock", "std::time::SystemTime::now"),
+                    ("session-id", "uuid::Uuid::new_v4"),
+                    ("session-id", "uuid::Uuid::now_v7"),
+                ]
+            );
+        }
+        assert_eq!(hits.len(), 12);
+        assert!(scan_files(root, &sources(""), &roots).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejects_direct_rpc_question_and_serve_sources_outside_providers() {
+        let root = Path::new("/repo");
+        let cases = [
+            (
+                root.join("crates/core/src/modes/rpc/rpc_mode.rs"),
+                "fn injected(sources: RpcQuestionSources) { (sources.id)(); (sources.tokio_now)(); (sources.wall_now)(); }",
+                "use tokio::time::Instant as Timer; use uuid::Uuid as Id; fn bypass() { Id::new_v4(); Timer::now(); json!({\"timestamp\": std::time::SystemTime::now()}); }",
+                vec![
+                    ("rpc-question-clock", "std::time::SystemTime::now"),
+                    ("rpc-question-clock", "tokio::time::Instant::now"),
+                    ("rpc-question-id", "uuid::Uuid::new_v4"),
+                ],
+            ),
+            (
+                root.join("crates/core/src/modes/rpc/rpc_types.rs"),
+                "fn system_question_id() { uuid::Uuid::new_v4(); } fn system_question_tokio_time() { tokio::time::Instant::now(); } fn system_question_wall_time() { std::time::SystemTime::now(); }",
+                "fn bypass() { uuid::Uuid::now_v7(); pixy_ai::utils::event_stream::now_ms(); }",
+                vec![
+                    ("rpc-question-clock", "pixy_ai::utils::event_stream::now_ms"),
+                    ("rpc-question-id", "uuid::Uuid::now_v7"),
+                ],
+            ),
+            (
+                root.join("crates/serve/src/host.rs"),
+                "fn system_host_session_id() { uuid::Uuid::new_v4(); } fn system_timing_clock() { std::time::SystemTime::now(); }",
+                "fn bypass() { uuid::Uuid::new_v4(); dbg!(std::time::SystemTime::now()); }",
+                vec![
+                    ("serve-clock", "std::time::SystemTime::now"),
+                    ("serve-session-id", "uuid::Uuid::new_v4"),
+                ],
+            ),
+            (
+                root.join("crates/serve/src/session.rs"),
+                "fn injected(clock: TimingClock) { clock(); }",
+                "use std::time::{self as wall}; fn bypass() { (wall::SystemTime::now)(); uuid::Uuid::new_v4(); }",
+                vec![
+                    ("serve-clock", "std::time::SystemTime::now"),
+                    ("serve-session-id", "uuid::Uuid::new_v4"),
+                ],
+            ),
+        ];
+        for (file, injected, direct, expected) in cases {
+            let scan = |extra: &str| {
+                let source = syn::parse_file(&format!("{injected}\n{extra}")).unwrap();
+                scan_files(
+                    root,
+                    &Files::from([(file.clone(), Ok(source))]),
+                    std::slice::from_ref(&file),
+                )
+                .unwrap()
+            };
+            let hits = scan(direct);
+            let mut found: Vec<_> = hits
+                .iter()
+                .map(|hit| (hit.hit.rule, hit.hit.symbol.as_str()))
+                .collect();
+            found.sort_unstable();
+            assert_eq!(found, expected, "{}", file.display());
+            assert!(scan("").is_empty(), "{}", file.display());
+        }
+    }
+
+    #[test]
+    fn rejects_executable_lookup_outside_the_entry_snapshot_and_tests() {
+        let root = Path::new("/repo");
+        let file = root.join("crates/app/src/units/entry.rs");
+        let source = r#"
+            fn snapshot() { let _ = std::env::current_exe(); }
+            fn other() { let _ = ::std::env::current_exe(); }
+            use std::env::{current_exe as executable, var};
+            use std::env as process_env;
+            fn alias() { let _ = process_env::current_exe(); }
+            #[cfg(test)] fn test_helper() { let _ = std::env::current_exe(); }
+            #[cfg(all(test, windows))] mod tests {
+                fn helper() { let _ = std::env::current_exe(); }
+            }
+            #[cfg(any(test, windows))] fn windows() { let _ = std::env::current_exe(); }
+            fn log() { dbg!(std::env::current_exe()); }
+        "#;
+        let files = Files::from([(file.clone(), Ok(syn::parse_file(source).unwrap()))]);
+        let hits = scan_files(root, &files, &[file]).unwrap();
+        let lines: Vec<_> = hits
+            .iter()
+            .filter(|hit| hit.hit.rule == crate::EXECUTABLE_RULE)
+            .map(|hit| hit.hit.line)
+            .collect();
+        assert_eq!(lines, [3, 4, 6, 11, 12]);
+    }
 
     #[test]
     fn resolves_fixed_names_imported_from_another_product_file() {

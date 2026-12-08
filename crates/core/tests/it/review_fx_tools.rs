@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use pixy_agent::types::ToolExecution;
 use pixy_core::{
     core::{
-        agent_session::{PromptResources, SessionTools, SessionToolsConfig},
+        agent_session::{PromptResources, ToolPreview, ToolPreviewConfig},
         sdk::{ToolSelectionOptions, resolve_tool_selection},
         session_environment::SessionEnvironment,
         settings_manager::SettingsManager,
@@ -387,14 +387,14 @@ fn zip_calendar_seconds_read_a_calendar_time_as_utc() {
     );
 }
 
-fn session_tools(context_factory: ToolContextFactory) -> SessionTools {
+fn session_tools(context_factory: ToolContextFactory) -> ToolPreview {
     let settings = SettingsManager::in_memory(
         &SessionEnvironment::new("/", "/", |_| None),
         Default::default(),
         Default::default(),
     );
     let selection = resolve_tool_selection(&settings, &ToolSelectionOptions::default()).unwrap();
-    SessionTools::new(SessionToolsConfig {
+    ToolPreview::new(ToolPreviewConfig {
         cwd: "/work/project".to_owned(),
         docs: PromptDocsPaths::default(),
         resources: PromptResources::default(),

@@ -45,6 +45,7 @@ type Captured = Arc<Mutex<Option<indexmap::IndexMap<String, Option<String>>>>>;
 
 fn environment(temp: &Path, cwd: &Path) -> SessionEnvironment {
     crate::host_support::host_session_environment(cwd, temp)
+        .with_executable_path(std::env::current_exe())
         .with_app_config(AppConfig::from_package_json("{}").unwrap())
 }
 
@@ -120,6 +121,33 @@ fn dirs() -> Dirs {
 
 fn in_memory_manager(env: &SessionEnvironment) -> SharedSession {
     share_session(SessionManager::in_memory(env, NewSessionOptions::default(), Vec::new()).unwrap())
+}
+
+#[tokio::test]
+async fn sdk_default_shell_runs_without_an_injected_executable_path() {
+    let dirs = dirs();
+    let env = crate::host_support::host_session_environment(&dirs.cwd, &dirs.root);
+    let model = catalog_model(&env).await;
+    let created = create_agent_session(
+        &env,
+        CreateAgentSessionOptions {
+            agent_dir: Some(dirs.agent.clone()),
+            model: Some(model),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        run(
+            &find_tool(&created.session, "bash"),
+            json!({"command": "echo ok"})
+        )
+        .await
+        .trim(),
+        "ok"
+    );
+    created.session.dispose();
 }
 
 #[tokio::test]

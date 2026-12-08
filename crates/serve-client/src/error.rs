@@ -1,5 +1,23 @@
 use std::{fmt, io};
 
+use serde::{Deserialize, Serialize};
+
+use crate::ConversationKey;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationErrorCode {
+    StaleConversation,
+    MissingExpected,
+}
+
+#[derive(Debug)]
+pub struct CommandError {
+    pub message: String,
+    pub key: Option<ConversationKey>,
+    pub current: Option<ConversationKey>,
+}
+
 /// Why a client call failed.
 #[derive(Debug)]
 pub enum ClientError {
@@ -12,9 +30,27 @@ pub enum ClientError {
     /// No response arrived within `ClientConfig::request_timeout`.
     Timeout,
     /// The host answered with `success: false`.
-    Command(String),
+    Command(CommandError),
+    Conversation {
+        code: ConversationErrorCode,
+        current: ConversationKey,
+        key: Option<ConversationKey>,
+        message: String,
+    },
+    TooManyPending {
+        message: String,
+    },
+    AlreadyResolved {
+        request_id: String,
+        key: Option<ConversationKey>,
+        message: String,
+    },
     /// The host sent something this client does not understand.
     Protocol(String),
+    VersionMismatch {
+        expected: u64,
+        actual: u64,
+    },
     /// The session is already followed by this client.
     AlreadyAttached(String),
 }
@@ -26,8 +62,17 @@ impl fmt::Display for ClientError {
             Self::Disconnected => formatter.write_str("the connection to pixy serve is down"),
             Self::Closed => formatter.write_str("the pixy serve client is closed"),
             Self::Timeout => formatter.write_str("pixy serve did not answer in time"),
-            Self::Command(message) => formatter.write_str(message),
+            Self::Command(CommandError { message, .. })
+            | Self::Conversation { message, .. }
+            | Self::TooManyPending { message }
+            | Self::AlreadyResolved { message, .. } => formatter.write_str(message),
             Self::Protocol(message) => write!(formatter, "unexpected message: {message}"),
+            Self::VersionMismatch { expected, actual } => {
+                write!(
+                    formatter,
+                    "pixy serve protocol version mismatch: expected {expected}, got {actual}"
+                )
+            }
             Self::AlreadyAttached(session) => {
                 write!(formatter, "session {session} is already attached")
             }

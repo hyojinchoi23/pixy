@@ -16,6 +16,5 @@ tokio = { version = "1", features = ["rt", "time"] }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
-[lints.clippy]
-all = { level = "warn", priority = -1 }
-disallowed_methods = "deny"
+[lints]
+workspace = true

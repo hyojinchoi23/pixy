@@ -83,7 +83,7 @@ fn is_str(ty: &Type) -> bool {
     matches!(ty, Type::Path(ty) if ty.path.is_ident("str"))
 }
 
-pub(super) fn imports(
+pub(crate) fn imports(
     tree: &UseTree,
     path: &mut Vec<String>,
     bind: &mut impl FnMut(&[String], String),

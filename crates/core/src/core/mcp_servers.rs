@@ -30,10 +30,6 @@ pub fn create_tool_name_matcher(entries: &[String]) -> ToolNameMatcher {
     })
 }
 
-pub fn is_mcp_tool_name(name: &str) -> bool {
-    name.starts_with("mcp__") || mcp_resource_tool(name).is_some()
-}
-
 pub use pixy_mcp::config::McpServerConfig;
 use pixy_mcp::config::{
     McpServerConfigOptions, McpServerConfigResult,
@@ -42,29 +38,9 @@ use pixy_mcp::config::{
 use serde_json::{Map, Value};
 use url::Url;
 
-pub(crate) struct McpResourceTool {
-    name: &'static str,
-}
-
-const LIST_RESOURCES: McpResourceTool = McpResourceTool {
-    name: "list_mcp_resources",
-};
-const LIST_RESOURCE_TEMPLATES: McpResourceTool = McpResourceTool {
-    name: "list_mcp_resource_templates",
-};
-const READ_RESOURCE: McpResourceTool = McpResourceTool {
-    name: "read_mcp_resource",
-};
-const MCP_RESOURCE_TOOLS: [McpResourceTool; 3] =
-    [LIST_RESOURCES, LIST_RESOURCE_TEMPLATES, READ_RESOURCE];
-
-pub(crate) fn mcp_resource_tool(name: &str) -> Option<&'static McpResourceTool> {
-    MCP_RESOURCE_TOOLS.iter().find(|tool| tool.name == name)
-}
-
-pub const LIST_MCP_RESOURCES_TOOL: &str = LIST_RESOURCES.name;
-pub const LIST_MCP_RESOURCE_TEMPLATES_TOOL: &str = LIST_RESOURCE_TEMPLATES.name;
-pub const READ_MCP_RESOURCE_TOOL: &str = READ_RESOURCE.name;
+pub const LIST_MCP_RESOURCES_TOOL: &str = "list_mcp_resources";
+pub const LIST_MCP_RESOURCE_TEMPLATES_TOOL: &str = "list_mcp_resource_templates";
+pub const READ_MCP_RESOURCE_TOOL: &str = "read_mcp_resource";
 
 pub const MCP_EXPOSURES: [&str; 4] = ["codemode", "deferred", "direct", "hidden"];
 

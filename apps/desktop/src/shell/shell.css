@@ -1,0 +1,40 @@
+:root,
+[data-theme="light"] {
+  --needs: #e0a200;
+  --panel: var(--card);
+}
+
+[data-theme="dark"] {
+  --needs: #f0b44c;
+  --panel: var(--sidebar);
+}
+
+:root {
+  --needs-foreground: #0a0a0a;
+  --title-bar: #000000;
+  --window-close-hover: #c42b1c;
+  --window-close-hover-foreground: #ffffff;
+  --shell-title-bar: 40px;
+  --shell-rail: 48px;
+  --shell-sidebar: 308px;
+  --shell-side-panel: 280px;
+  --shell-min: 440px;
+  --shell-panel-open: 120ms;
+}
+
+@layer base {
+  html[data-theme] {
+    color-scheme: light;
+    caret-color: var(--foreground);
+    scrollbar-color: var(--input) transparent;
+  }
+
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  html[data-theme] ::selection {
+    background: color-mix(in srgb, var(--foreground) 20%, transparent);
+    color: var(--foreground);
+  }
+}

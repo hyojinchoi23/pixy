@@ -3,13 +3,19 @@
 //! Commands are sent as JSON lines on stdin. Responses and events are emitted as JSON lines on
 //! stdout.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::SystemTime};
 
+pub use pixy_agent::AgentMessage;
+use pixy_agent::types::QueueMode;
 use pixy_ai::types::{Model, ThinkingLevel};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
+use tokio::time::Instant;
+use uuid::Uuid;
 
 use crate::core::{
     agent_session::{PromptDisposition, QueuedInputDisposition, thinking_level_name},
+    agent_session_runtime::ConversationKey,
     model_config::ConfiguredModel,
     source_info::{SourceInfo, SourceOrigin},
 };
@@ -124,6 +130,154 @@ pub struct RpcSessionState {
     pub pending_message_count: usize,
 }
 
+#[derive(Clone, PartialEq)]
+pub enum RpcStatePatch {
+    Model {
+        model: Option<Value>,
+        thinking_level: ThinkingLevel,
+    },
+    SteeringMode(QueueMode),
+    FollowUpMode(QueueMode),
+    AutoCompaction(bool),
+}
+
+impl RpcStatePatch {
+    pub fn into_wire_fields(self) -> Map<String, Value> {
+        match self {
+            Self::Model {
+                model,
+                thinking_level,
+            } => Map::from_iter([
+                ("model".into(), model.unwrap_or(Value::Null)),
+                (
+                    "thinkingLevel".into(),
+                    json!(thinking_level_name(thinking_level)),
+                ),
+            ]),
+            Self::SteeringMode(mode) => {
+                Map::from_iter([("steeringMode".into(), json!(queue_mode_name(mode)))])
+            }
+            Self::FollowUpMode(mode) => {
+                Map::from_iter([("followUpMode".into(), json!(queue_mode_name(mode)))])
+            }
+            Self::AutoCompaction(enabled) => {
+                Map::from_iter([("autoCompactionEnabled".into(), json!(enabled))])
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedQueue {
+    pub steering: Vec<String>,
+    pub follow_up: Vec<String>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RpcUiQuestionKind {
+    Select,
+    Confirm,
+    Input,
+    Editor,
+}
+
+impl RpcUiQuestionKind {
+    pub fn accepts(self, answer: &Value) -> bool {
+        match self {
+            Self::Confirm => answer["confirmed"].is_boolean(),
+            Self::Select | Self::Input | Self::Editor => answer["value"].is_string(),
+        }
+    }
+}
+
+pub struct RpcQuestionSources {
+    pub(super) id: Box<dyn Fn() -> Uuid + Send + Sync>,
+    pub(super) tokio_now: Box<dyn Fn() -> Instant + Send + Sync>,
+    pub(super) wall_now: Box<dyn Fn() -> SystemTime + Send + Sync>,
+}
+
+impl RpcQuestionSources {
+    pub fn new(
+        id: impl Fn() -> Uuid + Send + Sync + 'static,
+        tokio_now: impl Fn() -> Instant + Send + Sync + 'static,
+        wall_now: impl Fn() -> SystemTime + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            id: Box::new(id),
+            tokio_now: Box::new(tokio_now),
+            wall_now: Box::new(wall_now),
+        }
+    }
+}
+
+impl Default for RpcQuestionSources {
+    fn default() -> Self {
+        Self::new(
+            system_question_id,
+            system_question_tokio_time,
+            system_question_wall_time,
+        )
+    }
+}
+
+fn system_question_id() -> Uuid {
+    Uuid::new_v4()
+}
+
+fn system_question_tokio_time() -> Instant {
+    Instant::now()
+}
+
+fn system_question_wall_time() -> SystemTime {
+    SystemTime::now()
+}
+
+pub struct RpcUiQuestion {
+    pub key: ConversationKey,
+    pub request_id: String,
+    pub kind: RpcUiQuestionKind,
+    pub payload: Map<String, Value>,
+    pub expires_at: Option<u64>,
+}
+
+impl RpcUiQuestion {
+    pub fn request_wire(&self) -> Map<String, Value> {
+        let mut wire = Map::from_iter([
+            ("type".into(), json!("extension_ui_request")),
+            ("id".into(), json!(self.request_id)),
+            ("method".into(), json!(self.kind)),
+        ]);
+        wire.extend(self.payload.clone());
+        wire
+    }
+
+    pub fn snapshot_wire(&self) -> Value {
+        let mut payload = self.request_wire();
+        payload.swap_remove("method");
+        payload.swap_remove("type");
+        payload.swap_remove("id");
+        let mut snapshot = json!({
+            "key": self.key, "requestId": self.request_id, "method": self.kind, "payload": payload,
+        });
+        if let Some(expires_at) = self.expires_at {
+            snapshot["expiresAt"] = json!(expires_at);
+        }
+        snapshot
+    }
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RpcUiResolution {
+    Answered,
+    Expired,
+    Cancelled,
+    Superseded,
+    Closed,
+}
+
 const MODEL_KEY_ORDER: [&str; 10] = [
     "id",
     "name",
@@ -166,10 +320,10 @@ impl RpcSessionState {
         model.map(model_value).transpose()
     }
 
-    pub fn to_value(&self) -> Value {
+    pub fn into_wire_fields(self) -> Map<String, Value> {
         let mut wire = Map::new();
-        if let Some(model) = &self.model {
-            wire.insert("model".into(), model.clone());
+        if let Some(model) = self.model {
+            wire.insert("model".into(), model);
         }
         wire.insert(
             "thinkingLevel".into(),
@@ -201,6 +355,6 @@ impl RpcSessionState {
             "pendingMessageCount".into(),
             json!(self.pending_message_count),
         );
-        Value::Object(wire)
+        wire
     }
 }

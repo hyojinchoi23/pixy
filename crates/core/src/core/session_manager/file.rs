@@ -7,10 +7,11 @@ use std::{
 };
 
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::{
     config::get_sessions_dir,
-    core::session_environment::SessionEnvironment,
+    core::session_environment::{self, SessionEnvironment, SessionIdKind},
     utils::{
         json::stringify_compact,
         paths::{normalize_path, paths_equal, resolve_path},
@@ -103,14 +104,23 @@ pub fn parse_session_entries(content: &str) -> Vec<FileEntry> {
         .collect()
 }
 
-pub fn migrate_session_entries(entries: &mut [FileEntry]) -> bool {
+pub fn migrate_session_entries(entries: &mut [FileEntry]) -> SessionResult<bool> {
+    migrate_session_entries_with(entries, || {
+        session_environment::system_session_id(SessionIdKind::Entry)
+    })
+}
+
+pub(super) fn migrate_session_entries_with(
+    entries: &mut [FileEntry],
+    next_id: impl Fn() -> Uuid,
+) -> SessionResult<bool> {
     let version = entries
         .iter()
         .find(|entry| entry["type"] == "session")
         .and_then(|entry| entry["version"].as_f64())
         .unwrap_or(1.0);
     if version >= f64::from(CURRENT_SESSION_VERSION) {
-        return false;
+        return Ok(false);
     }
     if version < 2.0 {
         let mut previous = None;
@@ -120,7 +130,7 @@ pub fn migrate_session_entries(entries: &mut [FileEntry]) -> bool {
                 Arc::make_mut(&mut entries[index])["version"] = json!(2);
                 continue;
             }
-            let id = generate_id(|id| ids.contains(id));
+            let id = generate_id(&next_id, |id| ids.contains(id))?;
             ids.insert(id.clone());
             let entry = Arc::make_mut(&mut entries[index]);
             if let Some(fields) = entry.as_object_mut() {
@@ -156,7 +166,7 @@ pub fn migrate_session_entries(entries: &mut [FileEntry]) -> bool {
             Arc::make_mut(entry)["message"]["role"] = json!("custom");
         }
     }
-    true
+    Ok(true)
 }
 
 pub fn load_entries_from_file(
@@ -167,9 +177,17 @@ pub fn load_entries_from_file(
 }
 
 pub(super) fn load_file(path: &Path) -> SessionResult<Vec<FileEntry>> {
+    let (entries, unterminated) = read_file(path)?;
+    if unterminated {
+        repair_missing_newline(path)?;
+    }
+    Ok(entries)
+}
+
+pub(super) fn read_file(path: &Path) -> SessionResult<(Vec<FileEntry>, bool)> {
     let mut reader = match File::open(path) {
         Ok(file) => BufReader::with_capacity(SESSION_READ_BUFFER_SIZE, file),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((vec![], false)),
         Err(error) => return Err(error.into()),
     };
     let mut entries = Vec::new();
@@ -186,16 +204,13 @@ pub(super) fn load_file(path: &Path) -> SessionResult<Vec<FileEntry>> {
         }
     }
     if !entries.first().is_some_and(|entry| is_header(entry)) {
-        return Ok(vec![]);
+        return Ok((vec![], false));
     }
-    drop(reader);
-    if unterminated {
-        OpenOptions::new()
-            .append(true)
-            .open(path)?
-            .write_all(b"\n")?;
-    }
-    Ok(entries)
+    Ok((entries, unterminated))
+}
+
+pub(super) fn repair_missing_newline(path: &Path) -> io::Result<()> {
+    OpenOptions::new().append(true).open(path)?.write_all(b"\n")
 }
 
 fn is_header(entry: &Value) -> bool {

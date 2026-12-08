@@ -22,7 +22,6 @@ use super::{
         AfterProviderResponseEvent, BeforeProviderHeadersEvent, BeforeProviderRequestEvent,
         ExtensionRunner, ProviderStreamEvent, SessionStartEvent, ToolDefinition,
     },
-    mcp_servers::create_tool_name_matcher,
     model_config::ConfiguredModel,
     model_resolver::{InitialModelOptions, ScopedModel, find_initial_model},
     model_runtime::{
@@ -36,95 +35,14 @@ use super::{
     resource_support::resolve_path,
     session_environment::SessionEnvironment,
     session_manager::{NewSessionOptions, SessionSource, SharedSession},
-    settings_manager::{
-        DEFAULT_TOOL_NAMES, SettingsManager, SettingsManagerCreateOptions, apply_tool_modifiers,
-        get_tool_list_error, is_tool_modifier,
-    },
+    settings_manager::{SettingsManager, SettingsManagerCreateOptions},
     system_prompt::PromptDocsPaths,
     virtual_models::{get_branch_selection, is_virtual_model},
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum NoTools {
-    All,
-    Builtin,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct ToolSelectionOptions {
-    pub no_tools: Option<NoTools>,
-    pub tools: Option<Vec<String>>,
-    pub exclude_tools: Option<Vec<String>>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ToolSelection {
-    pub initial_active_tool_names: Vec<String>,
-    pub uses_default_tools: bool,
-    pub default_tool_modifiers: Vec<String>,
-    pub allowed_tool_names: Option<Vec<String>>,
-    pub excluded_tool_names: Option<Vec<String>>,
-}
-
-#[derive(Debug, Error, Eq, PartialEq)]
-#[error("Invalid tools option: {0}")]
-pub struct InvalidToolsOption(pub String);
-
-pub fn resolve_tool_selection(
-    settings: &SettingsManager,
-    options: &ToolSelectionOptions,
-) -> Result<ToolSelection, InvalidToolsOption> {
-    if let Some(error) = options.tools.as_deref().and_then(get_tool_list_error) {
-        return Err(InvalidToolsOption(error));
-    }
-    let default_tool_names: Vec<String> = if options.no_tools.is_some() {
-        Vec::new()
-    } else {
-        settings.get_default_tools().unwrap_or_else(|| {
-            DEFAULT_TOOL_NAMES
-                .iter()
-                .map(|name| (*name).to_owned())
-                .collect()
-        })
-    };
-    let tool_modifiers = options
-        .tools
-        .as_ref()
-        .filter(|tools| tools.iter().any(|entry| is_tool_modifier(entry)));
-    let selected_tool_names = match tool_modifiers {
-        Some(modifiers) => Some(apply_tool_modifiers(&default_tool_names, modifiers)),
-        None => options.tools.clone(),
-    };
-    let allowed_tool_names = if tool_modifiers.is_some() {
-        if options.no_tools == Some(NoTools::All) {
-            selected_tool_names.clone()
-        } else {
-            None
-        }
-    } else {
-        options
-            .tools
-            .clone()
-            .or_else(|| (options.no_tools == Some(NoTools::All)).then(Vec::new))
-    };
-    let excluded = options
-        .exclude_tools
-        .as_deref()
-        .map(create_tool_name_matcher);
-    let initial_active_tool_names = selected_tool_names
-        .unwrap_or(default_tool_names)
-        .into_iter()
-        .filter(|name| !excluded.as_ref().is_some_and(|matcher| matcher(name)))
-        .collect();
-    Ok(ToolSelection {
-        initial_active_tool_names,
-        uses_default_tools: (options.tools.is_none() || tool_modifiers.is_some())
-            && options.no_tools.is_none(),
-        default_tool_modifiers: tool_modifiers.cloned().unwrap_or_default(),
-        allowed_tool_names,
-        excluded_tool_names: options.exclude_tools.clone(),
-    })
-}
+pub use super::agent_session::tool_loadout::{
+    InvalidToolsOption, NoTools, ToolSelection, ToolSelectionOptions, resolve_tool_selection,
+};
 
 #[derive(Default)]
 pub struct CreateAgentSessionOptions {
@@ -862,7 +780,9 @@ pub async fn create_agent_session(
     config.docs = options.docs;
     config.session_start_event = options.session_start_event;
     config.runner_ref = Some(runner_ref);
-    let session = AgentSession::new(config).await;
+    let session = AgentSession::new(config)
+        .await
+        .map_err(CreateAgentSessionError::Agent)?;
     Ok(CreateAgentSessionResult {
         session,
         model_fallback_message,

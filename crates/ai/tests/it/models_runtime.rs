@@ -21,7 +21,7 @@ use pixy_ai::{
         ModelsRequestTransforms, RefreshModelsAuth, calculate_cost, create_models,
     },
     models_store::{InMemoryModelsStore, ModelsStore, ModelsStoreEntry},
-    types::{ProviderHeaders, SimpleStreamOptions, Usage},
+    types::{ProviderHeaders, RequestAuthErrorKind, SimpleStreamOptions, Usage},
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -1632,6 +1632,13 @@ async fn produces_an_error_stream_for_unknown_providers_instead_of_throwing() {
         .expect("complete");
     result.read(|message| {
         assert_eq!(message.stop_reason, pixy_ai::types::StopReason::Error);
+        assert_eq!(
+            message
+                .error_info
+                .as_ref()
+                .and_then(|info| info.request_auth_error),
+            Some(RequestAuthErrorKind::UnknownProvider)
+        );
         assert!(
             message
                 .error_message

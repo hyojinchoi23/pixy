@@ -49,7 +49,7 @@ fn write_object(
     Ok(())
 }
 
-fn write_value(
+pub(crate) fn write_value(
     output: &mut String,
     value: &Value,
     indent: Option<usize>,

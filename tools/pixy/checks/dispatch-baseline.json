@@ -30,7 +30,6 @@
   {"count":1,"path":"crates/ai/src/cache_warming.rs","rule":"name-based-dispatch","symbol":"cache_warming::is_cache_warming_replayable","syntax":"model . api != \"anthropic-messages\""},
   {"count":2,"path":"crates/ai/src/utils/overflow.rs","rule":"name-based-dispatch","symbol":"utils::overflow::is_context_overflow","syntax":"message . provider == \"cerebras\""},
   {"count":1,"path":"crates/core/src/extensions/codemode/tool.rs","rule":"name-based-dispatch","symbol":"extensions::codemode::tool::get_codemode_callable_tools","syntax":"tool . name != CODEMODE_TOOL_NAME"},
-  {"count":1,"path":"crates/core/src/extensions/codemode/tool.rs","rule":"name-based-dispatch","symbol":"extensions::codemode::tool::prepare_codemode_loadout","syntax":"tool . name () != CODEMODE_TOOL_NAME"},
   {"count":1,"path":"crates/core/src/extensions/llama/provider.rs","rule":"name-based-dispatch","symbol":"extensions::llama::provider::<LlamaClassifier as ProviderClassifier>::classify","syntax":"model . api == API_SYSTEM_ONE"},
   {"count":1,"path":"crates/core/src/extensions/llama/provider.rs","rule":"name-based-dispatch","symbol":"extensions::llama::provider::is_llama_classifier","syntax":"model . api == API_CLASSIFY"},
   {"count":1,"path":"crates/core/src/extensions/llama/provider.rs","rule":"name-based-dispatch","symbol":"extensions::llama::provider::is_llama_classifier","syntax":"model . api == API_SYSTEM_ONE"}

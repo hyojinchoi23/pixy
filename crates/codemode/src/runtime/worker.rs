@@ -15,7 +15,7 @@ use crate::runtime::vm::{StartVmOptions, start_vm};
 use crate::types::WorkerExited;
 
 /// Stack of a VM thread. QuickJS's own guard (`MAX_STACK_SIZE`) trips well before it.
-const VM_THREAD_STACK_BYTES: usize = 64 * 1024 * 1024;
+pub(super) const VM_THREAD_STACK_BYTES: usize = 64 * 1024 * 1024;
 
 pub enum Inbound {
     Result(HostToWorkerMessage),

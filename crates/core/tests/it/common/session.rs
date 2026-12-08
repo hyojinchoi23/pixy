@@ -60,6 +60,7 @@ pub struct HarnessOptions {
     pub prompt_template_paths: Vec<PathBuf>,
     pub session_manager: Option<SharedSession>,
     pub uses_default_tools: bool,
+    pub with_context_files: bool,
     pub tokens_per_second: Option<f64>,
 }
 
@@ -179,6 +180,7 @@ pub fn text_result(text: impl Into<String>) -> AgentToolResult {
 
 pub fn environment(temp: &Path) -> SessionEnvironment {
     crate::host_support::host_session_environment(temp.join("project"), temp)
+        .with_executable_path(std::env::current_exe())
         .with_app_config(AppConfig::from_package_json("{}").unwrap())
 }
 
@@ -294,7 +296,7 @@ pub async fn create_harness(options: HarnessOptions) -> Harness {
             no_skills: !has_skills,
             no_prompt_templates: !has_templates,
             no_themes: true,
-            no_context_files: true,
+            no_context_files: !options.with_context_files,
             ..Default::default()
         },
     );
@@ -336,7 +338,7 @@ pub async fn create_harness(options: HarnessOptions) -> Harness {
     };
     config.allowed_tool_names = options.allowed_tool_names;
     config.excluded_tool_names = options.excluded_tool_names;
-    let session = AgentSession::new(config).await;
+    let session = AgentSession::new(config).await.unwrap();
 
     let events = Arc::new(Mutex::new(Vec::new()));
     let sink = events.clone();

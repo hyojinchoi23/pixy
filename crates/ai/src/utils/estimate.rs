@@ -35,7 +35,7 @@ fn estimate_message(message: &Message) -> i64 {
                 + estimate_tools(&message.tools_added)
                 + estimate_tools(&message.tools_removed)
         }
-        Message::User(message) => tokens(match &message.content {
+        Message::User(message) | Message::Developer(message) => tokens(match &message.content {
             Content::Text(text) => text.encode_utf16().count(),
             Content::Blocks(blocks) => content_chars(blocks),
         }),
@@ -71,7 +71,7 @@ pub(crate) fn estimate_context_tokens(context: &TranscriptContext) -> i64 {
     for (index, message) in context.messages.iter().enumerate() {
         let timestamp = match message {
             Message::System(message) => message.timestamp,
-            Message::User(message) => message.timestamp,
+            Message::User(message) | Message::Developer(message) => message.timestamp,
             Message::ToolResult(message) => message.timestamp,
             Message::Assistant(message) => {
                 if message.timestamp >= latest_prefix

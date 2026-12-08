@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -13,8 +14,8 @@ use tokio::{
 };
 
 use crate::{
-    ClientConfig, ClientError, Connector, PROTOCOL_VERSION,
-    client::{ConnectionState, Event, SessionEvent, SessionShared},
+    ClientConfig, ClientError, CommandError, Connector, ConversationErrorCode, PROTOCOL_VERSION,
+    client::{ConnectionState, Event, SessionEvent, SessionShared, conversation_key},
 };
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -30,6 +31,7 @@ pub(crate) enum Kind {
         shared: Arc<SessionShared>,
     },
     Detach,
+    ShutdownHost(oneshot::Sender<()>),
 }
 
 pub(crate) enum Command {
@@ -38,10 +40,6 @@ pub(crate) enum Command {
         message: Map<String, Value>,
         kind: Kind,
         reply: Reply<Value>,
-    },
-    Send {
-        message: Map<String, Value>,
-        reply: Reply<()>,
     },
     Forget(String),
     Subscribe {
@@ -54,9 +52,15 @@ pub(crate) enum Command {
 
 pub(crate) struct Connection {
     writer: mpsc::UnboundedSender<String>,
-    lines: mpsc::UnboundedReceiver<Option<String>>,
+    incoming: mpsc::UnboundedReceiver<Incoming>,
     reader: JoinHandle<()>,
     writing: JoinHandle<()>,
+}
+
+enum Incoming {
+    Line(String),
+    PeerClosed,
+    WriteFailed,
 }
 
 impl Drop for Connection {
@@ -82,7 +86,7 @@ pub(crate) async fn open(
 ) -> Result<Connection, ClientError> {
     let stream = connector.connect().await?;
     let (reader, mut writer) = tokio::io::split(stream);
-    let (sender, lines) = mpsc::unbounded_channel();
+    let (sender, incoming) = mpsc::unbounded_channel();
     let failed = sender.clone();
     let reader = tokio::spawn(async move {
         let mut reader = BufReader::new(reader);
@@ -96,13 +100,13 @@ pub(crate) async fn open(
                         buffer.pop();
                     }
                     let line = String::from_utf8_lossy(&buffer).into_owned();
-                    if sender.send(Some(line)).is_err() {
+                    if sender.send(Incoming::Line(line)).is_err() {
                         return;
                     }
                 }
             }
         }
-        let _ = sender.send(None);
+        let _ = sender.send(Incoming::PeerClosed);
     });
     let (writer_input, mut outgoing) = mpsc::unbounded_channel::<String>();
     let writing = tokio::spawn(async move {
@@ -116,18 +120,18 @@ pub(crate) async fn open(
             }
         }
         let _ = writer.shutdown().await;
-        let _ = failed.send(None);
+        let _ = failed.send(Incoming::WriteFailed);
     });
     let mut connection = Connection {
         writer: writer_input,
-        lines,
+        incoming,
         reader,
         writing,
     };
-    let hello = tokio::time::timeout(HANDSHAKE_TIMEOUT, connection.lines.recv())
+    let hello = tokio::time::timeout(HANDSHAKE_TIMEOUT, connection.incoming.recv())
         .await
         .map_err(|_| ClientError::Timeout)?;
-    let Some(Some(line)) = hello else {
+    let Some(Incoming::Line(line)) = hello else {
         return Err(ClientError::Disconnected);
     };
     let hello: Value = serde_json::from_str(&line)
@@ -137,11 +141,14 @@ pub(crate) async fn open(
             "expected host.hello, got {line}"
         )));
     }
-    if hello["protocol"].as_u64() != Some(PROTOCOL_VERSION) {
-        return Err(ClientError::Protocol(format!(
-            "unsupported protocol version {}",
-            hello["protocol"]
-        )));
+    let actual = hello["protocol"]
+        .as_u64()
+        .ok_or_else(|| ClientError::Protocol("hello without a protocol version".into()))?;
+    if actual != PROTOCOL_VERSION {
+        return Err(ClientError::VersionMismatch {
+            expected: PROTOCOL_VERSION,
+            actual,
+        });
     }
     Ok(connection)
 }
@@ -155,6 +162,10 @@ enum Pending {
         shared: Arc<SessionShared>,
     },
     Detach(Reply<Value>),
+    ShutdownHost {
+        reply: Reply<Value>,
+        closed: oneshot::Sender<()>,
+    },
     Resume(String),
 }
 
@@ -173,12 +184,15 @@ impl Tracked {
 enum Ended {
     Stopped,
     Lost,
+    HostClosed,
 }
 
 struct Core {
     pending: HashMap<String, Pending>,
     tracked: HashMap<String, Tracked>,
     resumes: u64,
+    host_shutting_down: bool,
+    shutdown_waiters: Vec<oneshot::Sender<()>>,
 }
 
 pub(crate) async fn run(
@@ -192,19 +206,20 @@ pub(crate) async fn run(
         pending: HashMap::new(),
         tracked: HashMap::new(),
         resumes: 0,
+        host_shutting_down: false,
+        shutdown_waiters: Vec::new(),
     };
     state.send_replace(ConnectionState::Connected);
-    loop {
-        if matches!(
-            core.serve(&mut connection, &mut commands).await,
-            Ended::Stopped
-        ) {
-            break;
+    let host_closed = loop {
+        match core.serve(&mut connection, &mut commands).await {
+            Ended::Stopped => break false,
+            Ended::HostClosed => break true,
+            Ended::Lost => {}
         }
         core.fail_pending();
         core.notify_all(&SessionEvent::Disconnected);
         let Some(policy) = config.reconnect.clone() else {
-            break;
+            break false;
         };
         let mut attempt = 0_u32;
         let mut delay = policy.initial_delay;
@@ -230,13 +245,18 @@ pub(crate) async fn run(
             delay = (delay * 2).min(policy.max_delay);
         };
         let Some(next) = next else {
-            break;
+            break false;
         };
         connection = next;
         state.send_replace(ConnectionState::Connected);
-    }
+    };
     core.fail_pending();
     state.send_replace(ConnectionState::Closed);
+    if host_closed {
+        for closed in core.shutdown_waiters {
+            let _ = closed.send(());
+        }
+    }
 }
 
 impl Core {
@@ -250,13 +270,15 @@ impl Core {
                 command = commands.recv() => match command {
                     None | Some(Command::Shutdown) => return Ended::Stopped,
                     Some(command) => {
-                        if self.command(connection, command).is_err() {
+                        if self.command(connection, command).is_err() && !self.host_shutting_down {
                             return Ended::Lost;
                         }
                     }
                 },
-                line = connection.lines.recv() => match line {
-                    Some(Some(line)) => self.line(&line),
+                incoming = connection.incoming.recv() => match incoming {
+                    Some(Incoming::Line(line)) => self.line(&line),
+                    Some(Incoming::WriteFailed) if self.host_shutting_down => {},
+                    Some(Incoming::PeerClosed) if self.host_shutting_down => return Ended::HostClosed,
                     _ => return Ended::Lost,
                 },
             }
@@ -267,9 +289,6 @@ impl Core {
         match command {
             Command::Shutdown => return true,
             Command::Request { reply, .. } => {
-                let _ = reply.send(Err(ClientError::Disconnected));
-            }
-            Command::Send { reply, .. } => {
                 let _ = reply.send(Err(ClientError::Disconnected));
             }
             Command::Forget(_) => {}
@@ -346,6 +365,7 @@ impl Core {
                 let pending = match kind {
                     Kind::Plain => Pending::Plain(reply),
                     Kind::Detach => Pending::Detach(reply),
+                    Kind::ShutdownHost(closed) => Pending::ShutdownHost { reply, closed },
                     Kind::Attach {
                         events,
                         since,
@@ -359,14 +379,6 @@ impl Core {
                 };
                 self.pending.insert(id, pending);
                 connection.send(&message).map_err(|_| ())?;
-            }
-            Command::Send { message, reply } => {
-                let written = connection.send(&message);
-                let failed = written.is_err();
-                let _ = reply.send(written.map_err(|_| ClientError::Disconnected));
-                if failed {
-                    return Err(());
-                }
             }
             Command::Forget(id) => {
                 self.pending.remove(&id);
@@ -411,9 +423,20 @@ impl Core {
             self.response(&wire);
             return;
         }
-        let session = wire.get("session").and_then(Value::as_str);
-        let seq = wire.get("seq").and_then(Value::as_u64);
-        if let (Some(session), Some(seq)) = (session, seq) {
+        if wire.get("type").and_then(Value::as_str) == Some("host.shutdown") {
+            self.host_shutting_down = true;
+            return;
+        }
+        let Some(session) = wire.get("session").and_then(Value::as_str) else {
+            return;
+        };
+        if wire.get("type").and_then(Value::as_str) == Some("host.gap") {
+            if let Some(tracked) = self.tracked.get_mut(session)
+                && let Some(first_seq) = wire.get("firstSeq").and_then(Value::as_u64)
+            {
+                tracked.notify(&SessionEvent::Gap { first_seq });
+            }
+        } else if let Some(seq) = wire.get("seq").and_then(Value::as_u64) {
             let session = session.to_owned();
             self.event(&session, seq, wire);
         }
@@ -444,14 +467,17 @@ impl Core {
         let outcome = if wire.get("success") == Some(&Value::Bool(true)) {
             Ok(Value::Object(wire.clone()))
         } else {
-            let message = wire
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("the command failed");
-            Err(ClientError::Command(message.to_owned()))
+            Err(command_error(wire))
         };
         match pending {
             Pending::Plain(reply) => {
+                let _ = reply.send(outcome);
+            }
+            Pending::ShutdownHost { reply, closed } => {
+                if outcome.is_ok() {
+                    self.host_shutting_down = true;
+                    self.shutdown_waiters.push(closed);
+                }
                 let _ = reply.send(outcome);
             }
             Pending::Detach(reply) => {
@@ -512,7 +538,10 @@ impl Core {
     fn fail_pending(&mut self) {
         for (_, pending) in self.pending.drain() {
             match pending {
-                Pending::Plain(reply) | Pending::Detach(reply) | Pending::Attach { reply, .. } => {
+                Pending::Plain(reply)
+                | Pending::Detach(reply)
+                | Pending::Attach { reply, .. }
+                | Pending::ShutdownHost { reply, .. } => {
                     let _ = reply.send(Err(ClientError::Disconnected));
                 }
                 Pending::Resume(_) => {}
@@ -524,5 +553,49 @@ impl Core {
         for tracked in self.tracked.values_mut() {
             tracked.notify(event);
         }
+    }
+}
+
+fn command_error(wire: &Map<String, Value>) -> ClientError {
+    let message = wire
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or("the command failed")
+        .to_owned();
+    let key = wire.get("key").and_then(|key| conversation_key(key).ok());
+    let data = wire.get("data").unwrap_or(&Value::Null);
+    let error_code = wire.get("code").and_then(Value::as_str);
+    if error_code == Some("too_many_pending") {
+        return ClientError::TooManyPending { message };
+    }
+    if error_code == Some("already_resolved") {
+        return match data["requestId"].as_str() {
+            Some(request_id) => ClientError::AlreadyResolved {
+                request_id: request_id.to_owned(),
+                key,
+                message,
+            },
+            None => ClientError::Protocol("missing requestId for already_resolved".to_owned()),
+        };
+    }
+    let current = &data["current"];
+    let Some(code) = wire
+        .get("code")
+        .and_then(|code| ConversationErrorCode::deserialize(code).ok())
+    else {
+        return ClientError::Command(CommandError {
+            message,
+            key,
+            current: conversation_key(current).ok(),
+        });
+    };
+    match conversation_key(current) {
+        Ok(current) => ClientError::Conversation {
+            code,
+            current,
+            key,
+            message,
+        },
+        Err(error) => error,
     }
 }

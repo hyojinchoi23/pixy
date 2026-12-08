@@ -6,7 +6,8 @@ import { deriveApprovedDifference, localHtmlFile } from './approved-differences.
 import { activeNames, convertCaseFile, convertPackageConfig, packageConfigFixture } from './rename.mjs';
 import { applySelfUpdateRemoval } from './self-update-removal.mjs';
 
-const appCases = join('rust', 'app-cases');
+const appCases = join('tests', 'pi-parity', 'app-cases');
+const rustAnythingAppCases = join('rust', 'app-cases');
 const reports = new Set(['drift-report.md', 'replay-report.md']);
 const digestExtensions = ['toml', 'stdin', 'stdout', 'stderr', 'removed', 'effects', 'body', 'in', 'out'];
 
@@ -34,9 +35,11 @@ function caseDigest(cases, id) {
   return hash.digest('hex');
 }
 
+const environmentWildcard = '<environment>\\nDate: [..]\\n</environment>';
+
 export function stageCases(root, stagedRoot, { pixy = false, active = activeNames } = {}) {
   const source = join(root, appCases);
-  const destination = join(stagedRoot, appCases);
+  const destination = join(stagedRoot, rustAnythingAppCases);
   cpSync(source, destination, {
     recursive: true,
     filter(path) {
@@ -68,7 +71,14 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
     const files = new Set([toml, `${id}.stdout`, `${id}.stderr`, `${id}.in/pkg/package.json`, `${id}.out/home/session.jsonl`]);
     if (config) files.add(config);
     if (id === 'edge-export') files.add(localHtmlFile);
+    const settings = join(destination, `${id}.in`, 'home', '.pixy', 'agent', 'settings.json');
     let caseChanged = false;
+    if (/^(?:edge-)?(?:print|json|rpc)-/.test(id) && existsSync(settings)) {
+      const recorded = JSON.parse(readFileSync(settings, 'utf8'));
+      const compatible = { ...recorded, toolMode: 'direct' };
+      writeFileSync(settings, JSON.stringify(compatible, null, 2) + '\n');
+      caseChanged = true;
+    }
     for (const file of files) {
       const path = join(destination, file);
       if (!existsSync(path)) continue;
@@ -80,6 +90,9 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
       if (converted === original) continue;
       writeFileSync(path, converted);
       caseChanged = true;
+      if (file === `${id}.stdout` && converted.includes(environmentWildcard) && !ledger.cases[id].wild.includes('stdout')) {
+        ledger.cases[id].wild = [...ledger.cases[id].wild, 'stdout'];
+      }
     }
     if (!caseChanged) continue;
     ledger.cases[id].digest = caseDigest(destination, id);
@@ -87,6 +100,15 @@ export function stageCases(root, stagedRoot, { pixy = false, active = activeName
   }
   if (ledgerChanged) writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2) + '\n');
   return destination;
+}
+
+export function stageRecording(root, stagedRoot) {
+  stageOriginal(root, stagedRoot);
+  const source = join(root, appCases);
+  const destination = join(stagedRoot, rustAnythingAppCases);
+  mkdirSync(source, { recursive: true });
+  mkdirSync(dirname(destination), { recursive: true });
+  symlinkSync(source, destination, 'dir');
 }
 
 export function stageOriginal(root, stagedRoot) {
@@ -97,7 +119,7 @@ export function stageOriginal(root, stagedRoot) {
   const docs = execFileSync('git', [
     'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md', '*.markdown', '*.sh',
     ':(glob)**/docs/**', ':(glob,exclude)**/node_modules/**', ':(glob,exclude)**/target/**',
-    ':(glob,exclude)**/build/**', ':(glob,exclude)**/dist/**',
+    ':(glob,exclude)**/build/**', ':(glob,exclude)**/dist/**', ':(exclude)tests/pi-parity',
   ], { cwd: root, encoding: 'utf8' });
   for (const file of new Set(docs.split('\0').filter(Boolean))) {
     const source = join(root, file);

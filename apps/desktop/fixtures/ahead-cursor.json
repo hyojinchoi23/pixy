@@ -1,0 +1,24 @@
+{
+  "after": 2,
+  "reply": {
+    "batchId": 3,
+    "resetCursor": true,
+    "byteSize": 98,
+    "itemBytes": [
+      55,
+      43
+    ],
+    "items": [
+      {
+        "kind": "connection",
+        "state": "connected",
+        "revision": 1
+      },
+      {
+        "kind": "resync",
+        "session": "open",
+        "seq": 0
+      }
+    ]
+  }
+}

@@ -1,3 +1,4 @@
+mod executable;
 mod flow;
 mod sources;
 
@@ -7,6 +8,14 @@ pub use sources::scan;
 
 pub const RULE: &str = "display-error-reclassification";
 pub const NAME_RULE: &str = "name-based-dispatch";
+pub const EXECUTABLE_RULE: &str = "executable-path";
+pub const PROMPT_CLOCK_RULE: &str = "prompt-clock";
+pub const SESSION_CLOCK_RULE: &str = "session-clock";
+pub const SESSION_ID_RULE: &str = "session-id";
+pub const RPC_QUESTION_CLOCK_RULE: &str = "rpc-question-clock";
+pub const RPC_QUESTION_ID_RULE: &str = "rpc-question-id";
+pub const SERVE_CLOCK_RULE: &str = "serve-clock";
+pub const SERVE_SESSION_ID_RULE: &str = "serve-session-id";
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Hit {

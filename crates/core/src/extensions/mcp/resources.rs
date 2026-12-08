@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 use super::{
     config::McpExposure,
-    tools::{McpAbort, McpToolDetails, content_to_input, to_tool_exposure},
+    tools::{McpAbort, McpRegistration, McpToolDetails, content_to_input, to_tool_exposure},
 };
 use crate::core::extensions::{
     ExtensionToolContext, ExtensionToolExecute, ToolAnnotations, ToolDefinition, ToolOptions,
@@ -30,6 +30,8 @@ use crate::core::extensions::{
 pub use crate::core::mcp_servers::{
     LIST_MCP_RESOURCE_TEMPLATES_TOOL, LIST_MCP_RESOURCES_TOOL, READ_MCP_RESOURCE_TOOL,
 };
+
+const SERVER_ARGUMENT: &str = "server";
 
 pub trait McpResourceServer: Send + Sync {
     fn name(&self) -> String;
@@ -299,7 +301,7 @@ impl ResourceTools {
         page: PageFn,
         all: AllFn,
     ) -> Result<Map<String, Value>, String> {
-        let server_name = string_argument(params, "server")?;
+        let server_name = string_argument(params, SERVER_ARGUMENT)?;
         let cursor = string_argument(params, "cursor")?;
         let request = |server: &Arc<dyn McpResourceServer>| McpRequestOptions {
             signal: Some(abort.signal()),
@@ -384,7 +386,7 @@ pub fn create_mcp_resource_tool_definitions(
                       parameters: Value,
                       output: Value,
                       execute: ExtensionToolExecute| {
-        let mut definition = ToolDefinition::new(
+        let mut definition = ToolDefinition::new_mcp(
             Tool {
                 name: name.to_owned(),
                 description: description.to_owned(),
@@ -393,6 +395,7 @@ pub fn create_mcp_resource_tool_definitions(
             },
             name,
             execute,
+            McpRegistration::resource(SERVER_ARGUMENT),
         );
         definition.options = ToolOptions {
             output_schema: Some(output),
@@ -443,7 +446,7 @@ pub fn create_mcp_resource_tool_definitions(
                         .await?;
                     Ok(json_result(
                         LIST_MCP_RESOURCES_TOOL,
-                        string_argument(&execution.args, "server")?,
+                        string_argument(&execution.args, SERVER_ARGUMENT)?,
                         payload,
                         &tools.save_output,
                     )
@@ -493,7 +496,7 @@ pub fn create_mcp_resource_tool_definitions(
                         .await?;
                     Ok(json_result(
                         LIST_MCP_RESOURCE_TEMPLATES_TOOL,
-                        string_argument(&execution.args, "server")?,
+                        string_argument(&execution.args, SERVER_ARGUMENT)?,
                         payload,
                         &tools.save_output,
                     )
@@ -509,7 +512,7 @@ pub fn create_mcp_resource_tool_definitions(
             move |(execution, _): (ToolExecution, ExtensionToolContext)| {
                 let tools = tools.clone();
                 async move {
-                    let server_name = string_argument(&execution.args, "server")?;
+                    let server_name = string_argument(&execution.args, SERVER_ARGUMENT)?;
                     let uri = string_argument(&execution.args, "uri")?;
                     let Some(server_name) = server_name else {
                         return Err("server must be provided".to_owned());

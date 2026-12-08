@@ -23,6 +23,7 @@ test('stages tracked and new documentation inputs and excludes build output', (t
     'docs/target/generated.md': '',
     'docs/build/generated.md': '',
     'docs/dist/generated.md': '',
+    'tests/pi-parity/app-cases/example.in/README.md': '',
     'packages/coding-agent/docs/rpc.md': 'pixy --mode rpc < example.json\n',
     'packages/coding-agent/docs/example.json': '{"type":"get_messages"}\n',
     [`${bundle}/bundle/cli.js`]: '',
@@ -37,7 +38,7 @@ test('stages tracked and new documentation inputs and excludes build output', (t
   for (const file of ['README.md', 'docs/example.json', 'packages/coding-agent/docs/rpc.md', 'packages/coding-agent/docs/example.json']) {
     assert.deepEqual(readFileSync(join(staged, file)), readFileSync(join(root, file)), file);
   }
-  for (const file of ['docs/ignored.json', 'docs/node_modules', 'docs/target', 'docs/build', 'docs/dist']) {
+  for (const file of ['docs/ignored.json', 'docs/node_modules', 'docs/target', 'docs/build', 'docs/dist', 'tests/pi-parity']) {
     assert.equal(existsSync(join(staged, file)), false, file);
   }
   assert.equal(lstatSync(join(staged, bundle)).isSymbolicLink(), true);
@@ -47,7 +48,7 @@ test('stages the same case IDs and derives only the changed copy', (t) => {
   const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
   t.after(() => rmSync(work, { recursive: true }));
   const root = join(work, 'source');
-  const source = join(root, 'rust', 'app-cases');
+  const source = join(root, 'tests', 'pi-parity', 'app-cases');
   const benchmark = 'edge-print-benchmark';
   const cases = [benchmark, 'untouched'];
   const ledger = {
@@ -118,7 +119,29 @@ test('stages the same case IDs and derives only the changed copy', (t) => {
   }
 });
 
-test('stages the ADR-073 differences for help and local HTML only for Pixy', (t) => {
+test('stages Pi tool settings only for Pixy replay', (t) => {
+  const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const original = stageCases(root, join(work, 'original'));
+  const pixy = stageCases(root, join(work, 'pixy'), { pixy: true, active: new Set() });
+  const id = 'json-openai-completions-hello';
+  const path = join(`${id}.in`, 'home', '.pixy', 'agent', 'settings.json');
+  const recorded = JSON.parse(readFileSync(join(original, path), 'utf8'));
+  assert.deepEqual(recorded, { transport: 'sse' });
+  assert.deepEqual(JSON.parse(readFileSync(join(pixy, path), 'utf8')), {
+    ...recorded,
+    toolMode: 'direct',
+  });
+  const withoutApproved = readFileSync(join(pixy, `${id}.stdout`), 'utf8')
+    .replaceAll(',"environment":"<environment>\\nDate: [..]\\n</environment>"', '')
+    .replaceAll('\\nRuns on [..]"', '"');
+  assert.equal(withoutApproved, readFileSync(join(original, `${id}.stdout`), 'utf8'));
+  const updateSettings = join('edge-update-extension-local.in', 'home', '.pixy', 'agent', 'settings.json');
+  assert.deepEqual(readFileSync(join(pixy, updateSettings)), readFileSync(join(original, updateSettings)));
+});
+
+test('stages the approved differences for help and local HTML only for Pixy', (t) => {
   const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
   t.after(() => rmSync(work, { recursive: true }));
   const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -127,9 +150,11 @@ test('stages the ADR-073 differences for help and local HTML only for Pixy', (t)
   const helpFile = 'edge-help.stdout';
   const help = readFileSync(join(original, helpFile), 'utf8');
   assert.match(help, /^  PI_SHARE_VIEWER_URL /m);
+  assert.match(help, /# Add codemode to the default tools\n  pixy --tools \+codemode/);
   const pixyHelp = readFileSync(join(pixy, helpFile), 'utf8');
   assert.doesNotMatch(pixyHelp, /SHARE_VIEWER_URL|\/share command/);
   assert.match(pixyHelp, /--export <file> \[output\]/);
+  assert.match(pixyHelp, /# Restore the four direct tools\n  pixy --tools read,bash,edit,write/);
   assert.throws(() => deriveApprovedDifference(helpFile, pixyHelp, new Set()), /ADR-073/);
 
   const originalHtml = readFileSync(join(original, localHtmlFile), 'utf8');
@@ -150,9 +175,9 @@ test('stages the Pixy version while preserving the original version for drift', 
   const original = stageCases(root, join(work, 'original'));
   const pixy = stageCases(root, join(work, 'pixy'), { pixy: true, active: new Set() });
   const file = 'edge-version.stdout';
-  assert.equal(readFileSync(join(original, file), 'utf8'), '1.7.0\n');
+  assert.equal(readFileSync(join(original, file), 'utf8'), '1.8.0\n');
   assert.equal(readFileSync(join(pixy, file), 'utf8'), '0.1.0\n');
-  assert.throws(() => deriveApprovedDifference(file, '1.7.0\nextra\n', new Set()), /ADR-075/);
+  assert.throws(() => deriveApprovedDifference(file, '1.8.0\nextra\n', new Set()), /ADR-075/);
 });
 
 test('omits only Radius from the recorded provider list and removes its help example', (t) => {

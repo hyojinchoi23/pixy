@@ -157,7 +157,7 @@ impl Conversion<'_> {
                         pending_system.push(json!({"role":"system","content":blocks}));
                     }
                 }
-                Message::User(user) => {
+                Message::User(user) | Message::Developer(user) => {
                     let content = match &user.content {
                         Content::Text(text) if !text.trim().is_empty() => Value::String(text.clone()),
                         Content::Blocks(blocks) => Value::Array(blocks.iter().filter(|block| {

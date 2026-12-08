@@ -6,7 +6,10 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::core::{
-    model_registry::ModelRegistry, model_resolver::ScopedModel, session_manager::SessionStorage,
+    agent_session::tool_loadout::{ExtensionToolLoadout, ExtensionToolLoadoutRequest},
+    model_registry::ModelRegistry,
+    model_resolver::ScopedModel,
+    session_manager::SessionStorage,
     settings_schema::Settings,
 };
 
@@ -181,6 +184,10 @@ impl ExtensionContext {
 
     pub fn environment(&self) -> ExtensionResult<SessionEnvironment> {
         Ok(self.runner()?.inner.environment.clone())
+    }
+
+    pub(crate) fn settings(&self) -> ExtensionResult<Settings> {
+        Ok(self.core()?.actions.get_settings.as_ref().ok_or(UNBOUND)?())
     }
 
     pub fn home_dir(&self) -> ExtensionResult<PathBuf> {
@@ -385,7 +392,22 @@ impl ExtensionUIContext for BoundUi {
 }
 
 impl ExtensionToolContext {
+    pub(crate) fn codemode_tools(&self) -> ExtensionResult<Vec<CallableTool>> {
+        self.session.context_action(
+            |ctx| ctx.get_codemode_tools.as_ref().map(|get| get()),
+            Vec::new(),
+        )
+    }
+
     pub fn tools(&self) -> ExtensionResult<Vec<Arc<AgentTool>>> {
+        Ok(self
+            .callable_tools()?
+            .into_iter()
+            .map(|entry| entry.tool)
+            .collect())
+    }
+
+    pub(crate) fn callable_tools(&self) -> ExtensionResult<Vec<CallableTool>> {
         self.session.context_action(
             |ctx| ctx.get_callable_tools.as_ref().map(|get| get()),
             Vec::new(),
@@ -569,6 +591,15 @@ impl ExtensionAPI {
             .ok_or(UNBOUND)?((custom_type.into(), data))
     }
 
+    pub fn append_usage(&self, record: UsageRecord) -> ExtensionResult<()> {
+        self.context()?
+            .core()?
+            .actions
+            .append_usage
+            .as_ref()
+            .ok_or(UNBOUND)?(record)
+    }
+
     pub fn set_session_name(&self, name: impl Into<String>) -> ExtensionResult<()> {
         self.context()?
             .core()?
@@ -618,13 +649,7 @@ impl ExtensionAPI {
     }
 
     pub fn get_settings(&self) -> ExtensionResult<Settings> {
-        Ok(self
-            .context()?
-            .core()?
-            .actions
-            .get_settings
-            .as_ref()
-            .ok_or(UNBOUND)?())
+        self.context()?.settings()
     }
 
     pub fn set_active_tools(&self, names: Vec<String>) -> ExtensionResult<()> {
@@ -635,6 +660,18 @@ impl ExtensionAPI {
             .as_ref()
             .ok_or(UNBOUND)?(names);
         Ok(())
+    }
+
+    pub(crate) fn tool_loadout(
+        &self,
+        request: ExtensionToolLoadoutRequest,
+    ) -> ExtensionResult<ExtensionToolLoadout> {
+        self.context()?
+            .core()?
+            .actions
+            .tool_loadout
+            .as_ref()
+            .ok_or(UNBOUND)?(request)
     }
 
     pub fn get_commands(&self) -> ExtensionResult<Vec<SlashCommandInfo>> {

@@ -16,6 +16,7 @@ pub mod experimental;
 pub mod export_html;
 pub mod extensions;
 pub mod footer_data_provider;
+pub(crate) mod host_context;
 pub mod http_dispatcher;
 pub mod mcp_servers;
 pub mod messages;

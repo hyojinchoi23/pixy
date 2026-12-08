@@ -19,8 +19,8 @@ use super::config::McpExposure;
 use crate::{
     core::{
         extensions::{
-            ExtensionToolContext, ToolAnnotations, ToolDefinition, ToolExposure, ToolNamespace,
-            ToolOptions,
+            ExtensionToolContext, McpToolIdentity, ToolAnnotations, ToolDefinition, ToolExposure,
+            ToolNamespace, ToolOptions,
         },
         mcp_servers::READ_MCP_RESOURCE_TOOL,
         session_environment::SessionEnvironment,
@@ -32,11 +32,7 @@ use crate::{
 };
 
 pub fn to_tool_exposure(exposure: McpExposure) -> ToolExposure {
-    match exposure {
-        McpExposure::Codemode | McpExposure::Deferred => ToolExposure::Deferred,
-        McpExposure::Direct => ToolExposure::Direct,
-        McpExposure::Hidden => ToolExposure::Hidden,
-    }
+    crate::core::agent_session::tool_loadout::mcp_tool_exposure(exposure)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -258,6 +254,18 @@ pub struct McpToolDefinitionOptions {
     pub readable_resources: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
+pub(crate) struct McpRegistration(McpToolIdentity);
+
+impl McpRegistration {
+    pub(super) fn resource(server_argument: &'static str) -> Self {
+        Self(McpToolIdentity::Resource { server_argument })
+    }
+
+    pub(crate) fn into_identity(self) -> McpToolIdentity {
+        self.0
+    }
+}
+
 pub fn create_mcp_tool_definition(options: McpToolDefinitionOptions) -> ToolDefinition {
     let McpToolDefinitionOptions {
         server,
@@ -359,7 +367,7 @@ pub fn create_mcp_tool_definition(options: McpToolDefinitionOptions) -> ToolDefi
             .boxed()
         },
     );
-    let mut definition = ToolDefinition::new(
+    let mut definition = ToolDefinition::new_mcp(
         Tool {
             name: name.clone(),
             description,
@@ -368,13 +376,47 @@ pub fn create_mcp_tool_definition(options: McpToolDefinitionOptions) -> ToolDefi
         },
         label,
         execute,
+        McpRegistration(McpToolIdentity::Tool {
+            server,
+            tool: tool.name,
+        }),
     );
     definition.options = ToolOptions {
         output_schema: Some(output_schema),
         exposure: to_tool_exposure(exposure),
+        inline_in_direct_codemode: exposure == McpExposure::Codemode,
         namespace: Some(namespace),
         annotations,
         ..ToolOptions::default()
     };
     definition
+}
+
+#[cfg(test)]
+pub(crate) fn mcp_test_tool_definition(
+    server: &str,
+    remote_name: &str,
+    exposure: McpExposure,
+    declaration: Tool,
+) -> ToolDefinition {
+    create_mcp_tool_definition(McpToolDefinitionOptions {
+        server: server.to_owned(),
+        tool: serde_json::from_value(json!({
+            "name": remote_name,
+            "description": declaration.description,
+            "inputSchema": declaration.parameters,
+        }))
+        .unwrap(),
+        name: declaration.name,
+        exposure,
+        namespace: ToolNamespace {
+            name: pixy_mcp::naming::mcp_namespace(server),
+            aliases: Vec::new(),
+            description: None,
+            instructions: None,
+        },
+        timeout_ms: 1_000,
+        get_client: Arc::new(|| Box::pin(async { unreachable!() })),
+        readable_resources: Arc::new(|| false),
+    })
 }

@@ -5,7 +5,11 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-use pixy_dispatch_check::{FileHit, NAME_RULE, RULE, scan};
+use pixy_dispatch_check::{
+    EXECUTABLE_RULE, FileHit, NAME_RULE, PROMPT_CLOCK_RULE, RPC_QUESTION_CLOCK_RULE,
+    RPC_QUESTION_ID_RULE, RULE, SERVE_CLOCK_RULE, SERVE_SESSION_ID_RULE, SESSION_CLOCK_RULE,
+    SESSION_ID_RULE, scan,
+};
 use serde_json::{Value, json};
 
 const BASELINE: &str = "tools/pixy/checks/dispatch-baseline.json";
@@ -89,7 +93,37 @@ fn baseline_text(counts: &Counts) -> String {
 fn observe(hits: Vec<FileHit>, allow: &Allow) -> (Observed, Vec<Value>) {
     let mut observed = Observed::new();
     let mut used = BTreeSet::new();
+    let mut issues = Vec::new();
     for hit in hits {
+        let replacement = match hit.hit.rule {
+            EXECUTABLE_RULE => {
+                Some("앱 진입점에서 주입한 SessionEnvironment::executable_path()를 사용한다")
+            }
+            PROMPT_CLOCK_RULE => Some(
+                "SessionEnvironment::prompt_date()로 주입된 시계를 사용하고 렌더러에는 날짜 값을 전달한다",
+            ),
+            SESSION_CLOCK_RULE => Some(
+                "SessionEnvironment::session_time() 또는 SessionStorage::session_time()으로 주입된 UTC 시계를 사용한다",
+            ),
+            SESSION_ID_RULE => {
+                Some("SessionEnvironment::session_id()로 주입된 ID 공급자를 사용한다")
+            }
+            RPC_QUESTION_CLOCK_RULE => Some(
+                "RPC 질문 레지스트리에 주입된 RpcQuestionSources::tokio_now 또는 RpcQuestionSources::wall_now를 사용한다",
+            ),
+            RPC_QUESTION_ID_RULE => {
+                Some("RPC 질문 레지스트리에 주입된 RpcQuestionSources::id 공급자를 사용한다")
+            }
+            SERVE_CLOCK_RULE => Some("HostConfig::timing_clock으로 주입된 벽시계를 사용한다"),
+            SERVE_SESSION_ID_RULE => {
+                Some("HostConfig::session_id_provider로 주입된 ID 공급자를 사용한다")
+            }
+            _ => None,
+        };
+        if let Some(replacement) = replacement {
+            issues.push(Key::from_hit(&hit).issue(hit.hit.line, replacement, 1));
+            continue;
+        }
         if let Some(file) = allow.get(&(hit.hit.rule, hit.path.clone())) {
             used.insert(file.clone());
         } else {
@@ -102,21 +136,18 @@ fn observe(hits: Vec<FileHit>, allow: &Allow) -> (Observed, Vec<Value>) {
     for lines in observed.values_mut() {
         lines.sort_unstable();
     }
-    let stale = allow
-        .difference(&used)
-        .map(|(rule, path)| {
-            json!({
-                "rule": rule,
-                "path": ALLOW,
-                "symbol": "dispatch",
-                "syntax": path,
-                "line": 1,
-                "problem": "사용되지 않는 예외 경로를 지워라",
-                "count": 1,
-            })
+    issues.extend(allow.difference(&used).map(|(rule, path)| {
+        json!({
+            "rule": rule,
+            "path": ALLOW,
+            "symbol": "dispatch",
+            "syntax": path,
+            "line": 1,
+            "problem": "사용되지 않는 예외 경로를 지워라",
+            "count": 1,
         })
-        .collect();
-    (observed, stale)
+    }));
+    (observed, issues)
 }
 
 fn compare(observed: &Observed, baseline: &Counts) -> Vec<Value> {

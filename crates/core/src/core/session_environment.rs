@@ -1,10 +1,14 @@
 use std::{
     borrow::Cow,
+    io,
     path::{Path, PathBuf},
     sync::Arc,
+    time::SystemTime,
 };
 
+use chrono::{DateTime, FixedOffset, Local, Utc};
 use pixy_identity::{ENV_AI_AGENT, ENV_CODING_AGENT, EnvKey, product_env::ProductEnv};
+use uuid::Uuid;
 
 use crate::{config::AppConfig, utils::paths::strip_verbatim_prefix};
 
@@ -12,6 +16,34 @@ use super::session_manager::{DefaultSessionStorage, SessionStorageFactory};
 use super::tools::file_mutation_queue::FileMutationQueue;
 
 type EnvLookup = dyn Fn(&str) -> Option<String> + Send + Sync;
+type PromptClock = dyn Fn() -> DateTime<FixedOffset> + Send + Sync;
+type SessionClock = dyn Fn() -> DateTime<Utc> + Send + Sync;
+type SessionIdProvider = dyn Fn(SessionIdKind) -> Uuid + Send + Sync;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SessionIdKind {
+    Header,
+    Entry,
+}
+
+fn system_executable_path() -> io::Result<PathBuf> {
+    std::env::current_exe()
+}
+
+fn system_prompt_date() -> DateTime<FixedOffset> {
+    Local::now().fixed_offset()
+}
+
+pub(super) fn system_session_time() -> DateTime<Utc> {
+    DateTime::from(SystemTime::now())
+}
+
+pub(super) fn system_session_id(kind: SessionIdKind) -> Uuid {
+    match kind {
+        SessionIdKind::Header => Uuid::now_v7(),
+        SessionIdKind::Entry => Uuid::new_v4(),
+    }
+}
 
 const WELL_KNOWN_ENV_NAMES: [&str; 31] = [
     ENV_AI_AGENT,
@@ -54,6 +86,10 @@ pub struct SessionEnvironment {
     env: Arc<EnvLookup>,
     file_mutation_queue: FileMutationQueue,
     app_config: Arc<AppConfig>,
+    executable_path: Arc<io::Result<PathBuf>>,
+    prompt_clock: Arc<PromptClock>,
+    session_clock: Arc<SessionClock>,
+    session_id_provider: Arc<SessionIdProvider>,
     agent_dir_override: Option<PathBuf>,
     session_storage: Option<Arc<dyn SessionStorageFactory>>,
     env_snapshot: Option<Arc<Vec<(String, String)>>>,
@@ -76,6 +112,10 @@ impl SessionEnvironment {
             env: Arc::new(env),
             file_mutation_queue: FileMutationQueue::new(),
             app_config: Arc::default(),
+            executable_path: Arc::new(system_executable_path()),
+            prompt_clock: Arc::new(system_prompt_date),
+            session_clock: Arc::new(system_session_time),
+            session_id_provider: Arc::new(system_session_id),
             agent_dir_override: None,
             session_storage: None,
             env_snapshot: None,
@@ -137,6 +177,62 @@ impl SessionEnvironment {
 
     pub fn app_config(&self) -> &AppConfig {
         &self.app_config
+    }
+
+    pub fn with_executable_path(mut self, executable_path: io::Result<PathBuf>) -> Self {
+        self.executable_path = Arc::new(executable_path);
+        self
+    }
+
+    pub fn executable_path(&self) -> io::Result<PathBuf> {
+        match self.executable_path.as_ref() {
+            Ok(path) => Ok(path.clone()),
+            Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+        }
+    }
+
+    pub fn with_host_sources_from(mut self, template: &Self) -> Self {
+        self.executable_path = template.executable_path.clone();
+        self.prompt_clock = template.prompt_clock.clone();
+        self.session_clock = template.session_clock.clone();
+        self.session_id_provider = template.session_id_provider.clone();
+        self
+    }
+
+    pub fn with_prompt_clock(
+        mut self,
+        clock: impl Fn() -> DateTime<FixedOffset> + Send + Sync + 'static,
+    ) -> Self {
+        self.prompt_clock = Arc::new(clock);
+        self
+    }
+
+    pub fn prompt_date(&self) -> DateTime<FixedOffset> {
+        (self.prompt_clock)()
+    }
+
+    pub fn with_session_clock(
+        mut self,
+        clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
+    ) -> Self {
+        self.session_clock = Arc::new(clock);
+        self
+    }
+
+    pub fn with_session_id_provider(
+        mut self,
+        provider: impl Fn(SessionIdKind) -> Uuid + Send + Sync + 'static,
+    ) -> Self {
+        self.session_id_provider = Arc::new(provider);
+        self
+    }
+
+    pub(crate) fn session_time(&self) -> DateTime<Utc> {
+        (self.session_clock)()
+    }
+
+    pub(crate) fn session_id(&self, kind: SessionIdKind) -> Uuid {
+        (self.session_id_provider)(kind)
     }
 
     pub fn with_session_storage(mut self, factory: impl SessionStorageFactory + 'static) -> Self {

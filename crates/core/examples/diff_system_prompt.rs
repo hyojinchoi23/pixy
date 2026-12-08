@@ -3,9 +3,9 @@ use std::{path::PathBuf, process::ExitCode, sync::Arc};
 use parking_lot::Mutex;
 
 use pixy_core::{
-    config::{AppConfig, PackageAssets, PackageLayout},
+    config::{PackageAssets, PackageLayout, get_home_agent_dir},
     core::{
-        agent_session::{PromptResources, SessionTools, SessionToolsConfig},
+        agent_session::{PromptResources, ToolPreview, ToolPreviewConfig},
         resource_loader::{
             DefaultResourceLoader, DefaultResourceLoaderOptions, ResourceLoader,
             ResourceLoaderReloadOptions,
@@ -21,13 +21,8 @@ use serde_json::{Map, Value, json};
 
 fn run(sandbox: PathBuf, package_dir: PathBuf) -> Result<Value, String> {
     let home = sandbox.join("home");
-    let agent_dir = home.join(".pixy").join("agent");
-    let package_json = std::fs::read_to_string(package_dir.join("package.json"))
-        .map_err(|error| error.to_string())?;
-    let app_config =
-        AppConfig::from_package_json(&package_json).map_err(|error| error.to_string())?;
-    let environment =
-        SessionEnvironment::new(&sandbox, &home, |_| None).with_app_config(app_config);
+    let environment = SessionEnvironment::new(&sandbox, &home, |_| None);
+    let agent_dir = get_home_agent_dir(&environment);
     let settings = SettingsManager::create(
         &environment,
         Some(&agent_dir),
@@ -50,9 +45,12 @@ fn run(sandbox: PathBuf, package_dir: PathBuf) -> Result<Value, String> {
         .map_err(|error| error.to_string())?
         .block_on(loader.reload(ResourceLoaderReloadOptions::default()))
         .map_err(|error| error.to_string())?;
-    let assets = PackageAssets::new(PackageLayout::Node(&package_dir), &environment)
-        .map_err(|error| error.to_string())?;
-    let session = SessionTools::new(SessionToolsConfig {
+    let assets = PackageAssets::new(
+        PackageLayout::Executable(&package_dir.join("pixy")),
+        &environment,
+    )
+    .map_err(|error| error.to_string())?;
+    let session = ToolPreview::new(ToolPreviewConfig {
         cwd: sandbox.to_string_lossy().into_owned(),
         docs: PromptDocsPaths {
             readme: assets.readme_path().to_string_lossy().into_owned(),
@@ -99,7 +97,7 @@ fn run(sandbox: PathBuf, package_dir: PathBuf) -> Result<Value, String> {
         })
         .collect();
     Ok(json!({
-        "systemPrompt": session.system_prompt().map_err(|error| error.to_string())?,
+        "systemPrompt": session.system_prompt(environment.prompt_date()).map_err(|error| error.to_string())?,
         "tools": tools,
     }))
 }

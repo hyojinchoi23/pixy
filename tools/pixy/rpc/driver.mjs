@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { usesDefaultPreamble } from "../diff/system-prompt/product-prompt.mjs";
+import { usesDefaultPreamble } from "./product-prompt.mjs";
 import { reverseRpcRecord } from "./product-record.mjs";
 
 const mock = `http://127.0.0.1:${process.env.MOCK_LLM_PORT ?? 47431}`;
@@ -60,7 +60,7 @@ function interpolate(value, variables) {
 	return whole ? saved(whole[1]) : value.replace(/\{\{([^{}]+)\}\}/g, (_, key) => String(saved(key)));
 }
 
-function configure(caseRoot, agentDir, scenario, headers) {
+function configure(caseRoot, agentDir, scenario, headers, pixy) {
 	for (const [path, content] of Object.entries(scenario.files ?? {})) {
 		const target = resolve(caseRoot, path);
 		const relativePath = relative(caseRoot, target);
@@ -85,7 +85,11 @@ function configure(caseRoot, agentDir, scenario, headers) {
 	} } };
 	mkdirSync(agentDir, { recursive: true });
 	writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(models, null, 2)}\n`);
-	writeFileSync(join(agentDir, "settings.json"), `${JSON.stringify({ transport: "sse" }, null, 2)}\n`);
+	const settings = { transport: "sse" };
+	if (pixy) {
+		settings.toolMode = "direct";
+	}
+	writeFileSync(join(agentDir, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`);
 }
 
 function deadlineSignal(deadline) {
@@ -182,7 +186,7 @@ async function run(scenarioPath, out, command, pixy) {
 		const home = join(caseRoot, "home");
 		agentDir = join(home, ".pixy", "agent");
 		mkdirSync(work);
-		configure(caseRoot, agentDir, scenario, headers);
+		configure(caseRoot, agentDir, scenario, headers, pixy);
 		deadlineSignal(deadline);
 		const [executable, ...args] = resolveCommand(command);
 		const childArgs = [...args, "--mode", "rpc", "--model", "mock/mock-1", ...(scenario.args ?? [])];

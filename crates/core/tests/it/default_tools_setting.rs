@@ -1,11 +1,16 @@
-use pixy_core::core::{
-    agent_session::{PromptResources, SessionTools, SessionToolsConfig},
-    sdk::{NoTools, ToolSelectionOptions, resolve_tool_selection},
-    session_environment::SessionEnvironment,
-    settings_manager::SettingsManager,
-    system_prompt::PromptDocsPaths,
-    tools::ToolsOptions,
+use pixy_core::{
+    core::{
+        agent_session::{PromptResources, ToolPreview, ToolPreviewConfig},
+        sdk::{NoTools, ToolSelectionOptions, resolve_tool_selection},
+        session_environment::SessionEnvironment,
+        settings_manager::{SettingsManager, shell_mode_tool},
+        system_prompt::PromptDocsPaths,
+        tools::{ToolName, ToolsOptions},
+    },
+    utils::{platform::HostPlatform, shell::ShellContext},
 };
+
+use crate::utils::shell_support::{FakeProbe, environment};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -16,10 +21,10 @@ fn strings(values: &[&str]) -> Vec<String> {
 fn create_session(
     default_tools: &[&str],
     options: ToolSelectionOptions,
-) -> Result<SessionTools, String> {
+) -> Result<ToolPreview, String> {
     let settings = SettingsManager::in_memory(
         &SessionEnvironment::new("/", "/", |_| None),
-        json!({"defaultTools": default_tools})
+        json!({"toolMode": "codemode", "defaultTools": default_tools})
             .as_object()
             .unwrap()
             .clone(),
@@ -27,7 +32,7 @@ fn create_session(
     );
     let selection =
         resolve_tool_selection(&settings, &options).map_err(|error| error.to_string())?;
-    Ok(SessionTools::new(SessionToolsConfig {
+    Ok(ToolPreview::new(ToolPreviewConfig {
         cwd: "/work/project".to_owned(),
         docs: PromptDocsPaths::default(),
         resources: PromptResources::default(),
@@ -38,7 +43,7 @@ fn create_session(
     }))
 }
 
-fn sorted_tool_names(session: &SessionTools) -> Vec<String> {
+fn sorted_tool_names(session: &ToolPreview) -> Vec<String> {
     let mut names: Vec<String> = session
         .get_all_tools()
         .into_iter()
@@ -62,11 +67,14 @@ fn uses_the_configured_list_as_the_initial_built_in_selection() {
             "ls",
             "powershell",
             "read",
+            "webfetch",
             "write"
         ])
     );
     assert_eq!(session.get_active_tool_names(), strings(&["grep", "find"]));
-    let prompt = session.system_prompt().unwrap();
+    let prompt = session
+        .system_prompt(chrono::DateTime::UNIX_EPOCH.fixed_offset())
+        .unwrap();
     assert!(prompt.contains("- grep:"));
     assert!(!prompt.contains("- read:"));
 }
@@ -83,7 +91,9 @@ fn can_select_powershell_instead_of_bash() {
         session.get_active_tool_names(),
         strings(&["read", "powershell", "edit", "write"])
     );
-    let prompt = session.system_prompt().unwrap();
+    let prompt = session
+        .system_prompt(chrono::DateTime::UNIX_EPOCH.fixed_offset())
+        .unwrap();
     assert!(prompt.contains("- powershell: Execute PowerShell commands"));
     assert!(!prompt.contains("- bash:"));
 }
@@ -163,6 +173,7 @@ fn applies_through_service_based_session_creation() {
             "ls",
             "powershell",
             "read",
+            "webfetch",
             "write"
         ])
     );
@@ -172,7 +183,7 @@ fn applies_through_service_based_session_creation() {
 #[test]
 fn applies_plus_and_minus_modifiers_to_the_default_selection() {
     let session = create_session(
-        &["+grep"],
+        &["+powershell"],
         ToolSelectionOptions {
             tools: Some(strings(&["-write", "+ls"])),
             ..ToolSelectionOptions::default()
@@ -182,7 +193,16 @@ fn applies_plus_and_minus_modifiers_to_the_default_selection() {
 
     assert_eq!(
         session.get_active_tool_names(),
-        strings(&["read", "bash", "edit", "grep", "ls"])
+        strings(&[
+            "read",
+            "bash",
+            "edit",
+            "grep",
+            "find",
+            "webfetch",
+            "powershell",
+            "ls"
+        ])
     );
 }
 
@@ -204,7 +224,9 @@ fn keeps_set_active_tools_by_name_order_stable_for_active_tools() {
         session.get_active_tool_names(),
         strings(&["read", "write", "grep"])
     );
-    let prompt = session.system_prompt().unwrap();
+    let prompt = session
+        .system_prompt(chrono::DateTime::UNIX_EPOCH.fixed_offset())
+        .unwrap();
     assert!(prompt.contains("- grep:"));
     assert!(!prompt.contains("- bash:"));
 }
@@ -223,4 +245,47 @@ fn matches_wildcard_allowlists_against_registered_tool_names() {
 
     assert_eq!(session.get_active_tool_names(), strings(&["read", "find"]));
     assert_eq!(sorted_tool_names(&session), strings(&["find", "read"]));
+}
+
+#[test]
+fn shell_mode_tool_is_powershell_only_on_windows_without_a_bash() {
+    let git_bash = "C:\\Program Files\\Git\\bin\\bash.exe";
+    let custom = "D:\\tools\\bash.exe";
+    let env = environment(&[("ProgramFiles", "C:\\Program Files")]);
+    let with_git_bash = FakeProbe::only(&[git_bash]);
+    let with_custom = FakeProbe::only(&[custom]);
+    let without_bash = FakeProbe::only(&[]);
+    for (platform, probe, shell_path, expected) in [
+        (HostPlatform::Win32, &with_git_bash, None, ToolName::Bash),
+        (
+            HostPlatform::Win32,
+            &without_bash,
+            None,
+            ToolName::Powershell,
+        ),
+        (
+            HostPlatform::Win32,
+            &with_custom,
+            Some(custom),
+            ToolName::Bash,
+        ),
+        (
+            HostPlatform::Win32,
+            &with_git_bash,
+            Some(custom),
+            ToolName::Powershell,
+        ),
+        (HostPlatform::Linux, &without_bash, None, ToolName::Bash),
+    ] {
+        let context = ShellContext {
+            platform,
+            environment: &env,
+            probe,
+        };
+        assert_eq!(
+            shell_mode_tool(&context, shell_path),
+            expected,
+            "{platform:?} {shell_path:?}"
+        );
+    }
 }

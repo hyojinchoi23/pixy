@@ -9,7 +9,7 @@ use std::{path::PathBuf, sync::Arc};
 use futures::future::BoxFuture;
 use indexmap::IndexMap;
 use pixy_agent::types::{
-    AgentToolResult, AsyncCallback, PrepareArguments, ToolExecution, ToolExecutionMode,
+    AgentTool, AgentToolResult, AsyncCallback, PrepareArguments, ToolExecution, ToolExecutionMode,
 };
 use pixy_ai::types::{AssistantMessage, InputContent, InputModality, Model, ThinkingLevel, Tool};
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,7 @@ use crate::core::{
     messages::AgentMessage, model_registry::ProviderConfigInput, provider_composer::ModelProvider,
     session_manager::SessionEntry,
 };
+use crate::extensions::mcp::tools::McpRegistration;
 
 pub struct LoopRequest {
     pub agent: pixy_agent::Agent,
@@ -169,6 +170,7 @@ pub struct ToolNamespace {
 pub type ExtensionToolExecute =
     AsyncCallback<(ToolExecution, ExtensionToolContext), ExtensionResult<AgentToolResult>>;
 pub type PrepareLoadout = Arc<dyn Fn(&ToolLoadout) -> Option<ToolLoadoutChanges> + Send + Sync>;
+pub type DescribeLoadout = Arc<dyn Fn(&ToolLoadout) -> String + Send + Sync>;
 pub type ReachesTools = Arc<dyn Fn(&Map<String, Value>) -> ToolReach + Send + Sync>;
 
 pub enum ToolReach {
@@ -181,6 +183,7 @@ pub struct ToolLoadout {
     pub declared: Vec<Arc<ToolDefinition>>,
     pub callable: Vec<Arc<ToolDefinition>>,
     pub registered: Vec<Arc<ToolDefinition>>,
+    pub codemode: crate::core::agent_session::tool_loadout::CodemodeLoadout,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -195,6 +198,7 @@ pub struct ToolOptions {
     pub prompt_guidelines: Vec<String>,
     pub output_schema: Option<Value>,
     pub exposure: ToolExposure,
+    pub inline_in_direct_codemode: bool,
     pub namespace: Option<ToolNamespace>,
     pub annotations: Option<ToolAnnotations>,
     pub default_active: Option<bool>,
@@ -202,6 +206,7 @@ pub struct ToolOptions {
     pub prepare_arguments: Option<PrepareArguments>,
     pub reaches_tools: Option<ReachesTools>,
     pub prepare_loadout: Option<PrepareLoadout>,
+    pub describe_loadout: Option<DescribeLoadout>,
     pub renderers: ToolRenderers,
 }
 
@@ -209,8 +214,21 @@ pub struct ToolOptions {
 pub struct ToolDefinition {
     pub declaration: Arc<Tool>,
     pub label: String,
+    mcp_identity: Option<McpToolIdentity>,
     pub execute: ExtensionToolExecute,
     pub options: ToolOptions,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpToolIdentity {
+    Tool { server: String, tool: String },
+    Resource { server_argument: &'static str },
+}
+
+#[derive(Clone)]
+pub struct CallableTool {
+    pub tool: Arc<AgentTool>,
+    pub mcp_identity: Option<McpToolIdentity>,
 }
 
 impl ToolDefinition {
@@ -218,9 +236,26 @@ impl ToolDefinition {
         Self {
             declaration: Arc::new(declaration),
             label: label.into(),
+            mcp_identity: None,
             execute,
             options: ToolOptions::default(),
         }
+    }
+
+    pub(crate) fn new_mcp(
+        declaration: Tool,
+        label: impl Into<String>,
+        execute: ExtensionToolExecute,
+        registration: McpRegistration,
+    ) -> Self {
+        Self {
+            mcp_identity: Some(registration.into_identity()),
+            ..Self::new(declaration, label, execute)
+        }
+    }
+
+    pub fn mcp_identity(&self) -> Option<&McpToolIdentity> {
+        self.mcp_identity.as_ref()
     }
 
     pub fn name(&self) -> &str {

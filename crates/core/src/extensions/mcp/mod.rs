@@ -45,10 +45,11 @@ use self::{
 };
 use crate::{
     core::{
+        agent_session::tool_loadout::{ExtensionToolLoadoutRequest, mcp_resource_exposure},
         auth_storage::AuthStorageContext,
         extensions::{
-            ExtensionAPI, ExtensionContext, NotificationLevel, ToolDefinition, ToolExposure,
-            ToolNamespace,
+            ExtensionAPI, ExtensionContext, McpToolIdentity, NotificationLevel, ToolDefinition,
+            ToolExposure, ToolNamespace,
         },
         mcp_servers::{mcp_config_exposure, mcp_config_tool_exposure, validate_mcp_server_config},
         session_environment::SessionEnvironment,
@@ -168,7 +169,7 @@ pub(crate) struct ExtState {
     pub server_log: Option<Arc<McpServerLog>>,
     pub session: AbortController,
     pub tokens_at_sign_in: Vec<(McpServerConnection, String)>,
-    pub tool_owners: HashMap<String, String>,
+    pub tool_owners: HashMap<String, McpToolIdentity>,
     pub server_tools: HashMap<String, HashSet<String>>,
     pub definitions: HashMap<String, Arc<ToolDefinition>>,
     pub resource_tools_exposure: Option<McpExposure>,
@@ -203,6 +204,12 @@ impl Ext {
     }
 
     pub(crate) fn emit_change(&self) {
+        let _ = self.extension_api.set_mcp_server_names(
+            self.servers()
+                .iter()
+                .map(|server| server.name.clone())
+                .collect(),
+        );
         let listeners: Vec<Listener> = self
             .listeners
             .lock()
@@ -404,13 +411,16 @@ impl Ext {
             .collect();
         let mut definitions = Vec::new();
         for tool in &tools {
-            let owner = format!("{server}\0{}", tool.name);
+            let owner = McpToolIdentity::Tool {
+                server: server.clone(),
+                tool: tool.name.clone(),
+            };
             let name = {
                 let mut state = self.state.lock();
                 let name = {
                     let is_taken = |candidate: &str| {
                         let existing = state.tool_owners.get(candidate);
-                        existing.is_some_and(|existing| *existing != owner)
+                        existing.is_some_and(|existing| existing != &owner)
                             || current.contains(candidate)
                             || plain.iter().position(|name| name == candidate)
                                 != plain.iter().rposition(|name| name == candidate)
@@ -538,14 +548,7 @@ impl Ext {
             .iter()
             .map(|server| exposure_of(&server.entry()))
             .collect();
-        let next = [
-            McpExposure::Direct,
-            McpExposure::Codemode,
-            McpExposure::Deferred,
-        ]
-        .into_iter()
-        .find(|candidate| exposures.contains(candidate))
-        .unwrap_or(McpExposure::Hidden);
+        let next = mcp_resource_exposure(&exposures);
         let previous = self.state.lock().resource_tools_exposure;
         if previous == Some(next) || (previous.is_none() && next == McpExposure::Hidden) {
             return;
@@ -553,7 +556,6 @@ impl Ext {
         let Some(environment) = self.state.lock().environment.clone() else {
             return;
         };
-        let was_direct = previous == Some(McpExposure::Direct);
         self.state.lock().resource_tools_exposure = Some(next);
         let ext = self.clone();
         let definitions = create_mcp_resource_tool_definitions(McpResourceToolOptions {
@@ -561,21 +563,19 @@ impl Ext {
             servers: Arc::new(move || ext.resource_servers()),
             save_output: default_saver(&environment),
         });
-        let names: HashSet<String> = definitions
+        let names = definitions
             .iter()
             .map(|definition| definition.name().to_owned())
             .collect();
         for definition in definitions {
             let _ = self.extension_api.register_tool(definition);
         }
-        if was_direct && let Ok(active) = self.extension_api.get_active_tools() {
-            let _ = self.extension_api.set_active_tools(
-                active
-                    .into_iter()
-                    .filter(|name| !names.contains(name))
-                    .collect(),
-            );
-        }
+        let _ = self.extension_api.tool_loadout(
+            ExtensionToolLoadoutRequest::McpResourceExposureChanged {
+                previous,
+                tools: names,
+            },
+        );
     }
 }
 

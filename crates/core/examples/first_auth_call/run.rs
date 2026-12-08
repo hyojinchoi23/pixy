@@ -144,6 +144,7 @@ async fn call(args: Args, out: &mut impl Write) -> Result<(), &'static str> {
             messages: vec![Message::User(Arc::new(UserMessage {
                 content: Content::Text(args.prompt),
                 timestamp: now_ms(),
+                host_context: false,
             }))],
         },
         options,

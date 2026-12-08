@@ -124,3 +124,15 @@ test("system-prompt reverses only the generated preamble, docs, and environment 
 		rmSync(path);
 	}
 });
+
+test("system-prompt comparison excludes Pixy's date section after cwd", (t) => {
+	const sandbox = mkdtempSync(fileURLToPath(new URL(".prompt-test-", import.meta.url)));
+	t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+	const cwd = "\n\n<cwd>\n/work\n</cwd>";
+	const environment = "\n\n<environment>\nDate: 2026-12-08 (UTC+09:00)\n</environment>";
+	const section = "\n\n<custom>\nKeep this\n</custom>";
+	const expected = { systemPrompt: piPrompt + cwd + section };
+	const actual = { systemPrompt: pixyPrompt + cwd + environment + section };
+	assert.deepEqual(comparePrompt(expected, actual, { sandbox }), []);
+	assert.match(comparePrompt(expected, { systemPrompt: pixyPrompt + cwd + environment }, { sandbox })[0], /systemPrompt/);
+});

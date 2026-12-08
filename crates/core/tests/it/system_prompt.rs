@@ -4,8 +4,9 @@ use pixy_core::core::{
     skills::Skill,
     source_info::{SyntheticSourceOptions, create_synthetic_source_info},
     system_prompt::{
-        BuildSystemPromptOptions, ContextFile, PromptDocsPaths, build_system_prompt,
-        build_system_prompt_sections, diff_system_prompt_sections,
+        BuildSystemPromptOptions, ContextFile, InvalidSystemPromptSectionName, PromptDocsPaths,
+        SystemPromptSections, build_system_prompt as render_prompt,
+        build_system_prompt_sections as render_prompt_sections, diff_system_prompt_sections,
     },
 };
 use pixy_identity::{PROMPT_DOCUMENTATION_READING, PROMPT_DOCUMENTATION_TITLE, PROMPT_HARNESS};
@@ -57,6 +58,18 @@ fn with_tools(selected: &[&str]) -> BuildSystemPromptOptions {
         selected_tools: Some(strings(selected)),
         ..base(CWD)
     }
+}
+
+fn build_system_prompt(
+    options: BuildSystemPromptOptions,
+) -> Result<String, InvalidSystemPromptSectionName> {
+    render_prompt(options, chrono::DateTime::UNIX_EPOCH.fixed_offset())
+}
+
+fn build_system_prompt_sections(
+    options: BuildSystemPromptOptions,
+) -> Result<SystemPromptSections, InvalidSystemPromptSectionName> {
+    render_prompt_sections(options, chrono::DateTime::UNIX_EPOCH.fixed_offset())
 }
 
 #[test]
@@ -116,7 +129,7 @@ fn preserves_user_preamble_and_addendum_verbatim() {
     .unwrap();
 
     assert_eq!(
-        prompt,
+        prompt.split_once("\n\n<environment>\n").unwrap().0,
         format!("{preamble}\n\n<addendum>\n{addendum}\n</addendum>\n\n<cwd>\n{CWD}\n</cwd>")
     );
 }
@@ -359,16 +372,14 @@ fn rejects_invalid_and_reserved_custom_section_names() {
 }
 
 #[test]
-fn appends_custom_sections_after_cwd_and_skips_empty_ones() {
+fn appends_custom_sections_after_environment_and_skips_empty_ones() {
     let prompt = build_system_prompt(BuildSystemPromptOptions {
         sections: pairs(&[("mcp-servers", "servers"), ("empty", "")]),
         ..with_tools(&[])
     })
     .unwrap();
 
-    assert!(
-        prompt.ends_with("<cwd>\n/work/project\n</cwd>\n\n<mcp-servers>\nservers\n</mcp-servers>")
-    );
+    assert!(prompt.ends_with("</environment>\n\n<mcp-servers>\nservers\n</mcp-servers>"));
     assert!(!prompt.contains("<empty>"));
 }
 

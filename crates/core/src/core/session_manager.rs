@@ -40,7 +40,6 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
-    time::SystemTime,
 };
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -57,14 +56,16 @@ use crate::utils::{
 };
 
 use super::{
+    host_context::host_context_snapshot,
     messages::{AgentMessage, current_system_message, nonempty, timestamp_ms},
-    session_environment::SessionEnvironment,
+    session_environment::{SessionEnvironment, SessionIdKind, system_session_time},
 };
 
 use context::{compact_path, follow_path, project_path, validate_context_edit};
 use file::{
     append_to_file, default_session_dir_path, discovery_dir, jsonl_paths, load_file, matches_cwd,
-    most_recent, normalize_input, read_header, write_entries,
+    migrate_session_entries_with, most_recent, normalize_input, read_file, read_header,
+    repair_missing_newline, write_entries,
 };
 
 pub const CURRENT_SESSION_VERSION: u32 = 3;
@@ -90,6 +91,8 @@ pub enum SessionError {
     HeaderScanLimit(PathBuf),
     #[error("Entry {0} not found")]
     EntryNotFound(String),
+    #[error("Could not generate a unique session entry ID")]
+    EntryIdExhausted,
     #[error("Entry {0} is not on the active branch")]
     EntryNotOnBranch(String),
     #[error("Entry {0} does not contribute editable model content")]
@@ -159,6 +162,9 @@ pub trait SessionStorage: Send {
     fn get_entries(&self) -> Vec<SessionEntry>;
     fn get_tree(&self) -> Vec<SessionTreeNode>;
     fn get_entry_count(&self) -> usize;
+    fn session_time(&self) -> DateTime<Utc> {
+        system_session_time()
+    }
     fn branch(&mut self, from_id: &str) -> SessionResult<()>;
     fn reset_leaf(&mut self);
     fn create_branched_session(&mut self, leaf_id: &str) -> SessionResult<Option<PathBuf>>;
@@ -242,6 +248,7 @@ pub trait SessionStorage: Send {
             "systemMessage",
             current_system_message(&messages),
         );
+        insert_option(&mut data, "hostContext", host_context_snapshot(&messages));
         self.append_record("compaction", data, AppendParent::Current)
             .map(entry_id)
     }
@@ -608,7 +615,9 @@ impl SessionManager {
     ) -> SessionResult<Self> {
         let mut session = Self::blank(environment, environment.cwd(), None, false)?;
         if entries.iter().any(|entry| entry["type"] == "session") {
-            migrate_session_entries(&mut entries);
+            migrate_session_entries_with(&mut entries, || {
+                environment.session_id(SessionIdKind::Entry)
+            })?;
         } else {
             session.new_session(options)?;
             entries.splice(..0, session.state.entries.drain(..));
@@ -630,9 +639,9 @@ impl SessionManager {
             let header = match read_header(&path) {
                 Ok(header) => header,
                 Err(SessionError::HeaderScanLimit(_)) => {
-                    let entries = load_file(&path)?;
-                    let header = entries.first().cloned();
-                    preloaded = Some(entries);
+                    let loaded = read_file(&path)?;
+                    let header = loaded.0.first().cloned();
+                    preloaded = Some(loaded);
                     header
                 }
                 Err(error) => return Err(error),
@@ -714,13 +723,13 @@ impl SessionManager {
     fn load_session_file(
         &mut self,
         path: PathBuf,
-        preloaded: Option<Vec<FileEntry>>,
+        preloaded: Option<(Vec<FileEntry>, bool)>,
     ) -> SessionResult<()> {
         match fs::metadata(&path) {
             Ok(stats) => {
-                let mut entries = match preloaded {
-                    Some(entries) => entries,
-                    None => load_file(&path)?,
+                let (mut entries, unterminated) = match preloaded {
+                    Some(loaded) => loaded,
+                    None => read_file(&path)?,
                 };
                 if entries.is_empty() {
                     if stats.len() > 0 {
@@ -729,12 +738,21 @@ impl SessionManager {
                             path,
                         });
                     }
-                    entries.push(make_header(&self.cwd, NewSessionOptions::default())?);
+                    entries.push(make_header(
+                        &self.environment,
+                        &self.cwd,
+                        NewSessionOptions::default(),
+                    )?);
                     if self.persist {
                         write_entries(&path, &entries, false)?;
                     }
-                } else if migrate_session_entries(&mut entries) && self.persist {
+                } else if migrate_session_entries_with(&mut entries, || {
+                    self.environment.session_id(SessionIdKind::Entry)
+                })? && self.persist
+                {
                     write_entries(&path, &entries, false)?;
+                } else if unterminated {
+                    repair_missing_newline(&path)?;
                 }
                 self.state = SessionState::from_entries(entries, true);
             }
@@ -773,7 +791,7 @@ impl SessionStorage for SessionManager {
     }
 
     fn new_session(&mut self, options: NewSessionOptions) -> SessionResult<Option<PathBuf>> {
-        let header = make_header(&self.cwd, options)?;
+        let header = make_header(&self.environment, &self.cwd, options)?;
         if self.persist {
             self.session_file = Some(self.session_dir.join(session_file_name(&header)));
         }
@@ -799,6 +817,10 @@ impl SessionStorage for SessionManager {
 
     fn get_session_id(&self) -> &str {
         &self.state.id
+    }
+
+    fn session_time(&self) -> DateTime<Utc> {
+        self.environment.session_time()
     }
 
     fn get_session_file(&self) -> Option<&Path> {
@@ -936,6 +958,7 @@ impl SessionStorage for SessionManager {
             return Err(SessionError::EntryNotFound(leaf_id.into()));
         }
         let header = make_header(
+            &self.environment,
             &self.cwd,
             NewSessionOptions {
                 id: None,
@@ -984,7 +1007,10 @@ impl SessionStorage for SessionManager {
             if !ids.contains_key(target) {
                 continue;
             }
-            let id = generate_id(|id| ids.contains_key(id));
+            let id = generate_id(
+                || self.environment.session_id(SessionIdKind::Entry),
+                |id| ids.contains_key(id),
+            )?;
             let entry = json!({
                 "type": "label", "id": id, "parentId": parent_id, "timestamp": timestamp,
                 "targetId": target, "label": label,
@@ -1021,8 +1047,11 @@ impl SessionStorage for SessionManager {
             AppendParent::Entry(id) if self.get_entry(id).is_some() => Some(id),
             AppendParent::Entry(id) => return Err(SessionError::EntryNotFound(id.into())),
         };
-        let id = generate_id(|id| self.state.by_id.contains_key(id));
-        let timestamp = now();
+        let id = generate_id(
+            || self.environment.session_id(SessionIdKind::Entry),
+            |id| self.state.by_id.contains_key(id),
+        )?;
+        let timestamp = format_session_time(self.session_time());
         let mut record = fields([("type", json!(kind))]);
         let base = fields([
             ("id", json!(id)),
@@ -1103,23 +1132,30 @@ fn session_name(entry: &Value) -> Option<&str> {
         .filter(|name| !name.is_empty())
 }
 
-fn now() -> String {
-    DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Millis, true)
+pub(super) fn format_session_time(time: DateTime<Utc>) -> String {
+    time.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-fn make_header(cwd: &Path, options: NewSessionOptions) -> SessionResult<SessionHeader> {
+fn make_header(
+    environment: &SessionEnvironment,
+    cwd: &Path,
+    options: NewSessionOptions,
+) -> SessionResult<SessionHeader> {
     let id = match options.id {
         Some(id) => {
             assert_valid_session_id(&id)?;
             id
         }
-        None => Uuid::now_v7().to_string(),
+        None => environment.session_id(SessionIdKind::Header).to_string(),
     };
     let mut header = fields([
         ("type", json!("session")),
         ("version", json!(CURRENT_SESSION_VERSION)),
         ("id", json!(id)),
-        ("timestamp", json!(now())),
+        (
+            "timestamp",
+            json!(format_session_time(environment.session_time())),
+        ),
         ("cwd", json!(cwd.to_string_lossy())),
     ]);
     insert_option(
@@ -1141,13 +1177,23 @@ fn session_file_name(header: &SessionHeader) -> String {
     format!("{timestamp}_{id}.jsonl")
 }
 
-fn generate_id(contains: impl Fn(&str) -> bool) -> String {
-    for _ in 0..100 {
-        let id = Uuid::new_v4().simple().to_string();
+fn generate_id(
+    next_id: impl Fn() -> Uuid,
+    contains: impl Fn(&str) -> bool,
+) -> SessionResult<String> {
+    const ATTEMPTS_PER_FORMAT: usize = 100;
+    for _ in 0..ATTEMPTS_PER_FORMAT {
+        let id = next_id().simple().to_string();
         let short = &id[..8];
         if !contains(short) {
-            return short.to_owned();
+            return Ok(short.to_owned());
         }
     }
-    Uuid::new_v4().to_string()
+    for _ in 0..ATTEMPTS_PER_FORMAT {
+        let id = next_id().to_string();
+        if !contains(&id) {
+            return Ok(id);
+        }
+    }
+    Err(SessionError::EntryIdExhausted)
 }

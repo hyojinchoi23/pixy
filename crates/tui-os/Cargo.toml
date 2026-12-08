@@ -27,5 +27,5 @@ windows-sys = { version = "0.61", features = [
 libc = "0.2"
 tempfile = "3"
 
-[lints.clippy]
-all = { level = "warn", priority = -1 }
+[lints]
+workspace = true

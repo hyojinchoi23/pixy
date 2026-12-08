@@ -9,10 +9,9 @@ import piNameExceptions from "./pi-name-exceptions.json" with { type: "json" };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 execFileSync(process.execPath, [join(root, "tools", "pixy", "identity", "generate.mjs"), "--check"], { stdio: "inherit" });
-const scanRoots = [join(root, "crates"), join(root, "rust")];
+const cratesRoot = join(root, "crates");
 const allow = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "allow.json"), "utf8"));
 
-const GENERATED_BRIDGE_FILES = new Set(["lib.rs", "utf16.rs", "wire.rs", "build.rs"]);
 const ALLOWED_LINE_COMMENT = /^\s*\/\/\s*(INFALLIBLE|SAFETY):/;
 const ALLOWED_SAFETY = /^\s*\/\/\s*SAFETY:/;
 const SESSION_STATE_STATIC =
@@ -45,13 +44,9 @@ function rel(path) {
 	return relative(root, path).split(sep).join("/");
 }
 
-function isBridgeCrate(crateDir) {
-	return existsSync(join(crateDir, "rust-anything.json")) && existsSync(join(crateDir, "src", "port.rs"));
-}
-
 function crateDirOf(file) {
 	let dir = dirname(file);
-	while (scanRoots.some((base) => dir.startsWith(base) && dir !== base)) {
+	while (dir.startsWith(cratesRoot + sep)) {
 		if (existsSync(join(dir, "Cargo.toml"))) return dir;
 		dir = dirname(dir);
 	}
@@ -63,8 +58,6 @@ function isHandWritten(file) {
 	const crateDir = crateDirOf(file);
 	if (!crateDir) return false;
 	const local = rel(file).slice(rel(crateDir).length + 1);
-	if (rel(crateDir) === "rust/app") return local.startsWith("src/units/");
-	if (isBridgeCrate(crateDir)) return local === "src/port.rs";
 	return local.startsWith("src/") || local.startsWith("tests/");
 }
 
@@ -94,7 +87,8 @@ if (!dispatch.error && [0, 1].includes(dispatch.status) && dispatch.stdout?.trim
 	report(join(root, dispatchManifest), 1, "dispatch", `문자열 분기 검사 실행 실패 (${detail})`);
 }
 
-for (const file of scanRoots.flatMap((base) => walk(base)).filter(isHandWritten)) {
+const crateFiles = walk(cratesRoot);
+for (const file of crateFiles.filter(isHandWritten)) {
 	const lines = readFileSync(file, "utf8").split(/\r?\n/);
 	const path = rel(file);
 	let inBlock = false;
@@ -131,7 +125,7 @@ for (const file of scanRoots.flatMap((base) => walk(base)).filter(isHandWritten)
 	});
 }
 
-for (const file of scanRoots.flatMap((base) => walk(base)).filter((f) => f.endsWith("Cargo.toml"))) {
+for (const file of crateFiles.filter((f) => f.endsWith("Cargo.toml"))) {
 	const text = readFileSync(file, "utf8");
 	if (/^\s*rquickjs\s*=/m.test(text) && !allow.quickjsCrates.includes(rel(dirname(file)))) {
 		report(file, 1, "P6 엔진 경계", "rquickjs 의존은 엔진 crate에만 둔다");
@@ -149,16 +143,15 @@ for (const file of walk(join(root, "tools")).filter((f) => /\.[cm]?js$/.test(f))
 {
 	const versionOf = (manifest) => JSON.parse(execFileSync("cargo", ["metadata", "--offline", "--no-deps", "--format-version", "1", "--manifest-path", join(root, manifest)], { cwd: root, encoding: "utf8" })).packages.find((pkg) => pkg.manifest_path === join(root, manifest))?.version;
 	const identityVersion = versionOf("crates/identity/Cargo.toml");
-	const appVersion = versionOf("rust/app/Cargo.toml");
+	const appVersion = versionOf("crates/app/Cargo.toml");
 	if (!identityVersion || identityVersion !== appVersion) {
-		report(join(root, "rust/app/Cargo.toml"), 1, "pixy-version", `rust/app 버전(${appVersion})이 Pixy 버전 원천 crates/identity(${identityVersion})와 같아야 한다(ADR-075)`);
+		report(join(root, "crates/app/Cargo.toml"), 1, "pixy-version", `pixy 버전(${appVersion})이 Pixy 버전 원천 crates/identity(${identityVersion})와 같아야 한다(ADR-075)`);
 	}
 }
 
 const rootClippy = join(root, "clippy.toml");
-const appClippy = join(root, "rust", "clippy.toml");
-if (!existsSync(rootClippy) || !existsSync(appClippy) || readFileSync(rootClippy, "utf8") !== readFileSync(appClippy, "utf8")) {
-	report(appClippy, 1, "clippy-sync", "clippy.toml과 rust/clippy.toml이 같은 내용이어야 한다");
+if (!existsSync(rootClippy)) {
+	report(rootClippy, 1, "clippy-config", "작업 공간의 금지 API 설정이 없다");
 }
 
 const inCi = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
@@ -193,7 +186,15 @@ if (!inCi) {
 
 if (violations.length > 0) {
 	console.error(violations.join("\n"));
-	console.error(`\n${violations.length} violation(s). 규칙: rust/RULES.md, 예외·기준 목록: tools/pixy/checks/{allow,pi-name-exceptions,pi-name-baseline,dispatch-baseline}.json`);
+	console.error(`\n${violations.length} violation(s). 규칙: AGENTS.md, 예외·기준 목록: tools/pixy/checks/{allow,pi-name-exceptions,pi-name-baseline,dispatch-baseline}.json`);
 	process.exit(1);
 }
+const tests = ["tools/pixy/app-replay/*.test.mjs"];
+if (existsSync(join(root, "tools", "pixy", "cache"))) tests.unshift("tools/pixy/cache/*.test.mjs");
+if (process.platform === "win32") {
+	console.log("Skipping E5/E2 harness tests on Windows.");
+} else if (existsSync(join(root, "tools", "pixy", "e5"))) {
+	tests.unshift("tools/pixy/e5/*.test.mjs");
+}
+execFileSync(process.execPath, ["--test", ...tests], { cwd: root, stdio: "inherit" });
 console.log("codebase checks passed");
