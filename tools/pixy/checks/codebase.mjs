@@ -132,10 +132,23 @@ for (const file of crateFiles.filter((f) => f.endsWith("Cargo.toml"))) {
 	}
 }
 
+const publishExcluded = readFileSync(join(root, "tools", "pixy", "publish-exclude.txt"), "utf8")
+	.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+const isPublishExcluded = (path) => publishExcluded.some((entry) => path === entry || path.startsWith(`${entry}/`));
+const RELATIVE_IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["'](\.{1,2}\/[^"']+)["']/g;
+
 for (const file of walk(join(root, "tools")).filter((f) => /\.[cm]?js$/.test(f))) {
+	const published = !isPublishExcluded(rel(file));
 	readFileSync(file, "utf8").split(/\r?\n/).forEach((text, index) => {
 		if (/\bimport\.meta\.main\b/.test(text)) {
 			report(file, index + 1, "Node 버전 의존", "Node 24.2 미만에서 undefined인 진입점 판정이다. tools/pixy/is-main.mjs의 isMain(import.meta.url)을 쓴다");
+		}
+		if (!published) return;
+		for (const [, specifier] of text.matchAll(RELATIVE_IMPORT)) {
+			const target = rel(resolve(dirname(file), specifier));
+			if (isPublishExcluded(target)) {
+				report(file, index + 1, "공개 경계", `공개 트리에 없는 ${target}을 가져온다. 함께 쓰는 모듈은 publish-exclude.txt 밖에 둔다(ADR-041)`);
+			}
 		}
 	});
 }
@@ -193,8 +206,9 @@ const tests = ["tools/pixy/app-replay/*.test.mjs"];
 if (existsSync(join(root, "tools", "pixy", "cache"))) tests.unshift("tools/pixy/cache/*.test.mjs");
 if (process.platform === "win32") {
 	console.log("Skipping E5/E2 harness tests on Windows.");
-} else if (existsSync(join(root, "tools", "pixy", "e5"))) {
-	tests.unshift("tools/pixy/e5/*.test.mjs");
+} else {
+	tests.unshift("tools/pixy/process-tree.test.mjs");
+	if (existsSync(join(root, "tools", "pixy", "e5"))) tests.unshift("tools/pixy/e5/*.test.mjs");
 }
 execFileSync(process.execPath, ["--test", ...tests], { cwd: root, stdio: "inherit" });
 console.log("codebase checks passed");

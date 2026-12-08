@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMockServer } from '../../mock-llm/server.mjs';
-import { trackProcessTree, waitForClose } from '../e5/process-tree.mjs';
+import { trackProcessTree, waitForClose } from '../process-tree.mjs';
 
 const [binary, ...extra] = process.argv.slice(2);
 if (!binary || extra.length) {

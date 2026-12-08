@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { trackProcessTree, waitForClose } from "../e5/process-tree.mjs";
+import { trackProcessTree, waitForClose } from "../process-tree.mjs";
 import { usesDefaultPreamble } from "./product-prompt.mjs";
 import { reverseRpcRecord } from "./product-record.mjs";
 import { scenarioArgs } from "./product-args.mjs";
