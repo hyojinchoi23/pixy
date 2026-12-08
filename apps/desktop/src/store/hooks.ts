@@ -53,6 +53,10 @@ export function useUiRequests(session: string): readonly UiRequest[] {
   return useKey(keys.requests(session), (store) => store.requests(session))
 }
 
+export function useAnswerLocked(session: string): boolean {
+  return useKey(keys.answer(session), (store) => store.answerLocked(session))
+}
+
 export function useSessionLinks(): ReadonlyMap<string, string> {
   return useKey(keys.routes, (store) => store.links)
 }

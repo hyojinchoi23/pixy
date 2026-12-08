@@ -15,6 +15,7 @@ export const keys = {
   routes: "routes",
   unread: "unread",
   requests: (session: string) => `requests:${session}`,
+  answer: (session: string) => `answer:${session}`,
   sent: (session: string) => `sent:${session}`,
   queue: (session: string) => `queue:${session}`,
   transcript: (session: string) => `transcript:${session}`,
@@ -41,6 +42,12 @@ export const NO_META: SessionMeta = {
   ended: null,
 }
 
+type PendingAnswer = {
+  key: ConversationKey
+  requestId: string
+  phase: "sending" | "resolved-before-response" | "waiting-for-resolution"
+}
+
 export class SessionState {
   readonly transcript: Transcript
   turn: TurnStatus = IDLE
@@ -50,6 +57,7 @@ export class SessionState {
   queue = EMPTY_QUEUE
   sent = 0
   draft = ""
+  private readonly pendingAnswers = new Map<string, PendingAnswer>()
   modelRead = 0
   lastSeq = 0
   private statusCursor = 0
@@ -81,6 +89,7 @@ export class SessionState {
     this.lock(this.lastSeq)
     this.clearView()
     this.draft = ""
+    this.clearPendingAnswers()
     this.statusCursor = 0
     this.setTurn(IDLE)
     this.setNeeds(0)
@@ -177,6 +186,10 @@ export class SessionState {
     this.setQueue(snapshot.queue)
     const requests = [...new Map(snapshot.requests.map((request) => [request.id, request])).values()]
     this.setRequests(requests)
+    const requestIds = new Set(requests.map(({ id }) => id))
+    for (const id of this.pendingAnswers.keys()) {
+      if (!requestIds.has(id)) this.resolveAnswer(snapshot.key, id)
+    }
     this.setNeeds(requests.length)
     if (field(snapshot.state, "isStreaming") === true) this.setTurn({ kind: "working", startedAt: null })
     else this.finishTurn(true)
@@ -209,6 +222,7 @@ export class SessionState {
     if (this.meta.ended === "closed") return
     this.attached = false
     if (reason === "closed") this.draft = ""
+    this.clearPendingAnswers()
     this.lock()
     this.overflowSettlement = null
     this.replayThrough = 0
@@ -264,6 +278,7 @@ export class SessionState {
       case "extension_ui_resolved": {
         const id = resolvedRequest(body)
         if (id === null) break
+        this.resolveAnswer(key, id)
         if (this.viewing) {
           const requests = this.requests.filter((request) => request.id !== id)
           if (requests.length === this.requests.length) break
@@ -285,6 +300,47 @@ export class SessionState {
   private setRequests(requests: readonly UiRequest[]): void {
     this.requests = requests
     this.changed.add(keys.requests(this.id))
+  }
+
+  get answerLocked(): boolean {
+    return this.pendingAnswers.size > 0
+  }
+
+  startAnswer(key: ConversationKey, requestId: string): PendingAnswer {
+    const answer: PendingAnswer = {
+      key, requestId,
+      phase: this.requests.some(({ id }) => id === requestId) ? "sending" : "resolved-before-response",
+    }
+    if (!this.answerLocked) this.changed.add(keys.answer(this.id))
+    this.pendingAnswers.set(requestId, answer)
+    return answer
+  }
+
+  finishAnswer(answer: PendingAnswer, outcome: "accepted" | "rejected" | "already-resolved"): void {
+    if (this.pendingAnswers.get(answer.requestId) !== answer) return
+    if (outcome !== "rejected" && answer.phase === "sending") {
+      answer.phase = "waiting-for-resolution"
+      return
+    }
+    this.removePendingAnswer(answer.requestId)
+  }
+
+  private resolveAnswer(key: ConversationKey, requestId: string): void {
+    const answer = this.pendingAnswers.get(requestId)
+    if (answer === undefined || !sameKey(key, answer.key)) return
+    if (answer.phase === "waiting-for-resolution") this.removePendingAnswer(requestId)
+    else answer.phase = "resolved-before-response"
+  }
+
+  private removePendingAnswer(requestId: string): void {
+    this.pendingAnswers.delete(requestId)
+    if (!this.answerLocked) this.changed.add(keys.answer(this.id))
+  }
+
+  private clearPendingAnswers(): void {
+    if (!this.answerLocked) return
+    this.pendingAnswers.clear()
+    this.changed.add(keys.answer(this.id))
   }
 
   private setNeeds(count: number): void {

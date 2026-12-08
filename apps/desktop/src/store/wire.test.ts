@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
-  bridgeError, changedConversation, contentText, contextUsage, conversationKey, editDiff, liveUiRequest, modelInfo, originEvent,
+  bridgeError, changedConversation, contentText, contextUsage, conversationKey, editDiff, isAlreadyResolved, liveUiRequest, modelInfo, originEvent,
   promptQueue, readResponse, readSnapshot, replacementMessages, resolvedRequest, sessionSettings, sessionStateChange, snapshotUiRequest, staleConversation,
 } from "./wire"
 import * as fixtures from "./wireFixtures"
@@ -45,11 +45,23 @@ describe("serve v2 wire fixtures", () => {
   ] as const)("normalizes live and pending %s requests to the same card", (method, payload) => {
     const body = method === "confirm" ? fixtures.confirmRequest("q1", payload.title) : fixtures.liveRequest("q1", method, payload)
     const live = liveUiRequest(session, key, body)
-    expect(live).toMatchObject({ session, key, id: "q1", method, ...payload, expiresAt: null })
+    expect(live).toMatchObject({ session, key, id: "q1", method, ...payload, expiresAt: null, requestedAt: null })
     expect(snapshotUiRequest(session, key, fixtures.pendingRequest(key, "q1", method, payload))).toEqual(live)
     expect(snapshotUiRequest(session, key, body)).toBeNull()
     const other = { ...key, generation: 2 }
     expect(snapshotUiRequest(session, key, fixtures.pendingRequest(other, "q1", method, payload))).toBeNull()
+  })
+
+  it("decodes the host request time from live events and snapshot entries", () => {
+    const requestedAt = 1_700_000_000_000
+    const expiresAt = requestedAt + 60_000
+    const payload = { title: "Pick", options: ["a", "b"] }
+    const body = fixtures.liveRequest("q1", "select", payload, requestedAt)
+    const pending = fixtures.pendingRequest(key, "q1", "select", payload, expiresAt, requestedAt)
+    const snapshot = fixtures.snapshotReply(key, 27, [], {}, null, fixtures.emptyQueue(), [pending])
+
+    expect.soft(liveUiRequest(session, key, body)).toMatchObject({ requestedAt, expiresAt: null })
+    expect(readSnapshot(session, snapshot).requests).toMatchObject([{ requestedAt, expiresAt }])
   })
 
   it("decodes only the history replacement events that serve emits", () => {
@@ -106,5 +118,13 @@ describe("serve v2 wire fixtures", () => {
       expect(item).toEqual({ kind: "event", session, seq: 28, body })
       expect(originEvent(item)).toBeNull()
     }
+  })
+
+  it("recognizes an already-resolved question by its wire error code", () => {
+    const error = bridgeError(fixtures.alreadyResolved("q1"))
+    expect(isAlreadyResolved(error)).toBe(true)
+    expect(isAlreadyResolved(new Error(error.message))).toBe(false)
+    expect(isAlreadyResolved(bridgeError(fixtures.staleError(key)))).toBe(false)
+    expect(isAlreadyResolved(null)).toBe(false)
   })
 })

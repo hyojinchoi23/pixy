@@ -123,11 +123,13 @@ function ConversationComposer({
     return () => observer.disconnect()
   }, [draft, multiline])
 
+  const empty = draft.trim() === ""
+
   const send = (mode: PromptMode) => {
-    const message = draft.trim()
-    if (message === "" || disabled || expected === null) return
+    if (empty || disabled || expected === null) return
     const revision = store.commandRevision(session, expected)
     if (revision === null) return
+    const message = draft.trim()
     editDraft("")
     setNotice(null)
     store.sendPrompt(session, expected, message, mode).then(
@@ -167,7 +169,10 @@ function ConversationComposer({
     else send(event.metaKey || event.ctrlKey ? "steer" : "follow_up")
   }
 
-  const empty = draft.trim() === ""
+  const sendLabel = working ? "Queue" : "Send"
+  const hint = working
+    ? `Enter queues the message for after this turn. ${MODIFIER_NAME} Enter steers this turn. Shift Enter adds a new line.`
+    : "Enter sends the message. Shift Enter adds a new line."
 
   return (
     <div data-slot="composer" className="flex min-w-0 flex-col gap-2">
@@ -189,11 +194,7 @@ function ConversationComposer({
               <Hints hints={working ? WORKING_HINTS : IDLE_HINTS} />
             </span>
           )}
-          <span id={hintId} className="sr-only">
-            {working
-              ? `Enter queues the message for after this turn. ${MODIFIER_NAME} Enter steers this turn. Shift Enter adds a new line.`
-              : "Enter sends the message. Shift Enter adds a new line."}
-          </span>
+          <span id={hintId} className="sr-only">{hint}</span>
           <textarea
             ref={field}
             rows={1}
@@ -232,14 +233,14 @@ function ConversationComposer({
                   data-composer-button="send"
                   size="icon-sm"
                   className="ms-2 rounded-full [grid-area:send]"
-                  aria-label={working ? "Queue" : "Send"}
+                  aria-label={sendLabel}
                   disabled={empty || disabled}
                   onClick={() => send(working ? "follow_up" : "prompt")}
                 >
                   <ArrowUpIcon />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{working ? "Queue for after this turn" : "Send"}</TooltipContent>
+              <TooltipContent>{working ? "Queue for after this turn" : sendLabel}</TooltipContent>
             </Tooltip>
           )}
         </div>

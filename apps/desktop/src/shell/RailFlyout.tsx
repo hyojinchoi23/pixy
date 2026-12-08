@@ -57,7 +57,7 @@ export function RailFlyout({
         </PopoverTrigger>
         <TooltipContent side="right">{title}</TooltipContent>
       </Tooltip>
-      <PopoverContent side="right" align="start" sideOffset={12} alignOffset={-47} className="w-75 p-0 pb-1.5 shadow-lg">
+      <PopoverContent side="right" align="start" sideOffset={12} alignOffset={-47} className="w-75 p-0 pb-1.5">
         <h2 className="px-2.5 pt-2 pb-1 font-mono text-[11px] leading-4 font-medium tracking-[0.06em] text-muted-foreground uppercase">{title}</h2>
         {children}
       </PopoverContent>

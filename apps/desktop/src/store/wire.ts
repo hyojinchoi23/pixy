@@ -113,8 +113,13 @@ export function staleConversation(error: unknown): { current: ConversationKey | 
   return { current: conversationKey(field(field(error, "data"), "current")) }
 }
 
+export function isAlreadyResolved(error: unknown): boolean {
+  return field(error, "code") === "already_resolved"
+}
+
 function uiRequest(
-  session: string, key: ConversationKey, id: string | null, kind: unknown, payload: unknown, expiresAt: number | null,
+  session: string, key: ConversationKey, id: string | null, kind: unknown, payload: unknown,
+  timing: Pick<UiRequest, "requestedAt" | "expiresAt">,
 ): UiRequest | null {
   const method = DIALOG_METHODS.find((candidate) => candidate === kind)
   if (id === null || method === undefined) return null
@@ -128,18 +133,22 @@ function uiRequest(
     options: list(field(payload, "options")).filter((option): option is string => typeof option === "string"),
     placeholder: text(field(payload, "placeholder")),
     prefill: text(field(payload, "prefill")),
-    expiresAt,
+    ...timing,
   }
 }
 
 export function liveUiRequest(session: string, key: ConversationKey, body: Json): UiRequest | null {
   if (body.type !== "extension_ui_request") return null
-  return uiRequest(session, key, text(body.id), body.method, body, null)
+  return uiRequest(session, key, text(body.id), body.method, body, {
+    requestedAt: num(body.requestedAt), expiresAt: null,
+  })
 }
 
 export function snapshotUiRequest(session: string, key: ConversationKey, item: unknown): UiRequest | null {
   if (!sameKey(key, conversationKey(field(item, "key")))) return null
-  return uiRequest(session, key, text(field(item, "requestId")), field(item, "method"), field(item, "payload"), num(field(item, "expiresAt")))
+  return uiRequest(session, key, text(field(item, "requestId")), field(item, "method"), field(item, "payload"), {
+    requestedAt: num(field(item, "requestedAt")), expiresAt: num(field(item, "expiresAt")),
+  })
 }
 
 export function resolvedRequest(body: Json): string | null {

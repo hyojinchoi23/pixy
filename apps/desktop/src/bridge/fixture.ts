@@ -1,7 +1,7 @@
 import { PendingItems } from "@/store/pendingItems"
 import { field, isObject, type Json } from "@/store/wire"
 import {
-  assistant, measuredItems, messageEnd, messageStart, messageUpdate, sessionReply, settledEvent,
+  assistant, liveRequest, measuredItems, messageEnd, messageStart, messageUpdate, sessionReply, settledEvent,
   storedSession, textContent, toolCall, toolEnd, toolResult, toolStart, toolUpdate, userMessage,
 } from "@/store/wireFixtures"
 import { FakeConversation } from "./fakeConversation"
@@ -41,6 +41,12 @@ const DEMO_EVENTS = [
   messageEnd(DEMO_ASSISTANT),
   settledEvent(),
 ]
+const WAITING_SESSION = "demo-waiting"
+const WAITING_WORK = "/tmp/pixy-ui-fixture/pixy"
+const WAITING_USER = userMessage("Refresh the Codex OAuth token before it expires, then push the fix.", 1)
+const WAITING_REPLY = assistant(textContent("The refresh now runs 5 minutes before expiry, and the two auth tests pass. The fix is committed on codex-oauth; pushing it needs your answer."), "toolUse")
+const WAITING_MESSAGES = [WAITING_USER, WAITING_REPLY]
+
 const DEMO_STORED = {
   ...storedSession(`${AGENT_DIR}/sessions/demo.jsonl`, DEMO_WORK, DEMO_USER.content[0].text, "demo-conversation"),
   messageCount: DEMO_MESSAGES.length,
@@ -80,6 +86,16 @@ export class FixtureBridge implements PixyBridge {
     for (const event of DEMO_EVENTS) hosted.keep(event)
     hosted.messages = [...DEMO_MESSAGES]
     this.hosted.set(DEMO_SESSION, hosted)
+    const waiting = new FakeConversation(WAITING_SESSION, WAITING_WORK, "demo-waiting-conversation", `${AGENT_DIR}/sessions/demo-waiting.jsonl`, {
+      model: DEMO_MODEL, sessionName: "Wire Codex OAuth refresh",
+    })
+    for (const event of [
+      { type: "agent_start" }, messageStart(WAITING_USER), messageEnd(WAITING_USER), messageStart(WAITING_REPLY), messageEnd(WAITING_REPLY),
+      liveRequest("demo-push", "select", { title: "Push codex-oauth to origin?", options: ["Push", "Not yet"] }, Date.now() - 12 * 60_000),
+      liveRequest("demo-summary", "input", { title: "What should the handoff summary say?" }),
+    ]) waiting.keep(event)
+    waiting.messages = [...WAITING_MESSAGES]
+    this.hosted.set(WAITING_SESSION, waiting)
   }
 
   get demoSession(): string {
@@ -180,6 +196,9 @@ export class FixtureBridge implements PixyBridge {
     const result = hosted.answer(kind, fields, (item) => this.emit([item]), [DEMO_MODEL])
     if (kind === "prompt" && field(result.data, "disposition") === "started") {
       this.schedule(hosted, fields.message)
+    }
+    if (session === WAITING_SESSION && kind === "extension_ui_response" && hosted.summary.pendingUiRequestCount === 0) {
+      this.publish(session, settledEvent())
     }
     return result
   }

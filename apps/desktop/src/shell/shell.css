@@ -1,11 +1,9 @@
 :root,
 [data-theme="light"] {
-  --needs: #e0a200;
   --panel: var(--card);
 }
 
 [data-theme="dark"] {
-  --needs: #f0b44c;
   --panel: var(--sidebar);
 }
 

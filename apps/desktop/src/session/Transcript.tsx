@@ -1,7 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type MouseEvent, type WheelEvent } from "react"
 import { cn } from "@/lib/utils"
-import { useSentCount, useSessionMeta, useStore, useTranscriptIds, useTurnStatus } from "@/store"
+import { useSentCount, useSessionMeta, useStore, useTranscriptIds, useTurnStatus, useUiRequests } from "@/store"
 import { viewId } from "@/store/wire"
 import { Reply, UserMessage } from "./Messages"
 import { RowMemoryProvider } from "./rowMemory"
@@ -45,15 +45,20 @@ function atEnd(element: HTMLElement): boolean {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= AT_END_WITHIN
 }
 
-export function Transcript({ session }: { session: string }): JSX.Element {
+type TranscriptProps = { session: string }
+
+export function Transcript({ session }: TranscriptProps): JSX.Element {
   const key = useSessionMeta(session, (meta) => meta.key)
   return <TranscriptContent key={viewId(session, key)} session={session} />
 }
 
-function TranscriptContent({ session }: { session: string }): JSX.Element {
+function TranscriptContent({ session }: TranscriptProps): JSX.Element {
   const store = useStore()
   const ids = useTranscriptIds(session)
   const turn = useTurnStatus(session)
+  const pending = useUiRequests(session)
+  const loaded = useSessionMeta(session, (meta) => meta.loaded)
+  const question = loaded ? pending[0] : undefined
   const sent = useSentCount(session)
   const lastSent = useRef(sent)
   const lastReply = useItemValue(session, ids[ids.length - 1] ?? null, isReply)
@@ -67,8 +72,8 @@ function TranscriptContent({ session }: { session: string }): JSX.Element {
   const holding = useRef(0)
 
   const { rows, sticky, settled } = useMemo(
-    () => buildRows({ ids, item: (id) => store.message(session, id), turn, opened, durations }),
-    [store, session, ids, turn, opened, durations, lastReply],
+    () => buildRows({ ids, item: (id) => store.message(session, id), turn, question, opened, durations }),
+    [store, session, ids, turn, question, opened, durations, lastReply],
   )
 
   useEffect(() => {
@@ -103,10 +108,8 @@ function TranscriptContent({ session }: { session: string }): JSX.Element {
   }, [])
 
   useLayoutEffect(() => {
-    if (lastSent.current !== sent) {
-      lastSent.current = sent
-      pinned.current = true
-    }
+    if (lastSent.current !== sent) pinned.current = true
+    lastSent.current = sent
     scrollToEnd()
   })
 
@@ -121,7 +124,8 @@ function TranscriptContent({ session }: { session: string }): JSX.Element {
 
   const follow = useCallback(() => {
     const element = scroller.current
-    if (element !== null && holding.current === 0) pinned.current = atEnd(element)
+    if (element === null || holding.current !== 0) return
+    pinned.current = atEnd(element)
   }, [])
 
   const release = useCallback((event: WheelEvent<HTMLElement>) => {
@@ -160,21 +164,23 @@ function TranscriptContent({ session }: { session: string }): JSX.Element {
         onWheel={release}
         className="min-h-0 flex-1 scroll-pt-12 overflow-y-auto px-6 [overflow-anchor:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
-        <div ref={content} className="relative mx-auto flow-root w-full max-w-180" style={{ height: virtualizer.getTotalSize() }} onClickCapture={holdStill}>
-          {virtualizer.getVirtualItems().map((item) => {
-            const pinnedHead = stuck.current && item.index === sticky
-            return (
-              <div
-                key={item.key}
-                ref={virtualizer.measureElement}
-                data-index={item.index}
-                className={cn("left-0 w-full", pinnedHead ? "sticky top-0 z-10 mt-6" : "absolute top-0")}
-                style={pinnedHead ? undefined : { transform: `translateY(${item.start}px)` }}
-              >
-                <TranscriptRow session={session} row={rows[item.index]} onToggle={toggle} />
-              </div>
-            )
-          })}
+        <div ref={content} className="mx-auto w-full max-w-180">
+          <div className="relative flow-root" style={{ height: virtualizer.getTotalSize() }} onClickCapture={holdStill}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const pinnedHead = stuck.current && item.index === sticky
+              return (
+                <div
+                  key={item.key}
+                  ref={virtualizer.measureElement}
+                  data-index={item.index}
+                  className={cn("left-0 w-full", pinnedHead ? "sticky top-0 z-10 mt-6 shadow-raised" : "absolute top-0")}
+                  style={pinnedHead ? undefined : { transform: `translateY(${item.start}px)` }}
+                >
+                  <TranscriptRow session={session} row={rows[item.index]} onToggle={toggle} />
+                </div>
+              )
+            })}
+          </div>
         </div>
       </div>
     </RowMemoryProvider>

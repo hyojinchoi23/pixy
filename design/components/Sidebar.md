@@ -33,7 +33,7 @@ The open session is `isActive` (`sidebar-accent` fill, medium weight).
 
 ## Collapsed behavior
 
-- Bell and pulse open a flyout beside the rail with that section's sessions (`popover`, `border-strong`, `elevation-3`). Clicking outside closes it.
+- Bell and pulse open a flyout beside the rail with that section's sessions (`popover`, `border-strong`, `elevation-2`). Clicking a session opens it and closes the flyout; clicking outside closes it.
 - Search and Workspaces open the strip.
 
 ## Narrow windows

@@ -649,7 +649,12 @@ fn normalize(value: &mut Value, ids: &[(&str, &str)], paths: &[PathPlaceholder<'
             for (name, value) in fields {
                 if matches!(
                     name.as_str(),
-                    "timestamp" | "expiresAt" | "created" | "modified" | "durationMs"
+                    "timestamp"
+                        | "expiresAt"
+                        | "requestedAt"
+                        | "created"
+                        | "modified"
+                        | "durationMs"
                 ) && value.is_number()
                 {
                     *value = json!(1);

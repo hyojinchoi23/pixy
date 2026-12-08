@@ -1,4 +1,4 @@
-import type { TranscriptItem, TurnStatus } from "@/store"
+import type { TranscriptItem, TurnStatus, UiRequest } from "@/store"
 
 export type Gap = 0 | 16 | 32
 
@@ -11,6 +11,7 @@ type HeadDraft = {
   key: string
   turn: string
   working: boolean
+  waitingFor: Pick<UiRequest, "requestedAt"> | undefined
   startedAt: number | null
   durationMs: number | null
   tools: number
@@ -32,6 +33,7 @@ export type RowInput = {
   ids: readonly string[]
   item: (id: string) => TranscriptItem | undefined
   turn: TurnStatus
+  question?: HeadDraft["waitingFor"]
   opened: ReadonlySet<string>
   durations: ReadonlyMap<string, number>
 }
@@ -87,8 +89,9 @@ function withEdges(drafts: readonly Draft[]): Row[] {
   })
 }
 
-export function buildRows({ ids, item, turn, opened, durations }: RowInput): RowModel {
+export function buildRows({ ids, item, turn, question, opened, durations }: RowInput): RowModel {
   const groups = groupByTurn(ids, item)
+  if (groups.length === 0 && question !== undefined) groups.push({ key: "", user: null, members: [] })
   const drafts: Draft[] = []
   let sticky = -1
   let settled: string | null = null
@@ -100,19 +103,21 @@ export function buildRows({ ids, item, turn, opened, durations }: RowInput): Row
     const last = group.members[group.members.length - 1] ?? null
     const reply = last !== null && isReply(item(last)) ? last : null
     const working = isLast && turn.kind === "working" && reply === null
+    const waitingFor = isLast ? question : undefined
     const startedAt = working ? turn.startedAt : null
-    if (group.members.length === 0 && !working) return
+    if (group.members.length === 0 && !working && waitingFor === undefined) return
     if (isLast && turn.kind === "done") settled = group.key
     const steps = reply === null ? group.members : group.members.slice(0, -1)
     const durationMs = isLast && turn.kind === "done" ? turn.durationMs : durations.get(group.key) ?? null
     const open = reply === null || opened.has(group.key)
-    if (working || steps.length > 0 || reply !== null || durationMs !== null) {
+    if (working || waitingFor !== undefined || steps.length > 0 || reply !== null || durationMs !== null) {
       if (working) sticky = drafts.length
       drafts.push({
         kind: "head",
         key: `head:${group.key}`,
         turn: group.key,
         working,
+        waitingFor,
         startedAt,
         durationMs,
         tools: group.members.filter((id) => item(id)?.kind === "tool").length,

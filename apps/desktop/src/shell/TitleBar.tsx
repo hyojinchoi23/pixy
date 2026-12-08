@@ -1,7 +1,6 @@
 import type { ComponentProps } from "react"
 import { EllipsisIcon, PanelLeftIcon, PanelRightIcon } from "lucide-react"
 import type { WindowControls } from "@/bridge"
-import { LiveDot } from "@/components/pixy/live-dot"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -13,13 +12,14 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import type { Layout } from "./layout"
-import { FOCUS_RING } from "./rows"
+import { FOCUS_RING, StatusDot } from "./rows"
+import type { SessionStatus } from "./sidebar-model"
 import { useMaximized, WindowButtons } from "./WindowButtons"
 
 export const SIDEBAR_ID = "pixy-sidebar"
 export const PANEL_ID = "pixy-side-panel"
 
-export type TitleBarTitle = { open: boolean; workspace: string | null; name: string; running: boolean }
+export type TitleBarTitle = { open: boolean; workspace: string | null; name: string; status: Exclude<SessionStatus, "unreadDone"> }
 
 function BarButton({ label, className, children, ...props }: ComponentProps<typeof Button> & { label: string }) {
   return (
@@ -123,7 +123,7 @@ export function TitleBar({
           !panelColumn && "border-r-transparent",
         )}
       >
-        {title.running && <LiveDot />}
+        <StatusDot status={title.status} needsLabel="Waiting for you" />
         {title.workspace !== null && !narrow && (
           <>
             <span data-tauri-drag-region className={cn(TITLE_TEXT, "shrink-0 text-muted-foreground")}>

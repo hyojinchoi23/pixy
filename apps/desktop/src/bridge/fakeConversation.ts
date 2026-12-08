@@ -209,11 +209,14 @@ export class FakeConversation {
         this.state = { ...this.state, thinkingLevel: body.level }
         break
       case "extension_ui_request": {
-        const { type: _, id, method, ...payload } = body
+        const { type: _, id, method, requestedAt, ...payload } = body
         if (typeof id === "string" && typeof method === "string" && ["select", "confirm", "input", "editor"].includes(method)) {
           const timeout = num(payload.timeout)
           const expiresAt = timeout !== null && timeout > 0 ? Date.now() + timeout : undefined
-          this.requests.set(id, pendingRequest(this.key, id, method, payload, expiresAt))
+          this.requests.set(id, {
+            ...pendingRequest(this.key, id, method, payload, expiresAt),
+            ...(requestedAt === undefined ? {} : { requestedAt }),
+          })
         }
         break
       }

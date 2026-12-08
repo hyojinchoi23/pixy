@@ -227,7 +227,7 @@ Files referenced here live in [`design/`](design/README.md). Read the component 
 - **Controls are black and white.** Buttons, switches and checkboxes use `primary` (black) like shadcn's defaults. No accent color fills a control.
 - **Ink blue means "running".** `brand` is used only for running indicators (`LiveDot`, the Running badge), progress bars and the focus ring. Never for links, tab underlines, the logo or decoration. There is no other accent color.
 - **Color only for meaning.** `success` (green), `warning` (amber), `destructive` (red, also for destructive actions such as delete and stop).
-- **Square, flat, layered with ink shadows.** Every corner is `rounded.none`. Circles (`rounded.full`) are only for the Composer's attach, send and stop buttons, and avatars. Buttons, inputs and cards on the page are flat; floating layers get a `border-strong` frame and a hard shadow (see Elevation & Depth).
+- **Square, flat, layered with ink shadows.** Every corner is `rounded.none`. Circles (`rounded.full`) are only for the Composer's attach, send and stop buttons, and avatars. Buttons, inputs and cards on the page are flat. Floating layers get a hard ink shadow, and each level has its own frame: level 1 gray (`input`), levels 2 and 3 black (`border-strong`) (see Elevation & Depth).
 - **Mono for code, sans for people.** Headings, code, commands, paths, model ids and labels use IBM Plex Mono; text addressed to people uses IBM Plex Sans.
 - Light is the default theme. Dark swaps the same token names. Use token names, never raw color values.
 - The desktop app is not a full IDE. It is a window kept beside the editor in place of the TUI.
@@ -246,12 +246,13 @@ Files referenced here live in [`design/`](design/README.md). Read the component 
 - **Surfaces.** Page: `background`. Message bubbles, Composer, cards: `card`. Sidebar and side panel: `sidebar`. Floating layers: `popover`.
 - **Area hierarchy.** Light: title bar (black) → sidebar `#fafafa` → session `#ffffff`. Dark: title bar `#000000` → sidebar and side panel `#111111` → session `#1a1a1a` → bubbles and Composer `#232323`. In dark, the outside is darkest and each inner layer is lighter.
 - **Text.** Body: `foreground`. Descriptions, hints, times: `muted-foreground`.
-- **Lines.** Dividers and quiet borders: `border`. Frames of cards, menus and dialogs: `border-strong`. Input controls and the Composer: `input` (gray); black read too loud around the Composer, so it keeps the gray border and its ink shadow.
+- **Lines.** Dividers and quiet borders: `border`. Frames of cards and of level-2 and level-3 layers (menus, popovers, dialogs): `border-strong`. Input controls and level-1 layers (the Composer): `input` (gray).
 - **Fills.** Primary buttons and "on" controls: `primary` with `primary-foreground`. Secondary buttons: `secondary`. Hover and selected rows: `accent` (shadcn's accent is a hover gray, not a brand color).
 - **Focus.** `ring` equals `brand`. Every focusable element draws a 2px solid `brand` outline, offset 2px.
 - **Status.** Text, icons and borders: `success`, `warning`, `destructive`. Tinted backgrounds: `success-bg`, `warning-bg`, `destructive-bg`. Dark status colors match the brightness of Pi's default dark theme so they do not sink into dark surfaces. Never carry meaning by color alone; pair it with a word or an icon.
 - **Diff.** Added lines: `diff-add` background with a `success` `+`. Removed lines: `diff-remove` with a `destructive` `−`. The sign is always visible. Changed words within a line get `diff-add-strong` / `diff-remove-strong`. Diff line backgrounds are one step stronger than the status tint of the box that holds them.
-- **Your turn.** `needs` (amber) marks sessions waiting for you. It is not `warning`: it is a sidebar state, not a problem.
+- **Your turn.** `needs` (amber) marks sessions waiting for you: sidebar dots, the Needs you count, the square in question and permission card headers. It is not `warning`: it is a state, not a problem.
+- **Recommended.** The recommended option in a question card is the one place `success` green marks something other than a passed result: `success` text on `success-bg`.
 
 ## Typography
 
@@ -294,9 +295,9 @@ From top to bottom: the title bar, then three columns: the sidebar on the left, 
 ## Elevation & Depth
 
 - The only shadow is a hard ink offset to the bottom right with no blur. Higher layers sit further out and slightly darker.
-- `elevation-1` (3px, Tailwind `shadow-raised`): slightly raised within the page. Composer, floating toolbars, sticky headers over scrolled content.
-- `elevation-2` (4px, `shadow-md`): above content. Dropdown menus, popovers, selects, hover cards.
-- `elevation-3` (6px, `shadow-lg` and `shadow-xl`): modals over a scrim. Dialogs, sheets, the command palette, the rail's flyouts.
+- `elevation-1` (3px, Tailwind `shadow-raised`) with a gray `input` frame: slightly raised within the page. Composer, floating toolbars, sticky headers over scrolled content (a header has no frame, only its bottom divider).
+- `elevation-2` (4px, `shadow-md`) with a black `border-strong` frame: above content. Dropdown menus, popovers, selects, hover cards, the rail's flyouts, and the question and permission cards docked above the Composer.
+- `elevation-3` (6px, `shadow-lg` and `shadow-xl`) with a black `border-strong` frame: modals over a scrim. Dialogs, sheets, the command palette.
 - `shadow-xs` and `shadow-sm` are empty, so the shadows shadcn puts on buttons, inputs and cards do not appear.
 - At most two floating layers on screen at once. If a third is needed, make it a dialog.
 - Values (light / dark): `elevation-1` `3px 3px 0 0 rgba(20,20,20,.28)` / `rgba(0,0,0,.85)`; `elevation-2` `4px 4px 0 0 rgba(20,20,20,.30)` / `rgba(0,0,0,.88)`; `elevation-3` `6px 6px 0 0 rgba(20,20,20,.32)` / `rgba(0,0,0,.90)`.
@@ -333,10 +334,13 @@ Components come from shadcn/ui (new-york-v4) as-is, with only classes changed. S
 
 ### Desktop parts
 
-- **Sidebar** ([spec](design/components/Sidebar.md)). One strip: a 48px icon rail when collapsed, 308px when opened, with the icons in the same place. Opening adds labels and session lists; nothing is shown twice. Order: New session (dashed square), search, separator, Needs you (bell + amber count), Working (pulse + blue count), Workspaces (stacked folders, folder tree), Settings at the bottom. Collapsed, bell and pulse open a flyout list; search and Workspaces open the strip.
+- **Sidebar** ([spec](design/components/Sidebar.md)). One strip: a 48px icon rail when collapsed, 308px when opened, with the icons in the same place. Opening adds labels and session lists; nothing is shown twice. Order: New session (dashed square), search, separator, Needs you (bell + amber count), Working (pulse + blue count), Workspaces (stacked folders, folder tree), Settings at the bottom. Collapsed, bell and pulse open a flyout list (choosing a session opens it); search and Workspaces open the strip.
 - **Session status dots** (6px squares, right end of a row): blinking `brand` = the agent's turn is running; `needs` amber = your turn (approval or question); `foreground` black after the time = finished, not opened yet; none = idle.
 - **User message.** Gray fill (`accent`), no border, right-aligned. Agent replies have no background, left-aligned.
 - **Agent turn.** The header shows `StatusGlyph` + "Working" + elapsed time (m:ss) while working, then `Worked for 1m 12s ›` once the reply starts. A divider always sits right under the header; steps and the final reply both start 16px below it. Steps stay open and pile up while working; when the first character of the reply arrives they fold and the reply streams in under the divider. When done the steps stay folded; clicking the header opens them. 32px between the user message and the turn. While working, the header and divider stick to the top of the session column.
+- **Your turn.** When a session waits for you, its turn header shows an amber `needs` square, "Waiting for you" and how long it has waited. The request itself is docked right above the Composer, never in the scrolling transcript (Sphere's layout). QuestionCard and PermissionCard share one frame: black `border-strong`, `elevation-2`, 18px padding; header (`needs` square, mono 15px semibold title, position or kind on the right), then the request in 14px with one gray 12px line, the body, and a footer with a text button on the left, a `secondary` button and the `primary` button at the right end.
+  - **QuestionCard** ([spec](design/components/QuestionCard.md)). "Pixy asks", one question at a time with `1/2`. Option rows with a 20px square marker holding the keyboard number; picked turns `foreground` with a check and the row fills `accent`. "Recommended" in `success` on `success-bg`, picked from the start. A multiple-choice question adds a gray "Choose one or more" under it. The last row is a free-text answer. Footer: Don't answer · Back · Next or Send answers.
+  - **PermissionCard** ([spec](design/components/PermissionCard.md)). "Pixy needs permission" with what it widens (`network`, `write`, `unconfined`). What and why first, then the exact command in mono on `muted`. Footer: Deny (`destructive` text) · Allow for session · Allow once. Stopping the whole run is the Composer's stop button.
 - **StatusGlyph** ([spec](design/components/StatusGlyph.md)). Ported from Solid Glass (MIT). See Motion.
 - **ToolCall** ([spec](design/components/ToolCall.md)). "Quiet success": done keeps the tool icon with no mark; failed replaces the icon slot with a red X; running shimmers the tool name and arguments. No text badges. The right end holds the chevron.
 - **Composer** ([spec](design/components/Composer.md)). onIt's layout: one line by default (round attach · key hints · round send); when the draft wraps, the text takes the full width and the buttons drop to a second row. Below the box: permission, context ring with percent, and one model button joining model and thinking level with a middle dot (`gpt-6-luna · medium`, no chevron; one menu picks both). No workspace (the title bar shows it) and no diff count.
@@ -355,7 +359,7 @@ Components come from shadcn/ui (new-york-v4) as-is, with only classes changed. S
 
 - Taken from upstream unchanged except classes: Button, Badge, Card, Alert, Input, Textarea, Label, Checkbox, Switch, Select, Tabs, Separator, DropdownMenu, Dialog, Tooltip, Popover, Kbd, Collapsible, InputGroup, Sidebar, Sheet, Skeleton, ScrollArea, Message, Bubble, Marker, Spinner.
 - Class changes: Card and Dialog titles mono; Card, Dialog, menu, select and popover frames `border-strong`; Switch and Badge square; Badge mono uppercase; Tabs `line` underline `foreground`. Additions: Badge `success`, `warning`, `live`; Alert `success`, `warning`.
-- Pixy's own, composed from shadcn parts because shadcn has none: PixyLogo, LiveDot, ToolCall (Collapsible), Composer (InputGroup), StatusGlyph, Diff.
+- Pixy's own, composed from shadcn parts because shadcn has none: PixyLogo, LiveDot, ToolCall (Collapsible), Composer (InputGroup), StatusGlyph, Diff, QuestionCard and PermissionCard (Button).
 - In an app, theme with `design/shadcn/globals.css`. Unchanged shadcn components fetched with `npx shadcn add` already look like Pixy through the theme.
 
 ### Adding a component

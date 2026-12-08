@@ -1,0 +1,27 @@
+[data-slot="session-dock"] {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(100%, max(calc(100% - 6rem), var(--question-dock-floor, 100%)));
+  overflow-y: auto;
+}
+
+[data-slot="session-dock-content"] {
+  min-height: 0;
+}
+
+[data-slot="question-card"] {
+  min-height: var(--question-card-floor, 9.5rem);
+  max-height: 65dvh;
+}
+
+[data-slot="question-card-body"] {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+[data-slot="session-dock-content"] > [data-slot="composer"],
+[data-slot="question-card-footer"] {
+  flex-shrink: 0;
+}

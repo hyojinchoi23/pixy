@@ -8,6 +8,8 @@ The final desktop session window. Each state is a static HTML page (open it in a
 | 1440px, turn done: "Worked for 42s ›", steps folded | `session-1440-done.html` | `session-1440-done.png` |
 | 1440px, sidebar collapsed to the rail | `session-1440-rail.html` | `session-1440-rail.png` |
 | 1440px, rail flyout for Needs you | `session-1440-rail-needs.html` | `session-1440-rail-needs.png` |
+| 1440px, session waiting for a permission: PermissionCard above the composer | `session-1440-your-turn.html` | `session-1440-your-turn.png` |
+| 1440px, session with questions: QuestionCard above the composer | `session-1440-question.html` | `session-1440-question.png` |
 | 1440px, dark | `session-1440-dark.html` | `session-1440-dark.png` |
 | 480px, default (rail only) | `session-480.html` | `session-480.png` |
 | 480px, sidebar opened over the whole width | `session-480-sidebar.html` | `session-480-sidebar.png` |

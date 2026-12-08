@@ -32,6 +32,7 @@ export * from "@/components/pixy/tool-call"
 export * from "@/components/pixy/diff"
 export * from "@/components/pixy/composer"
 export * from "@/components/pixy/status-glyph"
+export * from "@/components/pixy/request-card"
 export {
   ArrowUpIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CircleCheckIcon, CircleXIcon, CopyIcon, EllipsisIcon,
   FileTextIcon, FolderIcon, GitBranchIcon, InfoIcon, MessageSquareIcon, PanelLeftIcon, PaperclipIcon, PlusIcon,

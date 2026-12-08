@@ -66,12 +66,13 @@ export const closedEvent = (exitCode: number) => ({ type: "host.session_closed",
 export const conversationChanged = (previous: ConversationKey, current: ConversationKey, sessionFile: string | null, reason: string) =>
   ({ type: "host.conversation_changed", previous, current, sessionFile, reason })
 
-export const liveRequest = (id: string, method: string, payload: Json) => ({ type: "extension_ui_request", id, method, ...payload })
-export const confirmRequest = (id: string, title: string, timing: { timeout?: number } = {}) =>
+export const liveRequest = (id: string, method: string, payload: Json, requestedAt?: number) =>
+  ({ type: "extension_ui_request", id, method, ...payload, ...(requestedAt === undefined ? {} : { requestedAt }) })
+export const confirmRequest = (id: string, title: string, timing: { timeout?: number; requestedAt?: number } = {}) =>
   liveRequest(id, "confirm", { title, message: "Answer to continue.", ...timing })
 
-export const pendingRequest = (key: ConversationKey, requestId: string, method: string, payload: Json, expiresAt?: number) =>
-  ({ key, requestId, method, payload, ...(expiresAt === undefined ? {} : { expiresAt }) })
+export const pendingRequest = (key: ConversationKey, requestId: string, method: string, payload: Json, expiresAt?: number, requestedAt?: number) =>
+  ({ key, requestId, method, payload, ...(expiresAt === undefined ? {} : { expiresAt }), ...(requestedAt === undefined ? {} : { requestedAt }) })
 
 export const resolutionEvent = (requestId: string, reason: string) => ({ type: "extension_ui_resolved", requestId, reason })
 

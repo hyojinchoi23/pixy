@@ -27,9 +27,9 @@ export function SideTip({ label, side, children }: { label: string; side: "right
   )
 }
 
-export function StatusDot({ status }: { status: SessionStatus }) {
+export function StatusDot({ status, needsLabel = "Needs you" }: { status: SessionStatus; needsLabel?: string }) {
   if (status === "working") return <LiveDot />
-  if (status === "needs") return <span data-slot="needs-dot" role="img" aria-label="Needs you" className="size-1.5 shrink-0 bg-(--needs)" />
+  if (status === "needs") return <span data-slot="needs-dot" role="img" aria-label={needsLabel} className="size-1.5 shrink-0 bg-(--needs)" />
   if (status === "unreadDone") return <span role="img" aria-label="Finished, unread" className="size-1.5 shrink-0 bg-foreground" />
   return null
 }

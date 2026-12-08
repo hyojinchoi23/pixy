@@ -28,14 +28,15 @@ import { useSystemTheme } from "./theme"
 
 const NO_SESSION = ""
 
-function useSelected(selected: string | null, stored: StoredSession | null): { cwd: string | null; title: TitleBarTitle } {
+function useSelected(selected: string | null, stored: StoredSession | null, waiting: boolean): { cwd: string | null; title: TitleBarTitle } {
   const session = selected ?? NO_SESSION
   const cwd = useSessionMeta(session, (meta) => meta.cwd)
   const turn = useTurnStatus(session)
   const asked = useFirstUserText(session)
-  if (selected === null) return { cwd: null, title: { open: false, workspace: null, name: "Pixy", running: false } }
+  if (selected === null) return { cwd: null, title: { open: false, workspace: null, name: "Pixy", status: "idle" } }
   const name = stored !== null ? storedTitle(stored) : firstLine(asked ?? "") || "New session"
-  return { cwd, title: { open: true, workspace: cwd === null ? null : workspaceName(cwd), name, running: turn.kind === "working" } }
+  const status = waiting ? "needs" : turn.kind === "working" ? "working" : "idle"
+  return { cwd, title: { open: true, workspace: cwd === null ? null : workspaceName(cwd), name, status } }
 }
 
 export function Shell({
@@ -72,7 +73,7 @@ export function Shell({
     }
     return null
   }, [model])
-  const { cwd, title } = useSelected(routing.selected, selectedStored)
+  const { cwd, title } = useSelected(routing.selected, selectedStored, routing.selected !== null && needsYou.has(routing.selected))
 
   const { platform } = windowControls
   const commandKey = platform === "macos" || (platform === "web" && /Mac/i.test(navigator.userAgent))

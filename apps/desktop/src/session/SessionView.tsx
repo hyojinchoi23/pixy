@@ -1,5 +1,5 @@
 import { CircleAlertIcon, UnplugIcon } from "lucide-react"
-import type { JSX } from "react"
+import { useRef, type JSX } from "react"
 import { LoadingSkeleton, SkeletonBlock } from "@/components/pixy/loading-skeleton"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -8,8 +8,9 @@ import { useSessionMeta, useStore, type SessionEnd } from "@/store"
 import { viewId } from "@/store/wire"
 import { Composer } from "./Composer"
 import { ConversationRenderCache } from "./Markdown"
+import { QuestionDock } from "./QuestionCard"
 import { Transcript } from "./Transcript"
-import { UiRequests } from "./UiRequests"
+import "./dock.css"
 
 const ENDED: Record<SessionEnd, string> = {
   closed: "This session was stopped. Open it again from the sidebar to continue.",
@@ -41,7 +42,9 @@ function MessagesSkeleton(): JSX.Element {
   )
 }
 
-function TranscriptPane({ session }: { session: string }): JSX.Element {
+type SessionProps = { session: string; onOpenPanel?: () => void }
+
+function TranscriptPane({ session }: Pick<SessionProps, "session">): JSX.Element {
   const store = useStore()
   const shown = useSessionMeta(session, (meta) => meta.hasTranscript || meta.ended !== null)
   const notice = useSessionMeta(session, (meta) => {
@@ -71,15 +74,16 @@ function TranscriptPane({ session }: { session: string }): JSX.Element {
   )
 }
 
-function Session({ session, onOpenPanel }: { session: string; onOpenPanel?: () => void }): JSX.Element {
+function Session({ session, onOpenPanel }: SessionProps): JSX.Element {
+  const key = useSessionMeta(session, (meta) => meta.key)
   const ended = useSessionMeta(session, (meta) => meta.ended)
   const loaded = useSessionMeta(session, (meta) => meta.loaded)
+  const dock = useRef<HTMLDivElement>(null)
   return (
     <>
       <TranscriptPane session={session} />
-      <div className="flex-none px-6 pt-2 pb-5">
-        <div className="mx-auto flex max-w-180 flex-col">
-          {loaded && <UiRequests session={session} />}
+      <div ref={dock} data-slot="session-dock" className="px-6 pt-2 pb-5">
+        <div data-slot="session-dock-content" className="mx-auto flex w-full max-w-180 flex-col">
           {ended !== null && (
             <Alert className="mb-2">
               <UnplugIcon />
@@ -87,6 +91,7 @@ function Session({ session, onOpenPanel }: { session: string; onOpenPanel?: () =
               <AlertDescription>{ENDED[ended]}</AlertDescription>
             </Alert>
           )}
+          {loaded && ended === null && <QuestionDock key={viewId(session, key)} session={session} dockRef={dock} />}
           <Composer session={session} disabled={!loaded || ended !== null} onOpenPanel={onOpenPanel} />
         </div>
       </div>
@@ -94,7 +99,7 @@ function Session({ session, onOpenPanel }: { session: string; onOpenPanel?: () =
   )
 }
 
-export function SessionView({ sessionId, onOpenPanel }: { sessionId: string | null; onOpenPanel?: () => void }): JSX.Element {
+export function SessionView({ sessionId, onOpenPanel }: Omit<SessionProps, "session"> & { sessionId: string | null }): JSX.Element {
   return (
     <TooltipProvider>
       <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">

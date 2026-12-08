@@ -92,10 +92,12 @@ export type UiRequest = {
   options: readonly string[]
   placeholder: string | null
   prefill: string | null
+  requestedAt: number | null
   expiresAt: number | null
 }
 
 export type UiAnswer = { value: string } | { confirmed: boolean } | { cancelled: true }
+export type UiAnswerFailure = { requestId: string; error: unknown }
 
 export type PromptQueue = { steering: readonly string[]; followUp: readonly string[] }
 

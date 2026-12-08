@@ -16,10 +16,11 @@ import type {
   TranscriptItem,
   TurnStatus,
   UiAnswer,
+  UiAnswerFailure,
   UiRequest,
 } from "./types"
 import {
-  bridgeError, contextUsage, field, list, modelInfo, readResponse, readSnapshot, sameKey, staleConversation, text,
+  bridgeError, contextUsage, field, isAlreadyResolved, list, modelInfo, readResponse, readSnapshot, sameKey, staleConversation, text,
 } from "./wire"
 
 export { keys } from "./session"
@@ -41,6 +42,7 @@ const RETRY_MAX_MS = 2_000
 const NO_IDS: readonly string[] = []
 const LOADING: BridgeError = { kind: "command", message: "Pixy is still loading the current conversation." }
 const SWITCHED: BridgeError = { kind: "command", message: "The conversation changed while Pixy was opening it. Try again." }
+const ANSWER_PENDING: BridgeError = { kind: "command", message: "Pixy is waiting for the previous answer." }
 
 async function readPoll(bridge: PixyBridge, request: PollRequest, after: number): Promise<void> {
   let batch: BridgeBatch | null | undefined
@@ -157,6 +159,10 @@ export class PixyStore {
 
   requests(session: string): readonly UiRequest[] {
     return this.records.get(session)?.requests ?? NO_REQUESTS
+  }
+
+  answerLocked(session: string): boolean {
+    return this.records.get(session)?.answerLocked ?? false
   }
 
   selectSession(session: string): void {
@@ -521,7 +527,32 @@ export class PixyStore {
   }
 
   async answerUi(session: string, expected: ConversationKey, requestId: string, answer: UiAnswer): Promise<void> {
-    await this.command(this.record(session), expected, "extension_ui_response", { requestId, answer })
+    const [failure] = await this.answerRequests(session, [{ key: expected, id: requestId }], answer)
+    if (failure !== undefined) throw failure.error
+  }
+
+  cancelUiRequests(session: string, rendered: readonly UiRequest[]): Promise<UiAnswerFailure[]> {
+    const pending = new Set(this.requests(session).map(({ id }) => id))
+    return this.answerRequests(session, rendered.filter(({ id }) => pending.has(id)), { cancelled: true })
+  }
+
+  private async answerRequests(session: string, requests: readonly Pick<UiRequest, "id" | "key">[], answer: UiAnswer): Promise<UiAnswerFailure[]> {
+    if (requests.length === 0) return []
+    if (requests.some(({ key }) => !this.canCommand(session, key))) throw LOADING
+    const record = this.record(session)
+    if (record.answerLocked) throw ANSWER_PENDING
+    const pending = this.update(() => requests.map(({ key, id }) => record.startAnswer(key, id)))
+    const results = await Promise.all(pending.map(async (response) => {
+      try {
+        await this.command(record, response.key, "extension_ui_response", { requestId: response.requestId, answer })
+      } catch (error) {
+        this.update(() => record.finishAnswer(response, isAlreadyResolved(error) ? "already-resolved" : "rejected"))
+        return { requestId: response.requestId, error }
+      }
+      this.update(() => record.finishAnswer(response, "accepted"))
+      return null
+    }))
+    return results.filter((failure) => failure !== null)
   }
 
   private async command(record: SessionState, expected: ConversationKey, kind: string, fields: CommandFields): Promise<unknown> {
@@ -879,8 +910,8 @@ export class PixyStore {
     this.loaded = loaded
   }
 
-  private update(mutate: () => void): void {
-    mutate()
+  private update<T>(mutate: () => T): T {
+    const result = mutate()
     for (const transcript of this.pendingRows) transcript.publishRows()
     this.pendingRows.clear()
     if (this.changed.has(keys.needsYou)) {
@@ -894,5 +925,6 @@ export class PixyStore {
     const changed = [...this.changed]
     this.changed.clear()
     for (const key of changed) for (const listener of this.listeners.get(key) ?? []) listener()
+    return result
   }
 }
