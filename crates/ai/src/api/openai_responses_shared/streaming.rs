@@ -303,7 +303,8 @@ impl<'a> ResponsesStream<'a> {
                 let (kind, arguments) = if ty == "function_call" {
                     let mut parser = Box::<ToolCallArgumentsStream>::default();
                     let arguments = nonempty(&item["arguments"])
-                        .map_or_else(|| json!({}), |text| parser.append(text));
+                        .and_then(|text| parser.append_changed(text))
+                        .unwrap_or_else(|| json!({}));
                     (SlotKind::Function(parser), arguments)
                 } else {
                     let property = self
@@ -530,7 +531,7 @@ impl<'a> ResponsesStream<'a> {
             }
             (Some("function_call"), SlotKind::Function(parser)) => {
                 if let Some(arguments) = nonempty(&item["arguments"]) {
-                    parser.replace(arguments);
+                    parser.replace_changed(arguments);
                 }
                 let (arguments, arguments_error) = parser.finish();
                 self.end_tool(content_index, item, arguments, arguments_error)

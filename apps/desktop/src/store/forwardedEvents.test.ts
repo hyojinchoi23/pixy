@@ -43,7 +43,7 @@ it("covers the UI methods accepted by the screen", () => {
   const file = ts.createSourceFile("wire.ts", wire, ts.ScriptTarget.Latest)
   const methods = file.statements.filter(ts.isVariableStatement)
     .flatMap((statement) => [...statement.declarationList.declarations])
-    .find(({ name }) => ts.isIdentifier(name) && name.text === "DIALOG_METHODS")?.initializer
+    .find(({ name }) => ts.isIdentifier(name) && name.text === "UI_METHODS")?.initializer
   expect(methods && ts.isArrayLiteralExpression(methods) &&
     methods.elements.map((element) => ts.isStringLiteral(element) && element.text).sort()).toEqual(forwarded.uiMethods)
 })

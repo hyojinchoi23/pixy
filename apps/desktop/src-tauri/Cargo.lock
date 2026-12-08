@@ -2551,6 +2551,7 @@ dependencies = [
 name = "pixy-desktop"
 version = "0.1.0"
 dependencies = [
+ "pixy-identity",
  "pixy-serve-client",
  "serde",
  "serde_json",
@@ -2562,6 +2563,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pixy-identity"
+version = "0.1.0"
+
+[[package]]
 name = "pixy-serve-client"
 version = "0.1.0"
 dependencies = [
@@ -2569,6 +2574,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

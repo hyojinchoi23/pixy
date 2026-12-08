@@ -1011,6 +1011,40 @@ async fn shutdown_test_connection() -> (Client, BufReader<DuplexStream>) {
     (client, BufReader::new(host))
 }
 
+#[tokio::test(start_paused = true)]
+async fn long_operations_can_complete_after_the_request_timeout() {
+    let (client, mut host) = shutdown_test_connection().await;
+    let mut request = std::pin::pin!(
+        client.request(
+            json!({"type": "compact", "session": "test", "expected": {
+                "conversationId": "conversation", "generation": 1,
+            }})
+            .as_object()
+            .unwrap()
+            .clone()
+        )
+    );
+    let mut line = String::new();
+    tokio::select! {
+        outcome = &mut request => panic!("request finished before the host read it: {outcome:?}"),
+        count = host.read_line(&mut line) => assert!(count.unwrap() > 0),
+    }
+    let wire: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(wire["type"], "compact");
+    tokio::select! {
+        outcome = &mut request => panic!("request finished before the host replied: {outcome:?}"),
+        () = tokio::time::sleep(WAIT + Duration::from_secs(1)) => {}
+    }
+
+    let reply = json!({
+        "id": wire["id"], "type": "response", "command": "compact", "success": true,
+    });
+    host.write_all(format!("{reply}\n").as_bytes())
+        .await
+        .unwrap();
+    assert_eq!(request.await.unwrap(), reply);
+}
+
 #[tokio::test]
 async fn host_shutdown_waits_for_peer_close_without_reconnecting() {
     let (requester, mut host) = shutdown_test_connection().await;

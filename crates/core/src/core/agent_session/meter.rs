@@ -2,48 +2,64 @@ use std::{fmt::Display, sync::Arc};
 
 use pixy_agent::types::AgentMessage;
 use pixy_ai::types::{AssistantContent, AssistantMessage, Content, Message, UserMessage};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::core::settings_schema::Settings;
 
-pub(super) fn project_meter(
-    messages: Vec<AgentMessage>,
+pub(super) const METER_ROLE: &str = "meter";
+
+pub(super) fn prepare_meter(
+    messages: &[AgentMessage],
     settings: &Settings,
     context_window: i64,
-) -> Vec<AgentMessage> {
+) -> Option<AgentMessage> {
     let mode = settings
         .get("experimental")
         .and_then(|value| value.pointer("/meter"))
-        .and_then(Value::as_str);
-    match mode {
-        Some(mode @ ("log" | "mark")) => {
-            let first_timestamp = messages.first().and_then(timestamp);
-            let mut meter = Meter::default();
-            let mut projected = Vec::with_capacity(messages.len());
-            let mut messages = messages.into_iter().peekable();
-            let mut tool_turn = false;
-            while let Some(message) = messages.next() {
-                let result = is_tool_result(&message);
-                if !result {
-                    tool_turn = meter.record(&message);
-                }
-                projected.push(message);
-                if tool_turn && result && !messages.peek().is_some_and(is_tool_result) {
-                    projected.extend(meter.message(
-                        first_timestamp,
-                        context_window,
-                        mode == "mark",
-                    ));
-                }
+        .and_then(Value::as_str)?;
+    if !matches!(mode, "log" | "mark") {
+        return None;
+    }
+    let first_timestamp = messages.first().and_then(timestamp);
+    let mut meter = Meter::default();
+    let mut tool_turn = false;
+    let mut has_result = false;
+    for message in messages {
+        match message {
+            AgentMessage::Llm(Message::Assistant(assistant)) => {
+                tool_turn = meter.record_assistant(assistant);
+                has_result = false;
             }
-            projected
+            AgentMessage::Partial(assistant) => {
+                tool_turn = assistant.read(|assistant| meter.record_assistant(assistant));
+                has_result = false;
+            }
+            AgentMessage::Llm(Message::ToolResult(_)) => has_result = true,
+            AgentMessage::Custom(value) if value["role"] == METER_ROLE => tool_turn = false,
+            _ => {}
         }
-        _ => messages,
+    }
+    if tool_turn && has_result {
+        meter.message(first_timestamp, context_window, mode == "mark")
+    } else {
+        None
     }
 }
 
-fn is_tool_result(message: &AgentMessage) -> bool {
-    matches!(message, AgentMessage::Llm(Message::ToolResult(_)))
+pub(super) fn replay_meter(message: AgentMessage) -> AgentMessage {
+    if let AgentMessage::Custom(value) = &message
+        && value["role"] == METER_ROLE
+        && let (Some(text), Some(timestamp)) =
+            (value["content"].as_str(), value["timestamp"].as_i64())
+    {
+        return Message::User(Arc::new(UserMessage {
+            content: Content::Text(text.to_owned()),
+            timestamp,
+            host_context: false,
+        }))
+        .into();
+    }
+    message
 }
 
 fn timestamp(message: &AgentMessage) -> Option<i64> {
@@ -71,16 +87,6 @@ struct Meter {
 }
 
 impl Meter {
-    fn record(&mut self, message: &AgentMessage) -> bool {
-        match message {
-            AgentMessage::Llm(Message::Assistant(assistant)) => self.record_assistant(assistant),
-            AgentMessage::Partial(assistant) => {
-                assistant.read(|message| self.record_assistant(message))
-            }
-            _ => false,
-        }
-    }
-
     fn record_assistant(&mut self, assistant: &AssistantMessage) -> bool {
         let usage = &assistant.usage;
         let cached = i128::from(usage.cache_read);
@@ -107,7 +113,7 @@ impl Meter {
     ) -> Option<AgentMessage> {
         let timestamp = self.timestamp?;
         if turn_only {
-            return Some(user_text(
+            return Some(meter_record(
                 format!("[meter] turn {}", grouped(self.turn)),
                 timestamp,
             ));
@@ -132,17 +138,16 @@ impl Meter {
             grouped(self.cached),
             grouped(self.output),
         );
-        Some(user_text(text, timestamp))
+        Some(meter_record(text, timestamp))
     }
 }
 
-fn user_text(text: String, timestamp: i64) -> AgentMessage {
-    Message::User(Arc::new(UserMessage {
-        content: Content::Text(text),
-        timestamp,
-        host_context: false,
-    }))
-    .into()
+fn meter_record(text: String, timestamp: i64) -> AgentMessage {
+    AgentMessage::Custom(Arc::new(json!({
+        "role": METER_ROLE,
+        "content": text,
+        "timestamp": timestamp,
+    })))
 }
 
 fn grouped(number: impl Display) -> String {
@@ -226,18 +231,8 @@ mod tests {
         ]
     }
 
-    fn assert_same_messages(actual: &[AgentMessage], expected: &[AgentMessage]) {
-        assert_eq!(actual.len(), expected.len());
-        assert!(
-            actual
-                .iter()
-                .zip(expected)
-                .all(|(a, b)| a.is_same_message(b))
-        );
-    }
-
     fn meter_text(message: &AgentMessage) -> String {
-        let value = serde_json::to_value(message).unwrap();
+        let value = serde_json::to_value(replay_meter(message.clone())).unwrap();
         assert_eq!(value["role"], "user");
         value["content"].as_str().unwrap().to_owned()
     }
@@ -245,25 +240,25 @@ mod tests {
     const FIRST_LINE: &str = "[meter] turn 1 | context 16,581 / 128,000 tokens | total in 15,579 (cached 1,234) out 1,002 | $0.1235 | 1.5 min elapsed";
 
     #[test]
-    fn meter_off_preserves_messages() {
+    fn meter_off_creates_no_record() {
         let history = history();
         for config in [
             Settings::new(),
             settings(json!("other")),
             settings(json!(true)),
         ] {
-            assert_same_messages(&project_meter(history.clone(), &config, 128_000), &history);
+            assert!(prepare_meter(&history, &config, 128_000).is_none());
         }
     }
 
     #[test]
-    fn meter_log_inserts_stable_lines_after_each_tool_turn() {
+    fn meter_log_records_one_line_per_tool_turn() {
         let mut history = history();
         let settings = settings(json!("log"));
-        let first_projection = project_meter(history.clone(), &settings, 128_000);
-        assert_eq!(first_projection.len(), history.len() + 1);
-        assert_same_messages(&first_projection[..history.len()], &history);
-        assert_eq!(meter_text(&first_projection[4]), FIRST_LINE);
+        let first = prepare_meter(&history, &settings, 128_000).unwrap();
+        assert_eq!(meter_text(&first), FIRST_LINE);
+        history.push(first);
+        assert!(prepare_meter(&history, &settings, 128_000).is_none());
 
         history.extend([
             assistant(
@@ -276,30 +271,20 @@ mod tests {
                 &["c"],
             ),
             tool_result("c", 122_000),
-            assistant(131_000, Usage::default(), &[]),
         ]);
-        let next_projection = project_meter(history.clone(), &settings, 128_000);
-        assert_eq!(next_projection.len(), history.len() + 2);
-        assert_same_messages(&next_projection[..4], &history[..4]);
+        let second = prepare_meter(&history, &settings, 128_000).unwrap();
         assert_eq!(
-            meter_text(&next_projection[4]),
-            meter_text(&first_projection[4])
-        );
-        assert_same_messages(&next_projection[5..7], &history[4..6]);
-        assert_eq!(
-            meter_text(&next_projection[7]),
+            meter_text(&second),
             "[meter] turn 2 | context 8 / 128,000 tokens | total in 15,582 (cached 1,234) out 1,007 | $0.1235 | 2.0 min elapsed"
         );
-        assert_same_messages(&next_projection[8..], &history[6..]);
+        history.push(assistant(131_000, Usage::default(), &[]));
+        assert!(prepare_meter(&history, &settings, 128_000).is_none());
     }
 
     #[test]
-    fn meter_mark_inserts_only_the_turn_where_log_would() {
-        let history = history();
-        let projected = project_meter(history.clone(), &settings(json!("mark")), 128_000);
-        assert_eq!(projected.len(), history.len() + 1);
-        assert_same_messages(&projected[..history.len()], &history);
-        assert_eq!(meter_text(&projected[4]), "[meter] turn 1");
+    fn meter_mark_records_only_the_turn() {
+        let mark = prepare_meter(&history(), &settings(json!("mark")), 128_000).unwrap();
+        assert_eq!(meter_text(&mark), "[meter] turn 1");
     }
 
     #[test]
@@ -314,9 +299,9 @@ mod tests {
             },
             &["a", "b"],
         );
-        let projected = project_meter(history, &settings(json!("log")), 0);
+        let log = prepare_meter(&history, &settings(json!("log")), 0).unwrap();
         assert_eq!(
-            meter_text(projected.last().unwrap()),
+            meter_text(&log),
             "[meter] turn 1 | context 11,234 tokens | total in 10,000 (cached 10,000) out 1,234 | 0.5 min elapsed"
         );
     }

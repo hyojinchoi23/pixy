@@ -140,16 +140,7 @@ pub fn get_home_agent_dir(environment: &SessionEnvironment) -> PathBuf {
 }
 
 pub fn get_agent_dir(environment: &SessionEnvironment) -> io::Result<PathBuf> {
-    if let Some(dir) = environment.agent_dir_override() {
-        return Ok(dir.to_owned());
-    }
-    if let Some(dir) = environment
-        .env(environment.app_config().env_agent_dir())
-        .filter(|dir| !dir.is_empty())
-    {
-        return expand_tilde_path(Path::new(&dir), environment);
-    }
-    Ok(get_home_agent_dir(environment))
+    environment.agent_dir()
 }
 
 pub fn uses_default_agent_dir(environment: &SessionEnvironment) -> io::Result<bool> {

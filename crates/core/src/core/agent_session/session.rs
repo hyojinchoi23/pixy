@@ -310,8 +310,17 @@ impl AgentSession {
             environment: config.environment,
             cwd: config.cwd,
             docs: config.docs,
-            custom_tools: config.custom_tools,
-            base_tools_override: config.base_tools_override,
+            custom_tools: config
+                .custom_tools
+                .into_iter()
+                .map(ToolDefinition::into_ordinary_tool)
+                .collect(),
+            base_tools_override: config.base_tools_override.map(|tools| {
+                tools
+                    .into_iter()
+                    .map(|(name, tool)| (name, tool.into_ordinary_tool()))
+                    .collect()
+            }),
             detached_children: config.detached_children,
             shell_tasks: Arc::default(),
             bash_commands: std::sync::OnceLock::new(),

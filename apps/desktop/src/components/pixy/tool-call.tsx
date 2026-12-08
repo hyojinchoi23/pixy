@@ -2,24 +2,25 @@
 
 // Pixy: shadcn has no tool-call block, so this composes shadcn Collapsible.
 import * as React from "react"
-import { ChevronDownIcon, ChevronRightIcon, FilePenIcon, FileTextIcon, TerminalIcon, XIcon } from "lucide-react"
+import { ChevronDownIcon, ChevronRightIcon, FilePenIcon, FileTextIcon, MessageCircleQuestionMarkIcon, TerminalIcon, XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 
 type ToolStatus = "running" | "done" | "failed" | "pending" | "notRun"
-const ICONS: Record<string, React.ComponentType<{ className?: string }>> = { bash: TerminalIcon, read: FileTextIcon, write: FilePenIcon, edit: FilePenIcon }
+const ICONS: Record<string, React.ComponentType<{ className?: string }>> = { ask: MessageCircleQuestionMarkIcon, bash: TerminalIcon, read: FileTextIcon, write: FilePenIcon, edit: FilePenIcon }
 
 function ToolCall({
   className,
   tool,
+  label,
   args,
   status = "done",
   defaultOpen,
   onToggleOpen,
   children,
   ...props
-}: React.ComponentProps<"div"> & { tool: string; args?: React.ReactNode; status?: ToolStatus; defaultOpen?: boolean; onToggleOpen?: (open: boolean) => void }) {
+}: React.ComponentProps<"div"> & { tool: string; label?: string; args?: React.ReactNode; status?: ToolStatus; defaultOpen?: boolean; onToggleOpen?: (open: boolean) => void }) {
   const [choice, setChoice] = React.useState(defaultOpen)
   const open = choice ?? status === "failed"
   const Icon = ICONS[tool] ?? TerminalIcon
@@ -48,8 +49,14 @@ function ToolCall({
             <Icon aria-label={status === "running" ? "Running" : status === "notRun" ? "Not run" : status === "pending" ? "Preparing" : undefined} className="size-4 text-muted-foreground" />
           )}
         </span>
-        <span className={cn("font-mono text-[11px] leading-4 font-medium tracking-[0.06em] uppercase", status === "running" && "pixy-shimmer")}>{tool}</span>
-        <span className={cn("min-w-0 flex-1 truncate font-mono text-[13px] text-muted-foreground", status === "running" && "pixy-shimmer")}>{args}</span>
+        {label === undefined ? (
+          <>
+            <span className={cn("font-mono text-[11px] leading-4 font-medium tracking-[0.06em] uppercase", status === "running" && "pixy-shimmer")}>{tool}</span>
+            <span className={cn("min-w-0 flex-1 truncate font-mono text-[13px] text-muted-foreground", status === "running" && "pixy-shimmer")}>{args}</span>
+          </>
+        ) : (
+          <span className={cn("min-w-0 flex-1 font-mono text-[13px] wrap-anywhere", status === "running" && "pixy-shimmer")}>{label}</span>
+        )}
         {status === "notRun" && <span className="text-xs text-muted-foreground">Not run</span>}
         {hasBody && <Chevron className="size-4 shrink-0 text-muted-foreground" />}
       </CollapsibleTrigger>

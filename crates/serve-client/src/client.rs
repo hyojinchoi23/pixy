@@ -37,7 +37,6 @@ impl Default for ReconnectPolicy {
 
 #[derive(Clone, Debug)]
 pub struct ClientConfig {
-    /// How long a request waits for its response.
     pub request_timeout: Duration,
     /// How long one line may take to reach the socket before the connection is dropped and
     /// reconnected.
@@ -129,6 +128,19 @@ impl EventStream {
 
     pub fn try_next(&mut self) -> Option<SessionEvent> {
         self.receiver.try_recv().ok()
+    }
+}
+
+struct PendingRequest<'a> {
+    commands: &'a mpsc::UnboundedSender<Command>,
+    id: Option<String>,
+}
+
+impl Drop for PendingRequest<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            let _ = self.commands.send(Command::Forget(id));
+        }
     }
 }
 
@@ -356,6 +368,10 @@ impl Client {
             ConnectionState::Reconnecting { .. } => return Err(ClientError::Disconnected),
             ConnectionState::Closed => return Err(ClientError::Closed),
         }
+        let prompt_reply = matches!(
+            message.get("type").and_then(Value::as_str),
+            Some("host.list" | "host.attach" | "host.detach" | "host.close" | "host.shutdown")
+        );
         let id = format!("c{}", self.shared.ids.fetch_add(1, Ordering::Relaxed) + 1);
         let (reply, answer) = oneshot::channel();
         self.shared
@@ -367,14 +383,19 @@ impl Client {
                 reply,
             })
             .map_err(|_| ClientError::Closed)?;
-        match tokio::time::timeout(self.shared.config.request_timeout, answer).await {
-            Ok(Ok(outcome)) => outcome,
-            Ok(Err(_)) => Err(ClientError::Closed),
-            Err(_) => {
-                let _ = self.shared.commands.send(Command::Forget(id));
-                Err(ClientError::Timeout)
-            }
-        }
+        let mut pending = PendingRequest {
+            commands: &self.shared.commands,
+            id: Some(id),
+        };
+        let outcome = if prompt_reply {
+            tokio::time::timeout(self.shared.config.request_timeout, answer)
+                .await
+                .map_err(|_| ClientError::Timeout)?
+        } else {
+            answer.await
+        };
+        pending.id = None;
+        outcome.map_err(|_| ClientError::Closed)?
     }
 
     async fn host(&self, kind: &str, fields: Map<String, Value>) -> Result<Value, ClientError> {

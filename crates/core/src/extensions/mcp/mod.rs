@@ -483,7 +483,7 @@ impl Ext {
                 .lock()
                 .definitions
                 .insert(shared.name().to_owned(), shared.clone());
-            let _ = self.extension_api.register_tool((*shared).clone());
+            let _ = self.extension_api.register_mcp_tool((*shared).clone());
         }
         self.state
             .lock()
@@ -494,7 +494,7 @@ impl Ext {
             if !current.contains(&name)
                 && let Some(definition) = definition
             {
-                let _ = self.extension_api.register_tool(hidden(&definition));
+                let _ = self.extension_api.register_mcp_tool(hidden(&definition));
             }
         }
         self.sync_resource_tools();
@@ -511,7 +511,7 @@ impl Ext {
         for name in names {
             let definition = self.state.lock().definitions.get(&name).cloned();
             if let Some(definition) = definition {
-                let _ = self.extension_api.register_tool(hidden(&definition));
+                let _ = self.extension_api.register_mcp_tool(hidden(&definition));
             }
         }
         self.state
@@ -568,7 +568,7 @@ impl Ext {
             .map(|definition| definition.name().to_owned())
             .collect();
         for definition in definitions {
-            let _ = self.extension_api.register_tool(definition);
+            let _ = self.extension_api.register_mcp_tool(definition);
         }
         let _ = self.extension_api.tool_loadout(
             ExtensionToolLoadoutRequest::McpResourceExposureChanged {

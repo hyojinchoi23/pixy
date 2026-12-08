@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use syn::parse::{ParseStream, Parser, discouraged::Speculative};
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
@@ -227,7 +227,14 @@ impl Check {
                     input.advance_to(&ahead);
                     self.report_syn_path(&path);
                 } else if let TokenTree::Group(group) = input.parse()? {
-                    self.visit_macro_tokens(group.stream());
+                    if group.delimiter() == Delimiter::Brace
+                        && let Ok(block) =
+                            syn::parse2::<syn::Block>(TokenTree::Group(group.clone()).into())
+                    {
+                        self.visit_block(&block);
+                    } else {
+                        self.visit_macro_tokens(group.stream());
+                    }
                 }
             }
             Ok(())

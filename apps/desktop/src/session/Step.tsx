@@ -3,7 +3,8 @@ import { Diff } from "@/components/pixy/diff"
 import { ToolCall, type ToolStatus } from "@/components/pixy/tool-call"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { useMessage, type ToolItem } from "@/store"
+import { useMessage, type AskResult, type ToolItem } from "@/store"
+import { trimAskText } from "@/store/ask"
 import { Clipped } from "./Clipped"
 import { AssistantText } from "./Messages"
 import { parseDiff } from "./parseDiff"
@@ -34,22 +35,54 @@ function ToolBody({ item, status, output }: { item: ToolItem; status: ToolStatus
   )
 }
 
-function ToolCard({ item }: { item: ToolItem }): JSX.Element {
+function ToolCard({ item }: { item: ToolItem }): JSX.Element | null {
   const memory = useRowMemory()
   const status: ToolStatus = item.status === "error" ? "failed" : item.status
   const output = item.output.trimEnd()
   const slot = `card:${item.id}`
+  const ask = item.result?.ask
+  const isAsk = item.name === "ask"
+  if (isAsk && status === "running") return null
 
   return (
     <ToolCall
       tool={item.name}
-      args={summarizeArgs(item)}
+      label={isAsk ? askLabel(ask, status) : undefined}
+      args={isAsk ? undefined : summarizeArgs(item)}
       status={status}
       defaultOpen={memory?.get(slot)}
       onToggleOpen={(open) => memory?.set(slot, open)}
     >
-      {status !== "running" || output !== "" ? <ToolBody item={item} status={status} output={output} /> : null}
+      {isAsk
+        ? ask && <AskedQuestions result={ask} />
+        : (status !== "running" || output !== "" ? <ToolBody item={item} status={status} output={output} /> : null)}
     </ToolCall>
+  )
+}
+
+function askLabel(result: AskResult | undefined, status: ToolStatus): string {
+  if (result === undefined) return status === "failed" ? "Couldn't ask questions" : "Ask questions"
+  const count = result.questions.length
+  const questions = `${count} ${count === 1 ? "question" : "questions"}`
+  return "cancelled" in result ? `Left ${questions} unanswered` : `Answered ${questions}`
+}
+
+function AskedQuestions({ result }: { result: AskResult }): JSX.Element {
+  const answers = "answers" in result ? result.answers : []
+  return (
+    <span className="flex flex-col gap-2 font-sans">
+      {result.questions.map(({ question, options }, index) => {
+        const answer = answers[index]
+        const written = trimAskText(answer?.text ?? "")
+        return (
+          <span key={index} className="block wrap-anywhere">
+            <span className="block font-medium text-foreground">{question}</span>
+            {answer?.picked.map((pick) => <span key={pick} className="block">{options?.[pick].label}</span>)}
+            {written !== "" && <span className="block">{written}</span>}
+          </span>
+        )
+      })}
+    </span>
   )
 }
 

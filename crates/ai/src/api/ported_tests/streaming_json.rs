@@ -383,16 +383,19 @@ fn shows_no_arguments_for_deeply_nested_array_and_object_roots_without_overflowi
     let object = format!("{{\"a\":{}1{}}}", "[".repeat(depth), "]".repeat(depth));
     for text in [array, object] {
         let mut stream = ToolCallArgumentsStream::default();
+        let mut stream_preview = json!({});
         let mut preview = ToolCallArgumentsPreview::default();
         let mut shown = json!({});
         let chars: Vec<char> = text.chars().collect();
         for chunk in chars.chunks(4_000) {
             let piece = chunk.iter().collect::<String>();
-            assert!(stream.append(&piece).is_object());
+            stream.append_to(&piece, &mut stream_preview);
+            assert!(stream_preview.is_object());
             preview.append_to(&piece, &mut shown);
             assert!(shown.is_object());
         }
-        assert_eq!(stream.append(""), json!({}));
+        stream.append_to("", &mut stream_preview);
+        assert_eq!(stream_preview, json!({}));
         assert_eq!(shown, json!({}));
     }
 }
@@ -427,18 +430,20 @@ fn shows_a_pending_number_up_to_64_characters_and_hides_it_beyond() {
 #[test]
 fn shows_partial_arguments_as_an_object_and_finishes_with_one_full_parse() {
     let mut args = ToolCallArgumentsStream::default();
-    assert_eq!(args.append("  "), json!({}));
-    assert_eq!(
-        args.append(r#"{"path":"a.ts","content":"x"#),
-        json!({"path": "a.ts", "content": "x"})
-    );
-    let before = args.append("y");
-    assert_eq!(args.append(""), before);
+    let mut preview = Value::Null;
+    args.append_to("  ", &mut preview);
+    assert_eq!(preview, json!({}));
+    args.append_to(r#"{"path":"a.ts","content":"x"#, &mut preview);
+    assert_eq!(preview, json!({"path": "a.ts", "content": "x"}));
+    args.append_to("y", &mut preview);
+    let before = preview.clone();
+    args.append_to("", &mut preview);
+    assert_eq!(preview, before);
     assert_eq!(
         args.finish(),
         parse_tool_call_arguments(r#"  {"path":"a.ts","content":"xy"#)
     );
-    args.append(r#""}"#);
+    args.append_to(r#""}"#, &mut preview);
     assert_eq!(
         args.finish(),
         (json!({"path": "a.ts", "content": "xy"}), None)
@@ -448,8 +453,10 @@ fn shows_partial_arguments_as_an_object_and_finishes_with_one_full_parse() {
 #[test]
 fn shows_non_object_roots_as_no_arguments_yet() {
     let mut args = ToolCallArgumentsStream::default();
-    assert_eq!(args.append("[1,2"), json!({}));
-    args.append("]");
+    let mut preview = Value::Null;
+    args.append_to("[1,2", &mut preview);
+    assert_eq!(preview, json!({}));
+    args.append_to("]", &mut preview);
     let (_, error) = args.finish();
     assert!(
         error
@@ -461,10 +468,13 @@ fn shows_non_object_roots_as_no_arguments_yet() {
 #[test]
 fn replaces_the_text_with_the_provider_s_complete_text_returning_the_missing_piece() {
     let mut args = ToolCallArgumentsStream::default();
-    args.append(r#"{"a":"x"#);
+    args.append_changed(r#"{"a":"x"#);
     assert_eq!(
-        args.replace(r#"{"a":"xyz"}"#),
-        (json!({"a": "xyz"}), Some(r#"yz"}"#.to_owned()))
+        args.replace_changed(r#"{"a":"xyz"}"#),
+        (Some(json!({"a": "xyz"})), Some(r#"yz"}"#.to_owned()))
     );
-    assert_eq!(args.replace(r#"{"b":2}"#), (json!({"b": 2}), None));
+    assert_eq!(
+        args.replace_changed(r#"{"b":2}"#),
+        (Some(json!({"b": 2})), None)
+    );
 }

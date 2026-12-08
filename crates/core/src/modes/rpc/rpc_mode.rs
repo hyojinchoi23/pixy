@@ -14,6 +14,7 @@ use std::{
     collections::HashMap,
     future::Future,
     path::{Path, PathBuf},
+    pin::Pin,
     sync::{
         Arc, Weak,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -32,7 +33,7 @@ use serde_json::{Map, Value, json};
 use tokio::{
     io::AsyncRead,
     sync::{mpsc, oneshot},
-    task::AbortHandle,
+    task::{AbortHandle, JoinSet},
     time::Instant,
 };
 use tokio_util::sync::CancellationToken;
@@ -52,12 +53,13 @@ use crate::{
         agent_session_services::AgentSessionRuntimeDiagnostic,
         bash_executor::BashResult,
         extensions::{
-            BashOperations as ExtensionBashOperations, BashRequest, DialogOptions,
-            ExtensionCommandContextActions, ExtensionError, ExtensionFuture, ExtensionMode,
-            ExtensionResult, ExtensionUIContext, ForkOptions, ForkPosition, InputSource,
-            NavigateTreeOptions, NewSessionOptions, NotificationLevel, SessionChange,
+            AskAnswer, AskQuestion, BashOperations as ExtensionBashOperations, BashRequest,
+            DialogOptions, ExtensionCommandContextActions, ExtensionError, ExtensionFuture,
+            ExtensionMode, ExtensionResult, ExtensionUIContext, ForkOptions, ForkPosition,
+            InputSource, NavigateTreeOptions, NewSessionOptions, NotificationLevel, SessionChange,
             StreamingBehavior, SwitchSessionOptions, ThemeSelection, UiRequest, UiResponse,
             UiUpdate, UserBashEvent, UserBashEventResult, WidgetContent, WidgetPlacement,
+            ask_with_prompts,
         },
         output_guard::OutputGuard,
         source_info::{
@@ -75,7 +77,7 @@ use crate::{
         rpc::{
             jsonl::{JsonlEvent, JsonlLines, serialize_json_line},
             rpc_types::{
-                HostedQueue, RpcQuestionSources, RpcSessionState, RpcSlashCommand,
+                HostedQueue, RpcAskResponse, RpcQuestionSources, RpcSessionState, RpcSlashCommand,
                 RpcSlashCommandSource, RpcStatePatch, RpcUiQuestion, RpcUiQuestionKind,
                 RpcUiResolution, configured_model_value, model_value, parse_queue_mode,
                 prompt_disposition_name, queued_disposition_name,
@@ -289,7 +291,7 @@ rpc_commands! {
     GetAvailableModels => ("get_available_models", ConversationRead),
     GetAvailableThinkingLevels => ("get_available_thinking_levels", ConversationRead),
     GetSessionStats => ("get_session_stats", ConversationRead),
-    ExportHtml => ("export_html", ConversationRead),
+    ExportHtml => ("export_html", ConversationWrite(Mutation)),
     GetForkMessages => ("get_fork_messages", ConversationRead),
     GetEntries => ("get_entries", ConversationRead),
     GetTree => ("get_tree", ConversationRead),
@@ -382,12 +384,20 @@ tokio::task_local! {
 }
 
 fn spawn_eager(future: impl Future<Output = ()> + Send + 'static) {
+    if let Some(future) = poll_eager(future) {
+        tokio::spawn(future);
+    }
+}
+
+fn poll_eager<F: Future<Output = ()>>(future: F) -> Option<Pin<Box<F>>> {
     let mut future = Box::pin(future);
     let waker = futures::task::noop_waker();
     let mut context = Context::from_waker(&waker);
-    if future.as_mut().poll(&mut context).is_pending() {
-        tokio::spawn(future);
-    }
+    future
+        .as_mut()
+        .poll(&mut context)
+        .is_pending()
+        .then_some(future)
 }
 
 fn js_truthy(value: Option<&Value>) -> bool {
@@ -779,7 +789,7 @@ impl RpcUi {
         };
         let expired = async {
             match deadline {
-                Some(deadline) => tokio::time::sleep_until(deadline).await,
+                Some(deadline) => (self.questions.sources.sleep_until)(deadline).await,
                 None => std::future::pending().await,
             }
         };
@@ -889,6 +899,35 @@ impl ExtensionUIContext for RpcUi {
                 }
                 UiRequest::Custom { .. } => UiResponse::None,
             })
+        })
+    }
+
+    fn ask(
+        &self,
+        questions: Vec<AskQuestion>,
+        signal: Option<CancellationToken>,
+    ) -> ExtensionFuture<'_, Option<Vec<AskAnswer>>> {
+        if self.output.host().is_none() {
+            return Box::pin(ask_with_prompts(self, questions, signal));
+        }
+        Box::pin(async move {
+            let dialog = DialogOptions {
+                signal,
+                timeout: None,
+            };
+            let Some(answer) = self
+                .dialog(
+                    &dialog,
+                    RpcUiQuestionKind::Ask,
+                    vec![("questions", Some(json!(questions)))],
+                )
+                .await
+            else {
+                return Ok(None);
+            };
+            let response =
+                RpcAskResponse::deserialize(answer).map_err(|error| error.to_string())?;
+            Ok(Some(response.answers))
         })
     }
 
@@ -1022,9 +1061,25 @@ struct RpcState {
     startup_finished: CancellationToken,
     input_ready: AtomicBool,
     active_commands: AtomicUsize,
+    hosted_prompts: Option<mpsc::UnboundedSender<BoxFuture<'static, ()>>>,
     signal_count: AtomicUsize,
     input_task: Mutex<Option<AbortHandle>>,
     finished: Mutex<Option<oneshot::Sender<i32>>>,
+}
+
+struct ActiveCommand<'a>(&'a AtomicUsize);
+
+impl<'a> ActiveCommand<'a> {
+    fn begin(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count)
+    }
+}
+
+impl Drop for ActiveCommand<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 fn session_error(error: impl ToString) -> String {
@@ -1038,6 +1093,7 @@ impl RpcState {
         process: Arc<dyn PrintModeProcess>,
         finished: Option<oneshot::Sender<i32>>,
         question_sources: RpcQuestionSources,
+        hosted_prompts: Option<mpsc::UnboundedSender<BoxFuture<'static, ()>>>,
     ) -> Arc<Self> {
         Arc::new(Self {
             tagged: runtime.requires_expected_conversation(),
@@ -1055,6 +1111,7 @@ impl RpcState {
             startup_finished: CancellationToken::new(),
             input_ready: AtomicBool::new(false),
             active_commands: AtomicUsize::new(0),
+            hosted_prompts,
             signal_count: AtomicUsize::new(0),
             input_task: Mutex::new(None),
             finished: Mutex::new(finished),
@@ -1121,24 +1178,25 @@ impl RpcState {
         else {
             return Ok(false);
         };
-        let mut reason = RpcUiResolution::Answered;
-        let answer = if self.output.host().is_some() {
+        let (reason, answer) = if self.output.host().is_some() {
             if self.questions.is_expired(pending_request) {
                 self.resolve_ui_request(&mut pending, id, RpcUiResolution::Expired, None);
                 return Ok(false);
             }
             let answer = request.arguments.get("answer").unwrap_or(&Value::Null);
-            if answer["cancelled"] == true {
-                reason = RpcUiResolution::Cancelled;
-                None
-            } else {
-                if !pending_request.question.kind.accepts(answer) {
-                    return Err("Invalid answer for the extension UI request".to_owned());
-                }
-                Some(answer.clone())
-            }
+            let reason = pending_request
+                .question
+                .answer_resolution(answer)
+                .ok_or("Invalid answer for the extension UI request")?;
+            (
+                reason,
+                matches!(reason, RpcUiResolution::Answered).then(|| answer.clone()),
+            )
         } else {
-            Some(Value::Object(request.arguments.clone()))
+            (
+                RpcUiResolution::Answered,
+                Some(Value::Object(request.arguments.clone())),
+            )
         };
         Ok(self.resolve_ui_request(&mut pending, id, reason, answer))
     }
@@ -1584,12 +1642,12 @@ impl RpcState {
                     }
                 };
                 let preflight_succeeded = Arc::new(AtomicBool::new(false));
-                self.active_commands.fetch_add(1, Ordering::SeqCst);
                 let state = self.clone();
                 let id = id.cloned();
                 let host_id = request.host_id.clone();
                 let key = key.cloned();
-                spawn_eager(async move {
+                let prompt = async move {
+                    let active = ActiveCommand::begin(&state.active_commands);
                     let _accepted = accepted;
                     let flag = preflight_succeeded.clone();
                     let reporter = state.clone();
@@ -1633,9 +1691,16 @@ impl RpcState {
                             ),
                         );
                     }
-                    state.active_commands.fetch_sub(1, Ordering::SeqCst);
+                    drop(active);
                     state.check_shutdown_requested();
-                });
+                };
+                if let Some(prompts) = &self.hosted_prompts {
+                    if let Some(prompt) = poll_eager(prompt) {
+                        let _ = prompts.send(prompt);
+                    }
+                } else {
+                    spawn_eager(prompt);
+                }
                 Ok(None)
             }
             RpcCommand::Steer | RpcCommand::FollowUp => {
@@ -1893,6 +1958,7 @@ impl RpcState {
                     .and_then(Value::as_str)
                     .map(PathBuf::from);
                 let path = tokio::task::spawn_blocking(move || {
+                    let _accepted = accepted;
                     session.export_to_html(output_path.as_deref(), None)
                 })
                 .await
@@ -2223,12 +2289,12 @@ impl RpcState {
             return;
         }
 
-        self.active_commands.fetch_add(1, Ordering::SeqCst);
+        let active = ActiveCommand::begin(&self.active_commands);
         let handled = self
             .accept_and_handle(&request, scope, expected.as_ref(), tagged)
             .await;
         tokio::task::yield_now().await;
-        self.active_commands.fetch_sub(1, Ordering::SeqCst);
+        drop(active);
         if let Some(response) = handled {
             self.respond(request.host_id.as_deref(), response);
             self.backpressure().await;
@@ -2483,12 +2549,15 @@ async fn run_rpc(
         output.take_over_stdout();
     }
     let (finished, mut finished_receiver) = oneshot::channel();
+    let (hosted_prompts, mut prompt_tasks) = mpsc::unbounded_channel();
+    let hosted_prompts = output.host().is_some().then_some(hosted_prompts);
     let state = RpcState::new(
         runtime_host.clone(),
         output,
         process,
         Some(finished),
         question_sources,
+        hosted_prompts,
     );
 
     let weak = Arc::downgrade(&state);
@@ -2545,7 +2614,8 @@ async fn run_rpc(
     state.register_signal_handlers();
 
     let reader_state = state.clone();
-    let task = tokio::spawn(async move {
+    let mut input_tasks = JoinSet::new();
+    let task = input_tasks.spawn(async move {
         match input {
             RpcInput::Stdio(input) => {
                 let mut lines = JsonlLines::new(input);
@@ -2565,25 +2635,65 @@ async fn run_rpc(
                 }
             }
             RpcInput::Hosted(mut input) => {
-                while let Some(request) = input.recv().await {
-                    spawn_eager(reader_state.clone().handle_request(request));
+                let mut commands = JoinSet::new();
+                loop {
+                    tokio::select! {
+                        biased;
+                        result = commands.join_next(), if !commands.is_empty() => {
+                            if let Some(Err(error)) = result && error.is_panic() {
+                                std::panic::resume_unwind(error.into_panic());
+                            }
+                        }
+                        request = input.recv() => {
+                            let Some(request) = request else {
+                                break;
+                            };
+                            if let Some(command) = poll_eager(reader_state.clone().handle_request(request)) {
+                                commands.spawn(command);
+                            }
+                        }
+                    }
                 }
                 spawn_eager(reader_state.shutdown(0, None));
             }
         }
     });
-    *state.input_task.lock() = Some(task.abort_handle());
+    *state.input_task.lock() = Some(task);
+    let task_panicked = async {
+        let mut prompts = JoinSet::new();
+        loop {
+            let result = tokio::select! {
+                result = input_tasks.join_next(), if !input_tasks.is_empty() => result,
+                result = prompts.join_next(), if !prompts.is_empty() => result,
+                Some(prompt) = prompt_tasks.recv() => {
+                    prompts.spawn(prompt);
+                    continue;
+                }
+                else => std::future::pending().await,
+            };
+            if let Some(Err(error)) = result
+                && error.is_panic()
+            {
+                std::panic::resume_unwind(error.into_panic());
+            }
+        }
+    };
+    tokio::pin!(task_panicked);
     if state.output.host().is_some() {
         tokio::select! {
             () = session.start_bound_extensions() => {}
             code = &mut finished_receiver => return code.unwrap_or(0),
+            () = &mut task_panicked => unreachable!(),
         }
     }
     state.input_ready.store(true, Ordering::SeqCst);
     state.startup_finished.cancel();
     state.check_shutdown_requested();
 
-    finished_receiver.await.unwrap_or(0)
+    tokio::select! {
+        code = finished_receiver => code.unwrap_or(0),
+        () = &mut task_panicked, if state.output.host().is_some() => unreachable!(),
+    }
 }
 
 fn command_state_patch(command: RpcCommand, session: &AgentSession) -> Option<RpcStatePatch> {
@@ -2636,7 +2746,7 @@ fn session_model_value(
 
 #[cfg(test)]
 mod tests {
-    use std::io;
+    use std::{io, panic::AssertUnwindSafe};
 
     use super::*;
     use crate::core::{
@@ -2650,6 +2760,7 @@ mod tests {
         session_environment::SessionEnvironment,
         session_manager::{SessionManager, share_session},
     };
+    use futures::FutureExt;
 
     #[derive(Default)]
     struct RpcTestOutput(Mutex<Vec<Value>>);
@@ -2683,6 +2794,20 @@ mod tests {
         }
 
         fn kill_tracked_detached_children(&self) {}
+    }
+
+    #[tokio::test]
+    async fn a_panicking_command_releases_its_active_slot() {
+        let active_commands = AtomicUsize::new(0);
+        let command = poll_eager(async {
+            let _active = ActiveCommand::begin(&active_commands);
+            tokio::task::yield_now().await;
+            panic!("command panicked");
+        })
+        .unwrap();
+        assert_eq!(active_commands.load(Ordering::SeqCst), 1);
+        assert!(AssertUnwindSafe(command).catch_unwind().await.is_err());
+        assert_eq!(active_commands.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
@@ -2743,6 +2868,7 @@ mod tests {
             output.clone(),
             None,
             RpcQuestionSources::default(),
+            None,
         );
 
         let entered = Arc::new(tokio::sync::Notify::new());

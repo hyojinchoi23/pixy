@@ -23,6 +23,7 @@ mod agent_session_tree_navigation;
 mod agent_session_turn;
 mod agent_session_virtual_models;
 mod args;
+mod ask_tool;
 mod auth_check;
 mod auth_login;
 mod auth_logout;

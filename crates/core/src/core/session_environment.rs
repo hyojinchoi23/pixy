@@ -1,5 +1,6 @@
 use std::{
     borrow::Cow,
+    ffi::OsStr,
     io,
     path::{Path, PathBuf},
     sync::Arc,
@@ -7,10 +8,16 @@ use std::{
 };
 
 use chrono::{DateTime, FixedOffset, Local, Utc};
-use pixy_identity::{ENV_AI_AGENT, ENV_CODING_AGENT, EnvKey, product_env::ProductEnv};
+use pixy_identity::{
+    APP_CONFIG_DIR, ENV_AI_AGENT, ENV_CODING_AGENT, EnvKey,
+    product_env::{ProductEnv, resolve_agent_dir},
+};
 use uuid::Uuid;
 
-use crate::{config::AppConfig, utils::paths::strip_verbatim_prefix};
+use crate::{
+    config::{AppConfig, get_home_agent_dir},
+    utils::paths::strip_verbatim_prefix,
+};
 
 use super::session_manager::{DefaultSessionStorage, SessionStorageFactory};
 use super::tools::file_mutation_queue::FileMutationQueue;
@@ -381,8 +388,21 @@ impl SessionEnvironment {
         self.stdout_is_tty
     }
 
-    pub(crate) fn agent_dir_override(&self) -> Option<&Path> {
-        self.agent_dir_override.as_deref()
+    pub(crate) fn agent_dir(&self) -> io::Result<PathBuf> {
+        if let Some(dir) = &self.agent_dir_override {
+            return Ok(dir.clone());
+        }
+        let value = self.env(self.app_config.env_agent_dir());
+        if value.as_deref().is_none_or(str::is_empty)
+            && self.app_config.config_dir_name() != APP_CONFIG_DIR
+        {
+            return Ok(get_home_agent_dir(self));
+        }
+        resolve_agent_dir(
+            value.as_deref().map(OsStr::new),
+            Some(self.home_dir()),
+            None,
+        )
     }
 
     pub(crate) fn set_agent_dir(&mut self, path: PathBuf) {

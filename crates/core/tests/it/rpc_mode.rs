@@ -13,9 +13,9 @@ use pixy_core::{
         agent_session_runtime::{ConversationChanged, ConversationKey},
         agent_session_services::AgentSessionRuntimeDiagnostic,
         extensions::{
-            CommandOptions, DialogOptions, ExtensionContext, InputEvent, InputEventResult,
-            InputSource, MessageContent, SendUserMessageOptions, SessionShutdownEvent,
-            SessionStartEvent, StreamingBehavior, UiRequest,
+            AskAnswer, AskQuestion, CommandOptions, DialogOptions, ExtensionContext, InputEvent,
+            InputEventResult, InputSource, MessageContent, SendUserMessageOptions,
+            SessionShutdownEvent, SessionStartEvent, StreamingBehavior, UiRequest,
         },
     },
     modes::{
@@ -23,7 +23,8 @@ use pixy_core::{
         print_mode::ShutdownSignal,
         rpc::{
             rpc_mode::{
-                HostedRpc, HostedSnapshot, RpcRequest, run_hosted_rpc_mode_with_question_sources,
+                HostedRpc, HostedSnapshot, RpcRequest, run_hosted_rpc_mode,
+                run_hosted_rpc_mode_with_question_sources,
             },
             rpc_types::{
                 AgentMessage, RpcQuestionSources, RpcStatePatch, RpcUiQuestion, RpcUiResolution,
@@ -1062,42 +1063,77 @@ async fn emits_extension_ui_requests_and_resolves_them_from_responses() {
 }
 
 enum QuestionEvent {
-    Open(Value),
+    Open(Arc<RpcUiQuestion>),
     Resolved(Value),
     Response(Value),
 }
 
-struct QuestionHost(
-    mpsc::UnboundedSender<QuestionEvent>,
-    Option<mpsc::UnboundedSender<bool>>,
-);
+async fn next_question_event(events: &mut mpsc::UnboundedReceiver<QuestionEvent>) -> QuestionEvent {
+    time::timeout(Duration::from_secs(10), events.recv())
+        .await
+        .expect("timed out waiting for a hosted question event")
+        .expect("hosted question events ended")
+}
+
+struct QuestionHost {
+    events: mpsc::UnboundedSender<QuestionEvent>,
+    session_events: Option<mpsc::UnboundedSender<bool>>,
+    pending: Mutex<Option<Arc<RpcUiQuestion>>>,
+}
+
+impl QuestionHost {
+    fn new(events: mpsc::UnboundedSender<QuestionEvent>) -> Self {
+        Self {
+            events,
+            session_events: None,
+            pending: Mutex::default(),
+        }
+    }
+}
 
 impl HostedRpc for QuestionHost {
     fn conversation_changed(&self, _: &ConversationChanged, _: &AgentSession) {}
 
     fn snapshot(&self) -> HostedSnapshot {
-        unreachable!()
+        let question = self
+            .pending
+            .lock()
+            .clone()
+            .expect("expected a pending question");
+        HostedSnapshot {
+            key: question.key.clone(),
+            snapshot_seq: 0,
+            messages: vec![],
+            state: Map::new(),
+            is_streaming: false,
+            assistant: None,
+            tools: vec![],
+            queue: None,
+            pending_ui_requests: vec![question],
+        }
     }
 
     fn state_changed(&self, _: &ConversationKey, _: RpcStatePatch) {}
 
     fn ui_request(&self, question: Arc<RpcUiQuestion>) {
-        let _ = self.0.send(QuestionEvent::Open(question.snapshot_wire()));
+        *self.pending.lock() = Some(question.clone());
+        let _ = self.events.send(QuestionEvent::Open(question));
     }
 
     fn ui_resolved(&self, question: &RpcUiQuestion, reason: RpcUiResolution) {
-        let _ = self.0.send(QuestionEvent::Resolved(json!({
+        self.pending.lock().take();
+        let _ = self.events.send(QuestionEvent::Resolved(json!({
             "requestId": question.request_id, "reason": reason,
         })));
     }
 
     fn response(&self, _: &str, response: Value) {
-        let _ = self.0.send(QuestionEvent::Response(response));
+        let _ = self.events.send(QuestionEvent::Response(response));
     }
 
     fn event(&self, event: Map<String, Value>) {
         if event["type"] == "agent_end"
-            && let Some(output) = &self.1
+            && let Some(output) = &self.session_events
         {
             let _ = output.send(false);
         }
@@ -1116,7 +1152,7 @@ impl HostedRpc for QuestionHost {
             SessionEventSnapshot::Event(
                 pixy_core::core::agent_session::AgentSessionEvent::AgentEnd { .. }
             )
-        ) && let Some(output) = &self.1
+        ) && let Some(output) = &self.session_events
         {
             let _ = output.send(true);
         }
@@ -1126,8 +1162,6 @@ impl HostedRpc for QuestionHost {
 
 #[tokio::test]
 async fn hosted_rpc_sends_agent_end_through_the_typed_session_event_path() {
-    use pixy_core::modes::rpc::rpc_mode::run_hosted_rpc_mode;
-
     let fixture = fixture(RuntimeSetup::default(), vec![text_step("done")]).await;
     fixture.runtime.set_require_expected_conversation(true);
     let command = json!({
@@ -1136,12 +1170,14 @@ async fn hosted_rpc_sends_agent_end_through_the_typed_session_event_path() {
     let (input, receiver) = mpsc::unbounded_channel();
     let (output, _responses) = mpsc::unbounded_channel();
     let (session_events, mut events) = mpsc::unbounded_channel();
+    let mut host = QuestionHost::new(output);
+    host.session_events = Some(session_events);
     let task = tokio::spawn(async move {
         run_hosted_rpc_mode(
             &fixture.runtime,
             Arc::new(FakeProcess::default()),
             receiver,
-            Arc::new(QuestionHost(output, Some(session_events))),
+            Arc::new(host),
         )
         .await
     });
@@ -1154,6 +1190,290 @@ async fn hosted_rpc_sends_agent_end_through_the_typed_session_event_path() {
     drop(input);
     assert_eq!(task.await.unwrap(), 0);
     assert_eq!(typed, Some(true));
+}
+
+#[tokio::test]
+async fn hosted_ask_publishes_questions_and_validates_answers() {
+    let wire_questions = json!([
+        {"question": "Which color?", "options": [
+            {"label": "Blue", "description": "Cool", "recommended": true},
+            {"label": "Red"}
+        ]},
+        {"question": "Which shapes?", "options": [{"label": "Circle"}], "multiple": true},
+        {"question": "Anything else?"}
+    ]);
+    let questions: Vec<AskQuestion> = serde_json::from_value(wire_questions.clone()).unwrap();
+    let (results, mut answers) = mpsc::unbounded_channel();
+    let setup = with_extensions(vec![factory(move |api| {
+        let questions = questions.clone();
+        let results = results.clone();
+        api.on::<SessionStartEvent>(move |_, ctx| {
+            let questions = questions.clone();
+            let results = results.clone();
+            Box::pin(async move {
+                let ui = ctx.ui()?;
+                for _ in 0..2 {
+                    results
+                        .send(ui.ask(questions.clone(), None).await?)
+                        .unwrap();
+                }
+                Ok(None)
+            })
+        })?;
+        Ok(())
+    })]);
+    let fixture = fixture(setup, vec![]).await;
+    fixture.runtime.set_require_expected_conversation(true);
+    let (input, receiver) = mpsc::unbounded_channel();
+    let (output, mut events) = mpsc::unbounded_channel();
+    let task = tokio::spawn(async move {
+        run_hosted_rpc_mode(
+            &fixture.runtime,
+            Arc::new(FakeProcess::default()),
+            receiver,
+            Arc::new(QuestionHost::new(output)),
+        )
+        .await
+    });
+    let send = |wire: Value| {
+        let mut request = RpcRequest::decode(wire.as_object().unwrap().clone()).unwrap();
+        request.set_host_id("test".into());
+        input.send(request).unwrap();
+    };
+    let respond = |question: &RpcUiQuestion, answer: Value| {
+        send(json!({
+            "type": "extension_ui_response", "expected": question.key,
+            "requestId": question.request_id, "answer": answer,
+        }));
+    };
+    let QuestionEvent::Open(first) = next_question_event(&mut events).await else {
+        panic!("expected ask request");
+    };
+    assert_eq!(
+        Value::Object(first.request_wire()),
+        json!({
+            "type": "extension_ui_request", "id": first.request_id, "method": "ask",
+            "questions": wire_questions,
+        })
+    );
+    let requested_at = first
+        .requested_at
+        .expect("expected hosted request timestamp");
+    send(json!({"type": "get_messages"}));
+    let QuestionEvent::Response(snapshot) = next_question_event(&mut events).await else {
+        panic!("expected snapshot");
+    };
+    assert_eq!(
+        snapshot["data"]["pendingUiRequests"],
+        json!([{
+            "key": first.key, "requestId": first.request_id, "method": "ask",
+            "requestedAt": requested_at, "payload": {"questions": wire_questions},
+        }])
+    );
+
+    for invalid in [
+        json!({"answers": [{"picked": [0]}]}),
+        json!({"answers": [{"picked": [2]}, {"picked": []}, {"picked": []}]}),
+        json!({"answers": [[[0]], {"picked": []}, {"picked": []}]}),
+        json!({"answers": [{"picked": [0]}, {"picked": []}, {"picked": [], "text": null}]}),
+        json!({"cancelled": true, "answers": []}),
+    ] {
+        respond(&first, invalid);
+        let QuestionEvent::Response(response) = next_question_event(&mut events).await else {
+            panic!("expected rejection with the question still pending");
+        };
+        assert_eq!(response["success"], false);
+        assert_eq!(
+            response["error"],
+            "Invalid answer for the extension UI request"
+        );
+    }
+    let valid =
+        json!({"answers": [{"picked": [1]}, {"picked": [0]}, {"picked": [], "text": "No"}]});
+    respond(&first, valid.clone());
+    let QuestionEvent::Resolved(resolved) = next_question_event(&mut events).await else {
+        panic!("expected resolution");
+    };
+    assert_eq!(
+        resolved,
+        json!({"requestId": first.request_id, "reason": "answered"})
+    );
+    let QuestionEvent::Response(response) = next_question_event(&mut events).await else {
+        panic!("expected success response");
+    };
+    assert_eq!(response["success"], true);
+    assert_eq!(
+        serde_json::to_value(
+            time::timeout(Duration::from_secs(10), answers.recv())
+                .await
+                .unwrap()
+                .unwrap()
+        )
+        .unwrap(),
+        valid["answers"]
+    );
+    let QuestionEvent::Open(second) = next_question_event(&mut events).await else {
+        panic!("expected second ask request");
+    };
+    respond(&first, valid);
+    let QuestionEvent::Response(late) = next_question_event(&mut events).await else {
+        panic!("expected rejection of late answer");
+    };
+    assert_eq!(late["code"], "already_resolved");
+    respond(&second, json!({"cancelled": true}));
+    let QuestionEvent::Resolved(cancelled) = next_question_event(&mut events).await else {
+        panic!("expected cancellation");
+    };
+    assert_eq!(
+        cancelled,
+        json!({"requestId": second.request_id, "reason": "cancelled"})
+    );
+    let QuestionEvent::Response(response) = next_question_event(&mut events).await else {
+        panic!("expected success response");
+    };
+    assert_eq!(response["success"], true);
+    assert_eq!(
+        time::timeout(Duration::from_secs(10), answers.recv())
+            .await
+            .unwrap(),
+        Some(None)
+    );
+    drop(input);
+    assert_eq!(task.await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn stdio_ask_uses_select_and_input_on_the_existing_wire() {
+    let (results, mut answers) = mpsc::unbounded_channel();
+    let setup = with_extensions(vec![factory(move |api| {
+        let results = results.clone();
+        api.register_command(
+            "ask-test",
+            CommandOptions {
+                description: None,
+                get_argument_completions: None,
+                handler: Arc::new(move |(_args, ctx)| {
+                    let results = results.clone();
+                    Box::pin(async move {
+                        let questions = serde_json::from_value(json!([
+                            {"question": "Which color?", "options": [{"label": "Blue"}]}
+                        ]))
+                        .unwrap();
+                        results
+                            .send(ctx.session.ui()?.ask(questions, None).await?)
+                            .unwrap();
+                        Ok(())
+                    })
+                }),
+            },
+        )
+    })]);
+    let mut run = RpcRun::start(fixture(setup, vec![]).await);
+    run.started().await;
+    run.send(json!({"type": "prompt", "message": "/ask-test"}))
+        .await;
+    let requests = |run: &RpcRun| {
+        run.records()
+            .into_iter()
+            .filter(|record| record["type"] == "extension_ui_request")
+            .collect::<Vec<_>>()
+    };
+    let mut expected = vec![];
+    for (method, value) in [("select", "2. Type an answer"), ("input", "Green")] {
+        eventually(method, || requests(&run).len() > expected.len()).await;
+        let request = requests(&run).pop().unwrap();
+        let mut wire = json!({
+            "type": "extension_ui_request", "id": request["id"], "method": method,
+            "title": "Which color?",
+        });
+        if method == "select" {
+            wire["options"] = json!(["1. Blue", "2. Type an answer"]);
+        }
+        expected.push(wire);
+        run.send(json!({"type": "extension_ui_response", "id": request["id"], "value": value}))
+            .await;
+    }
+    assert_eq!(
+        time::timeout(Duration::from_secs(10), answers.recv())
+            .await
+            .unwrap(),
+        Some(Some(vec![AskAnswer {
+            picked: vec![],
+            text: Some("Green".into())
+        }]))
+    );
+    assert_eq!(requests(&run), expected);
+}
+
+#[tokio::test]
+async fn hosted_questions_stay_open_while_the_injected_clock_is_frozen() {
+    let timeout = Duration::from_millis(100);
+    let setup = with_extensions(vec![factory(move |api| {
+        api.on::<SessionStartEvent>(move |_, ctx| {
+            Box::pin(async move {
+                ctx.ui()?
+                    .prompt(UiRequest::Input {
+                        title: "Frozen question".into(),
+                        placeholder: None,
+                        dialog: DialogOptions {
+                            timeout: Some(timeout),
+                            signal: None,
+                        },
+                    })
+                    .await?;
+                Ok(None)
+            })
+        })?;
+        Ok(())
+    })]);
+    let fixture = fixture(setup, vec![]).await;
+    fixture.runtime.set_require_expected_conversation(true);
+    time::pause();
+    let frozen = Instant::now();
+    let sources = RpcQuestionSources::new(
+        || Uuid::from_u128(1),
+        move || frozen,
+        |_| Box::pin(std::future::pending()),
+        || UNIX_EPOCH,
+    );
+    let (input, receiver) = mpsc::unbounded_channel();
+    let (output, mut events) = mpsc::unbounded_channel();
+    let runtime = fixture.runtime.clone();
+    let task = tokio::spawn(async move {
+        run_hosted_rpc_mode_with_question_sources(
+            &runtime,
+            Arc::new(FakeProcess::default()),
+            receiver,
+            Arc::new(QuestionHost::new(output)),
+            sources,
+        )
+        .await
+    });
+    let QuestionEvent::Open(question) = next_question_event(&mut events).await else {
+        panic!("expected a question");
+    };
+    tokio::select! {
+        _ = events.recv() => panic!("question resolved while its clock was frozen"),
+        () = time::sleep(timeout * 2) => {}
+    }
+
+    let wire = json!({
+        "type": "extension_ui_response", "expected": question.key,
+        "requestId": question.request_id, "answer": {"value": "answer"},
+    });
+    let mut request = RpcRequest::decode(wire.as_object().unwrap().clone()).unwrap();
+    request.set_host_id("answer".into());
+    input.send(request).unwrap();
+    let QuestionEvent::Resolved(resolved) = next_question_event(&mut events).await else {
+        panic!("expected question resolution");
+    };
+    assert_eq!(resolved["reason"], "answered");
+    let QuestionEvent::Response(response) = next_question_event(&mut events).await else {
+        panic!("expected acceptance response");
+    };
+    assert_eq!(response["success"], true, "{response}");
+    drop(input);
+    assert_eq!(task.await.unwrap(), 0);
 }
 
 #[tokio::test]
@@ -1189,6 +1509,7 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
     let start = Instant::now();
     let registration_time = start - Duration::from_millis(40);
     let injected_now = Arc::new(Mutex::new(registration_time));
+    let clock_changed = Arc::new(Notify::new());
     let wall_reads = Arc::new(AtomicUsize::new(0));
     let ids = Mutex::new(
         [
@@ -1203,6 +1524,23 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
         {
             let now = injected_now.clone();
             move || *now.lock()
+        },
+        {
+            let now = injected_now.clone();
+            let clock_changed = clock_changed.clone();
+            move |deadline| {
+                let now = now.clone();
+                let clock_changed = clock_changed.clone();
+                Box::pin(async move {
+                    loop {
+                        let changed = clock_changed.notified();
+                        if *now.lock() >= deadline {
+                            return;
+                        }
+                        changed.await;
+                    }
+                })
+            }
         },
         {
             let reads = wall_reads.clone();
@@ -1220,7 +1558,7 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
             &runtime,
             Arc::new(FakeProcess::default()),
             receiver,
-            Arc::new(QuestionHost(output, None)),
+            Arc::new(QuestionHost::new(output)),
             sources,
         )
         .await
@@ -1229,6 +1567,7 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
     let Some(QuestionEvent::Open(first)) = events.recv().await else {
         panic!("expected first question")
     };
+    let first = first.snapshot_wire();
     assert_eq!(first["requestId"], "00000000-0000-4000-8000-000000000001");
     assert_eq!(first["requestedAt"], 1_700_000_000_123u64);
     assert_eq!(wall_reads.load(Ordering::SeqCst), 1);
@@ -1238,6 +1577,7 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
     assert!(events.try_recv().is_err());
     let later = start + Duration::from_secs(10);
     *injected_now.lock() = later;
+    clock_changed.notify_one();
     let Some(QuestionEvent::Resolved(expired)) =
         time::timeout_at(start + Duration::from_millis(62), events.recv())
             .await
@@ -1253,6 +1593,7 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
     let Some(QuestionEvent::Open(tied)) = events.recv().await else {
         panic!("expected tie question")
     };
+    let tied = tied.snapshot_wire();
     assert_eq!(tied["requestId"], "00000000-0000-4000-8000-000000000002");
     assert_eq!(tied["expiresAt"], 1_700_000_000_223u64);
     assert!(Instant::now() < later + timeout);
@@ -1283,6 +1624,7 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
     let Some(QuestionEvent::Open(zero)) = events.recv().await else {
         panic!("expected zero-timeout question")
     };
+    let zero = zero.snapshot_wire();
     assert_eq!(zero["requestId"], "00000000-0000-4000-8000-000000000003");
     assert_eq!(zero["requestedAt"], 1_700_000_000_123u64);
     assert_eq!(wall_reads.load(Ordering::SeqCst), 3);

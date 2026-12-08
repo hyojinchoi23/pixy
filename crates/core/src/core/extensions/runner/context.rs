@@ -49,10 +49,29 @@ impl ExtensionRunner {
             UiRequest::Editor { title, .. } => (UiPromptKind::Editor, Some(title.clone())),
             UiRequest::Custom { .. } => (UiPromptKind::Custom, None),
         };
-        let prompt = UiPrompt {
+        let _guard = self.begin_ui_prompt(UiPrompt {
             kind: prompt.0,
             title: prompt.1.filter(|title| !title.is_empty()),
+        });
+        ui.prompt(request).await
+    }
+
+    async fn ask_ui(
+        &self,
+        questions: Vec<AskQuestion>,
+        signal: Option<CancellationToken>,
+    ) -> ExtensionResult<Option<Vec<AskAnswer>>> {
+        let Some(ui) = self.ui_binding()? else {
+            return Ok(None);
         };
+        let _guard = self.begin_ui_prompt(UiPrompt {
+            kind: UiPromptKind::Custom,
+            title: questions.first().map(|question| question.question.clone()),
+        });
+        ui.ask(questions, signal).await
+    }
+
+    fn begin_ui_prompt(&self, prompt: UiPrompt) -> UiPromptGuard<'_> {
         let outer = {
             let mut state = self.inner.state.lock();
             match &mut state.ui_prompt {
@@ -66,18 +85,10 @@ impl ExtensionRunner {
                 }
             }
         };
-        let mut guard = UiPromptGuard {
-            runner: self,
-            completed: false,
-        };
         if outer {
             self.queue_notification(UiPromptStartEvent(prompt));
         }
-        let result = ui.prompt(request).await;
-        if let Some(prompt) = guard.finish() {
-            self.queue_notification(UiPromptEndEvent(prompt));
-        }
-        result
+        UiPromptGuard { runner: self }
     }
 
     pub fn wrap_registered_tool(&self, registered: &RegisteredTool) -> AgentTool {
@@ -107,12 +118,10 @@ impl ExtensionRunner {
 
 struct UiPromptGuard<'a> {
     runner: &'a ExtensionRunner,
-    completed: bool,
 }
 
 impl UiPromptGuard<'_> {
-    fn finish(&mut self) -> Option<UiPrompt> {
-        self.completed = true;
+    fn finish(&self) -> Option<UiPrompt> {
         let mut state = self.runner.inner.state.lock();
         let (depth, _) = state.ui_prompt.as_mut()?;
         *depth -= 1;
@@ -126,9 +135,7 @@ impl UiPromptGuard<'_> {
 
 impl Drop for UiPromptGuard<'_> {
     fn drop(&mut self) {
-        if !self.completed
-            && let Some(prompt) = self.finish()
-        {
+        if let Some(prompt) = self.finish() {
             self.runner.queue_notification(UiPromptEndEvent(prompt));
         }
     }
@@ -326,6 +333,17 @@ impl ExtensionUIContext for BoundUi {
         Box::pin(async move {
             let runner = self.session.runner()?;
             runner.prompt_ui(request).await
+        })
+    }
+
+    fn ask(
+        &self,
+        questions: Vec<AskQuestion>,
+        signal: Option<CancellationToken>,
+    ) -> ExtensionFuture<'_, Option<Vec<AskAnswer>>> {
+        Box::pin(async move {
+            let runner = self.session.runner()?;
+            runner.ask_ui(questions, signal).await
         })
     }
 

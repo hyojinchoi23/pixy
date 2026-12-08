@@ -64,6 +64,37 @@ describe("serve v2 wire fixtures", () => {
     expect(readSnapshot(session, snapshot).requests).toMatchObject([{ requestedAt, expiresAt }])
   })
 
+  it("decodes an ask in live events and snapshot entries", () => {
+    const questions = [
+      { question: "Which?", options: [{ label: "A", description: "First", recommended: true }, { label: "B" }], multiple: true },
+      { question: "Why?" },
+    ]
+    const payload = { questions }
+    const live = { session, key, id: "q1", method: "ask", questions, requestedAt: 123, expiresAt: null }
+    expect.soft(liveUiRequest(session, key, fixtures.liveRequest("q1", "ask", payload, 123))).toEqual(live)
+    const pending = fixtures.pendingRequest(key, "q1", "ask", payload, 456, 123)
+    expect(readSnapshot(session, fixtures.snapshotReply(key, 2, [], {}, null, fixtures.emptyQueue(), [pending])).requests)
+      .toEqual([{ ...live, expiresAt: 456 }])
+  })
+
+  it.each([
+    undefined,
+    [],
+    [null],
+    [{ question: " " }],
+    [{ question: "Valid?" }, { question: 42 }],
+    [{ question: "Pick", multiple: "true" }],
+    [{ question: "Pick", options: {} }],
+    [{ question: "Pick", options: [{ label: "" }] }],
+    [{ question: "Pick", options: [{ label: "A", description: 3 }] }],
+    [{ question: "Pick", options: [{ label: "A", recommended: "yes" }] }],
+    [{ question: "Pick", options: [{ label: "A", recommended: true }, { label: "B", recommended: true }] }],
+  ].map((questions) => ({ questions })))("drops malformed ask questions ($questions)", (payload) => {
+    expect(liveUiRequest(session, key, fixtures.liveRequest("q1", "ask", payload))).toBeNull()
+    const pending = fixtures.pendingRequest(key, "q1", "ask", payload)
+    expect(readSnapshot(session, fixtures.snapshotReply(key, 2, [], {}, null, fixtures.emptyQueue(), [pending])).requests).toEqual([])
+  })
+
   it("decodes only the history replacement events that serve emits", () => {
     const messages = [fixtures.assistantMessage("replacement", 1)]
     expect(replacementMessages(fixtures.compactionHistoryEvent(messages))).toEqual(messages)

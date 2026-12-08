@@ -439,6 +439,14 @@ impl ExtensionAPI {
     }
 
     pub fn register_tool(&self, tool: ToolDefinition) -> ExtensionResult<()> {
+        self.register_tool_definition(tool.into_ordinary_tool())
+    }
+
+    pub(crate) fn register_mcp_tool(&self, tool: ToolDefinition) -> ExtensionResult<()> {
+        self.register_tool_definition(tool)
+    }
+
+    fn register_tool_definition(&self, tool: ToolDefinition) -> ExtensionResult<()> {
         if !tool.declaration.parameters.is_object() {
             return Err(format!(
                 "Tool \"{}\" registered by extension \"{}\" must define an object parameter schema.",

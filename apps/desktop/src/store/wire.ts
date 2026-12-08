@@ -1,5 +1,6 @@
 import type { BridgeError, BridgeItem, ConversationKey } from "@/bridge/types"
-import type { ContextUsage, EditDiff, ModelInfo, PromptQueue, SessionMeta, UiDialogMethod, UiRequest } from "./types"
+import { askAnswerFits, trimAskText } from "./ask"
+import type { AskAnswer, AskOption, AskQuestion, AskResult, ContextUsage, EditDiff, ModelInfo, PromptQueue, SessionMeta, UiDialogMethod, UiRequest } from "./types"
 
 export type Json = Record<string, unknown>
 
@@ -60,6 +61,7 @@ export function contextUsage(stats: unknown): ContextUsage | null {
 }
 
 const DIALOG_METHODS: readonly UiDialogMethod[] = ["select", "confirm", "input", "editor"]
+const UI_METHODS: readonly UiRequest["method"][] = ["ask", "select", "confirm", "input", "editor"]
 
 export function conversationKey(value: unknown): ConversationKey | null {
   const conversationId = text(field(value, "conversationId"))
@@ -117,24 +119,93 @@ export function isAlreadyResolved(error: unknown): boolean {
   return field(error, "code") === "already_resolved"
 }
 
+function askOption(value: unknown, fromResult: boolean): AskOption | null {
+  if (!isObject(value)) return null
+  const { label, description, recommended } = value
+  if (typeof label !== "string" || trimAskText(label) === "" ||
+      (description !== undefined && typeof description !== "string" && !(fromResult && description === null)) ||
+      (recommended !== undefined && typeof recommended !== "boolean")) return null
+  return {
+    label,
+    ...(typeof description === "string" ? { description } : {}),
+    ...(recommended === undefined ? {} : { recommended }),
+  }
+}
+
+function askQuestions(value: unknown, fromResult = false): AskQuestion[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null
+  const questions: AskQuestion[] = []
+  for (const item of value) {
+    if (!isObject(item)) return null
+    const { question, options, multiple } = item
+    if (typeof question !== "string" || trimAskText(question) === "" ||
+        (multiple !== undefined && typeof multiple !== "boolean") ||
+        (options !== undefined && !Array.isArray(options))) return null
+    const decoded: AskOption[] = []
+    for (const value of options ?? []) {
+      const option = askOption(value, fromResult)
+      if (option === null) return null
+      decoded.push(option)
+    }
+    if (decoded.filter((option) => option.recommended).length > 1) return null
+    questions.push({
+      question,
+      ...(options === undefined ? {} : { options: decoded }),
+      ...(multiple === undefined ? {} : { multiple }),
+    })
+  }
+  return questions
+}
+
+export function askAnswers(questions: readonly AskQuestion[], value: unknown): AskAnswer[] | null {
+  if (!Array.isArray(value) || value.length !== questions.length) return null
+  const answers: AskAnswer[] = []
+  for (const [index, entry] of value.entries()) {
+    if (!isObject(entry) || !Array.isArray(entry.picked) ||
+        !entry.picked.every((pick): pick is number => typeof pick === "number") ||
+        ("text" in entry && typeof entry.text !== "string") ||
+        Object.keys(entry).some((key) => key !== "picked" && key !== "text")) return null
+    const answer = { picked: entry.picked, ...(typeof entry.text === "string" ? { text: entry.text } : {}) }
+    if (!askAnswerFits(questions[index], answer)) return null
+    answers.push(answer)
+  }
+  return answers
+}
+
+export function askResult(details: unknown): AskResult | null {
+  const questions = askQuestions(field(details, "questions"), true)
+  if (questions === null) return null
+  if (field(details, "cancelled") === true) return { questions, cancelled: true }
+  const answers = askAnswers(questions, field(details, "answers"))
+  return answers === null ? null : { questions, answers }
+}
+
 function uiRequest(
   session: string, key: ConversationKey, id: string | null, kind: unknown, payload: unknown,
   timing: Pick<UiRequest, "requestedAt" | "expiresAt">,
 ): UiRequest | null {
+  if (id === null) return null
+  const identity = { session, key, id, ...timing }
+  if (kind === "ask") {
+    const questions = askQuestions(field(payload, "questions"))
+    return questions === null ? null : { ...identity, method: "ask", questions }
+  }
   const method = DIALOG_METHODS.find((candidate) => candidate === kind)
-  if (id === null || method === undefined) return null
+  if (method === undefined) return null
   return {
-    session,
-    key,
-    id,
+    ...identity,
     method,
     title: text(field(payload, "title")) ?? "",
     message: text(field(payload, "message")),
     options: list(field(payload, "options")).filter((option): option is string => typeof option === "string"),
     placeholder: text(field(payload, "placeholder")),
     prefill: text(field(payload, "prefill")),
-    ...timing,
   }
+}
+
+export function isUiRequestEvent(body: Json): boolean {
+  return body.type === "extension_ui_request" && text(body.id) !== null &&
+    UI_METHODS.some((method) => method === body.method)
 }
 
 export function liveUiRequest(session: string, key: ConversationKey, body: Json): UiRequest | null {

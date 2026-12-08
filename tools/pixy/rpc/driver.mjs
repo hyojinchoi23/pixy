@@ -5,8 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { trackProcessTree, waitForClose } from "../e5/process-tree.mjs";
 import { usesDefaultPreamble } from "./product-prompt.mjs";
 import { reverseRpcRecord } from "./product-record.mjs";
+import { scenarioArgs } from "./product-args.mjs";
 
 const mock = `http://127.0.0.1:${process.env.MOCK_LLM_PORT ?? 47431}`;
 const namePattern = /^[A-Za-z0-9._-]+$/;
@@ -92,10 +94,11 @@ function configure(caseRoot, agentDir, scenario, headers, pixy) {
 	writeFileSync(join(agentDir, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`);
 }
 
-function deadlineSignal(deadline) {
+function deadlineSignal(deadline, interrupted) {
+	interrupted.throwIfAborted();
 	const remaining = Math.ceil(deadline - performance.now());
 	if (remaining <= 0) throw new Error("deadline exceeded");
-	return AbortSignal.timeout(remaining);
+	return AbortSignal.any([interrupted, AbortSignal.timeout(remaining)]);
 }
 
 function recordSessions(agentDir, records) {
@@ -123,6 +126,8 @@ async function run(scenarioPath, out, command, pixy) {
 	const variables = new Map();
 	let cursor = 0;
 	let child;
+	let closed;
+	let terminate;
 	let exit;
 	let streamError;
 	let stderr = "";
@@ -133,6 +138,10 @@ async function run(scenarioPath, out, command, pixy) {
 	let agentDir;
 	let reversePrompt = false;
 	let phase = "setup";
+	const controller = new AbortController();
+	const interrupt = () => controller.abort(new Error("RPC run interrupted"));
+	process.on("SIGINT", interrupt);
+	process.on("SIGTERM", interrupt);
 
 	function streamFailed(error) {
 		streamError ??= error;
@@ -187,16 +196,17 @@ async function run(scenarioPath, out, command, pixy) {
 		agentDir = join(home, ".pixy", "agent");
 		mkdirSync(work);
 		configure(caseRoot, agentDir, scenario, headers, pixy);
-		deadlineSignal(deadline);
+		deadlineSignal(deadline, controller.signal);
 		const [executable, ...args] = resolveCommand(command);
-		const childArgs = [...args, "--mode", "rpc", "--model", "mock/mock-1", ...(scenario.args ?? [])];
+		const childArgs = [...args, "--mode", "rpc", "--model", "mock/mock-1", ...scenarioArgs(scenario.args ?? [], pixy)];
 		const endOfOptions = childArgs.indexOf("--");
 		const options = endOfOptions < 0 ? childArgs : childArgs.slice(0, endOfOptions);
 		reversePrompt = pixy && defaultPromptCases.has(scenario.name)
 			&& !options.includes("--system-prompt") && usesDefaultPreamble(work, agentDir);
 		const env = { ...process.env, HOME: home, USERPROFILE: home, PIXY_CODING_AGENT_DIR: agentDir };
 		delete env.PIXY_CODING_AGENT_SESSION_DIR;
-		child = spawn(executable, childArgs, { cwd: work, env });
+		child = spawn(executable, childArgs, { cwd: work, env, detached: process.platform !== "win32" });
+		terminate = process.platform === "win32" ? () => child.kill("SIGKILL") : trackProcessTree(child);
 		let partial = "";
 		child.stdout.setEncoding("utf8");
 		child.stdout.on("data", (chunk) => {
@@ -208,13 +218,14 @@ async function run(scenarioPath, out, command, pixy) {
 		child.stderr.setEncoding("utf8");
 		child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(-8192); });
 		for (const source of [child, child.stdin, child.stdout, child.stderr]) source.on("error", streamFailed);
-		child.on("close", (code, signal) => {
+		closed = new Promise((resolve) => child.once("close", (code, signal) => {
 			exit = { code, signal };
 			changes.emit("change");
-		});
+			resolve(true);
+		}));
 		for (const [index, step] of scenario.steps.entries()) {
 			phase = `step ${index + 1} (${Object.keys(step).join(", ")})`;
-			const signal = deadlineSignal(deadline);
+			const signal = deadlineSignal(deadline, controller.signal);
 			if (Object.hasOwn(step, "send")) {
 				assertRunning();
 				if (child.stdin.writableEnded) throw new Error("stdin is closed");
@@ -237,7 +248,7 @@ async function run(scenarioPath, out, command, pixy) {
 			}
 		}
 		phase = "shutdown";
-		const signal = deadlineSignal(deadline);
+		const signal = deadlineSignal(deadline, controller.signal);
 		if (!child.stdin.writableEnded) child.stdin.end();
 		while (!exit) await once(changes, "change", { signal });
 		if (streamError) throw streamError;
@@ -245,16 +256,21 @@ async function run(scenarioPath, out, command, pixy) {
 	} catch (error) {
 		const cause = ["AbortError", "TimeoutError"].includes(error.name) ? "deadline exceeded" : error.message;
 		failure = `${phase}: ${cause}`;
-		if (child && !exit) {
-			child.kill("SIGKILL");
-			child.stdin.destroy();
+	} finally {
+		if (child) {
 			try {
-				await once(child, "close", { signal: AbortSignal.timeout(1000) });
-			} catch {
+				await terminate();
+				if (!await waitForClose(closed)) throw new Error("Could not confirm RPC output closed");
+			} catch (error) {
+				failure = [failure, `cleanup: ${error.message}`].filter(Boolean).join("\n");
+			} finally {
+				child.stdin.destroy();
 				child.stdout.destroy();
 				child.stderr.destroy();
 			}
 		}
+		process.off("SIGINT", interrupt);
+		process.off("SIGTERM", interrupt);
 	}
 	const exitRecord = { k: "exit", code: exit?.code ?? child?.exitCode ?? null, signal: exit?.signal ?? child?.signalCode ?? null };
 	records.push(exitRecord);

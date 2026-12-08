@@ -2,6 +2,10 @@ use std::borrow::Cow;
 
 use crate::{CLI_AI_AGENT_VALUE, CLI_CODING_AGENT_VALUE, EnvKey};
 
+mod agent_dir;
+
+pub use agent_dir::resolve_agent_dir;
+
 /// The spelling used by the product for this key.
 pub fn current_env_name(key: EnvKey) -> Cow<'static, str> {
     Cow::Borrowed(key.name())

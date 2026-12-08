@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use indexmap::IndexMap;
 use serde_json::{Map, Number, Value};
@@ -11,7 +11,6 @@ pub(crate) struct ToolCallArgumentsStream {
     parser: StreamingJsonParser,
     shown: Option<Arc<Node>>,
     emitted: bool,
-    last: Option<Value>,
     projection_credit: usize,
 }
 
@@ -26,15 +25,6 @@ impl ToolCallArgumentsStream {
         }
         self.projection_credit = self.projection_credit.saturating_sub(cost);
         true
-    }
-
-    pub(crate) fn append(&mut self, delta: &str) -> Value {
-        self.text.push_str(delta);
-        self.parser.append(delta);
-        if !self.projection_allowed(delta) {
-            return self.last.clone().unwrap_or_else(empty_arguments);
-        }
-        self.partial()
     }
 
     pub(crate) fn append_changed(&mut self, delta: &str) -> Option<Value> {
@@ -52,14 +42,6 @@ impl ToolCallArgumentsStream {
         }
     }
 
-    pub(crate) fn replace(&mut self, text: &str) -> (Value, Option<String>) {
-        let (changed, delta) = self.replace_changed(text);
-        if let Some(value) = changed {
-            self.last = Some(value);
-        }
-        (self.last.clone().unwrap_or_else(empty_arguments), delta)
-    }
-
     pub(crate) fn replace_changed(&mut self, text: &str) -> (Option<Value>, Option<String>) {
         if let Some(delta) = text.strip_prefix(&self.text) {
             if delta.is_empty() {
@@ -69,13 +51,6 @@ impl ToolCallArgumentsStream {
         }
         *self = Self::default();
         (self.append_changed(text), None)
-    }
-
-    fn partial(&mut self) -> Value {
-        if let Some(value) = self.refreshed() {
-            self.last = Some(value);
-        }
-        self.last.clone().unwrap_or_else(empty_arguments)
     }
 
     fn refreshed(&mut self) -> Option<Value> {
@@ -213,6 +188,7 @@ const MAX_REPORTED_DEPTH: usize = 32;
 #[derive(Default)]
 struct OpenString {
     units: Vec<u16>,
+    snapshot_units: Option<Arc<RwLock<Vec<u16>>>>,
     escape: String,
     key: bool,
     slot: Option<Slot>,
@@ -515,12 +491,12 @@ impl StreamingJsonParser {
         self.cache.clone()
     }
 
-    fn fresh_snapshot(&self) -> Option<Arc<Node>> {
-        let mut pending = if let Some(string) = &self.string {
-            string.slot.clone().map(|slot| {
-                let text = Value::String(String::from_utf16_lossy(&string.units));
-                (slot, Arc::new(Node::Leaf(Box::new(text))))
-            })
+    fn fresh_snapshot(&mut self) -> Option<Arc<Node>> {
+        let mut pending = if let Some(string) = &mut self.string {
+            string
+                .slot
+                .clone()
+                .map(|slot| (slot, Arc::new(string.snapshot())))
         } else if self.scalar.len() <= MAX_PENDING_SCALAR_LENGTH {
             self.scalar_slot.clone().zip(
                 scalar_value(&self.scalar, true).map(|value| Arc::new(Node::Leaf(Box::new(value)))),
@@ -613,6 +589,17 @@ impl StreamingJsonParser {
 }
 
 impl OpenString {
+    fn snapshot(&mut self) -> Node {
+        let shared = self.snapshot_units.get_or_insert_with(Arc::default);
+        let mut units = shared.write().unwrap_or_else(PoisonError::into_inner);
+        let shared_len = units.len();
+        units.extend_from_slice(&self.units[shared_len..]);
+        Node::Text {
+            units: shared.clone(),
+            len: units.len(),
+        }
+    }
+
     fn push_units(&mut self, units: &[u16]) {
         self.units.extend_from_slice(units);
         self.delta.extend_from_slice(units);
@@ -704,6 +691,10 @@ pub(crate) fn empty_arguments() -> Value {
 #[derive(Clone)]
 pub(crate) enum Node {
     Leaf(Box<Value>),
+    Text {
+        units: Arc<RwLock<Vec<u16>>>,
+        len: usize,
+    },
     Array(Vec<Arc<Node>>),
     Object(Box<IndexMap<String, Arc<Node>>>),
 }
@@ -728,7 +719,7 @@ impl Node {
         match self {
             Node::Array(items) => items.len(),
             Node::Object(members) => members.len(),
-            Node::Leaf(_) => 0,
+            Node::Leaf(_) | Node::Text { .. } => 0,
         }
     }
 
@@ -781,6 +772,10 @@ impl Node {
             if let Some(source) = next.take() {
                 match source {
                     Node::Leaf(value) => finished = Some(Value::clone(value)),
+                    Node::Text { units, len } => {
+                        let units = units.read().unwrap_or_else(PoisonError::into_inner);
+                        finished = Some(Value::String(String::from_utf16_lossy(&units[..*len])));
+                    }
                     Node::Array(items) => {
                         if stack.len() >= max_depth {
                             return None;
@@ -843,7 +838,7 @@ fn take_children(node: &mut Node, out: &mut Vec<Arc<Node>>) {
     match node {
         Node::Array(items) => out.append(items),
         Node::Object(members) => out.extend(std::mem::take(&mut **members).into_values()),
-        Node::Leaf(_) => {}
+        Node::Leaf(_) | Node::Text { .. } => {}
     }
 }
 

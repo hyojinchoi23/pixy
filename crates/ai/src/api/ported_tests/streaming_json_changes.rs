@@ -927,26 +927,28 @@ fn allocates_linearly_in_the_streamed_text_never_per_accumulated_text() {
         serde_json::to_string(&json!({"path": "/src/file.ts", "content": content.chars().take(size).collect::<String>()})).expect("json")
     };
     let cost = |text: &str| {
-        let chars: Vec<char> = text.chars().collect();
-        let mut parsed = 0usize;
+        let mut parser = StreamingJsonParser::default();
         let mut stream = ToolCallArgumentsStream::default();
-        for piece in chars.chunks(32) {
-            let shown = stream.append(&piece.iter().collect::<String>());
-            parsed += shown.as_object().map_or(0, Map::len);
+        let mut preview = Value::Null;
+        for piece in text.as_bytes().chunks(32) {
+            let delta = std::str::from_utf8(piece).unwrap();
+            parser.append(delta);
+            std::hint::black_box(parser.snapshot());
+            stream.append_to(delta, &mut preview);
         }
-        parsed
+        assert_eq!(parser.snapshot_value(), Some(stream.finish().0));
     };
     let small = arguments(50_000);
     let large = arguments(500_000);
-    let small_allocations = super::allocation_count::allocations(|| {
+    let small_bytes = super::allocation_count::allocated_bytes(|| {
         cost(&small);
     });
-    let large_allocations = super::allocation_count::allocations(|| {
+    let large_bytes = super::allocation_count::allocated_bytes(|| {
         cost(&large);
     });
     assert!(
-        large_allocations as f64 / (small_allocations.max(1) as f64) < 40.0,
-        "ten times the text must allocate far less often than the 100x of re-parsing: {small_allocations} -> {large_allocations} allocations"
+        large_bytes < 40 * small_bytes,
+        "ten times the text must allocate far fewer bytes than the 100x of copying each prefix: {small_bytes} -> {large_bytes} bytes"
     );
 }
 

@@ -1,4 +1,5 @@
 import { PendingItems } from "@/store/pendingItems"
+import type { AskQuestion } from "@/store/types"
 import { field, isObject, type Json } from "@/store/wire"
 import {
   assistant, liveRequest, measuredItems, messageEnd, messageStart, messageUpdate, sessionReply, settledEvent,
@@ -42,10 +43,26 @@ const DEMO_EVENTS = [
   settledEvent(),
 ]
 const WAITING_SESSION = "demo-waiting"
+const SELECT_SESSION = "demo-select"
 const WAITING_WORK = "/tmp/pixy-ui-fixture/pixy"
+const ASK_CALL = "demo-ask-call"
 const WAITING_USER = userMessage("Refresh the Codex OAuth token before it expires, then push the fix.", 1)
-const WAITING_REPLY = assistant(textContent("The refresh now runs 5 minutes before expiry, and the two auth tests pass. The fix is committed on codex-oauth; pushing it needs your answer."), "toolUse")
-const WAITING_MESSAGES = [WAITING_USER, WAITING_REPLY]
+const WAITING_TEXT = textContent("The refresh now runs 5 minutes before expiry, and the two auth tests pass. The fix is committed on codex-oauth; pushing it needs your answer.")
+const WAITING_ASK = { questions: [
+  {
+    question: "Push codex-oauth to origin?",
+    options: [
+      { label: "Push", description: "Push the branch to origin now." },
+      { label: "Not yet", description: "Keep the commit local for review.", recommended: true },
+    ],
+  },
+  {
+    question: "What should the handoff summary cover?",
+    multiple: true,
+    options: [{ label: "Refresh timing" }, { label: "Auth tests" }, { label: "Follow-up work" }],
+  },
+] satisfies AskQuestion[] }
+const WAITING_REPLY = assistant([...WAITING_TEXT, toolCall(ASK_CALL, "ask", WAITING_ASK)], "toolUse")
 
 const DEMO_STORED = {
   ...storedSession(`${AGENT_DIR}/sessions/demo.jsonl`, DEMO_WORK, DEMO_USER.content[0].text, "demo-conversation"),
@@ -91,11 +108,20 @@ export class FixtureBridge implements PixyBridge {
     })
     for (const event of [
       { type: "agent_start" }, messageStart(WAITING_USER), messageEnd(WAITING_USER), messageStart(WAITING_REPLY), messageEnd(WAITING_REPLY),
-      liveRequest("demo-push", "select", { title: "Push codex-oauth to origin?", options: ["Push", "Not yet"] }, Date.now() - 12 * 60_000),
-      liveRequest("demo-summary", "input", { title: "What should the handoff summary say?" }),
+      toolStart(ASK_CALL, "ask", WAITING_ASK),
+      liveRequest("demo-ask", "ask", WAITING_ASK, Date.now() - 12 * 60_000),
     ]) waiting.keep(event)
-    waiting.messages = [...WAITING_MESSAGES]
     this.hosted.set(WAITING_SESSION, waiting)
+
+    const select = new FakeConversation(SELECT_SESSION, WAITING_WORK, "demo-select-conversation", null, {
+      model: DEMO_MODEL, sessionName: "Extension select demo",
+    })
+    const selectReply = assistant(WAITING_TEXT, "stop")
+    for (const event of [
+      { type: "agent_start" }, messageStart(WAITING_USER), messageEnd(WAITING_USER), messageStart(selectReply), messageEnd(selectReply),
+      liveRequest("demo-push", "select", { title: "Push codex-oauth to origin?", options: ["Push", "Not yet"] }, Date.now()),
+    ]) select.keep(event)
+    this.hosted.set(SELECT_SESSION, select)
   }
 
   get demoSession(): string {
@@ -197,8 +223,19 @@ export class FixtureBridge implements PixyBridge {
     if (kind === "prompt" && field(result.data, "disposition") === "started") {
       this.schedule(hosted, fields.message)
     }
-    if (session === WAITING_SESSION && kind === "extension_ui_response" && hosted.summary.pendingUiRequestCount === 0) {
-      this.publish(session, settledEvent())
+    if (kind === "extension_ui_response" && hosted.summary.pendingUiRequestCount === 0) {
+      if (session === WAITING_SESSION) {
+        const cancelled = field(fields.answer, "cancelled") === true
+        const content = textContent(cancelled ? "The user left these questions unanswered." : "The user answered the questions.")
+        const details = { ...WAITING_ASK, ...(cancelled ? { cancelled: true } : { answers: field(fields.answer, "answers") }) }
+        this.publish(session,
+          toolEnd(ASK_CALL, "ask", { content, details }),
+          messageEnd({ ...toolResult(ASK_CALL, "ask", content, Date.now()), details }),
+          settledEvent(),
+        )
+      } else if (session === SELECT_SESSION) {
+        this.publish(session, settledEvent())
+      }
     }
     return result
   }

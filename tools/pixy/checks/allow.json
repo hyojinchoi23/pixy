@@ -27,6 +27,7 @@
     "crates/core/src/utils/zip.rs",
     "crates/core/tests/it/review_fx_tools.rs",
     "crates/mcp/src/transports/stdio.rs",
+    "crates/serve-client/src/transport.rs",
     "crates/tui-os/src/unix.rs",
     "crates/tui-os/src/windows.rs",
     "crates/tui-os/tests/it/unix_host.rs"

@@ -3,3 +3,5 @@
 crates/tui/src/utils/east_asian_width.rs
 # highlight.js 10.7.3(BSD-3-Clause) 원본 소스의 문법 작성자 표시: 라이선스상 유지해야 함(ADR-064)
 crates/core/vendor/highlight.js/*
+# GitHub 공개 changelog 녹화의 비로그인 페이지 메타데이터(auth_hydro_click_hmac, uploadToken).
+tools/pixy/e5/web/pages/gh-tokio-changelog.html

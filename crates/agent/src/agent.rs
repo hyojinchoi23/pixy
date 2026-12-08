@@ -65,7 +65,7 @@ impl WeakAgent {
 struct Inner {
     state: AgentState,
     tools_owned: bool,
-    published: Weak<Mutex<PublishedMessages>>,
+    published: Vec<Weak<Mutex<PublishedMessages>>>,
     model_selected: bool,
     options: AgentOptions,
     stream: StreamFn,
@@ -198,15 +198,23 @@ fn freeze_message(message: &mut AgentMessage) {
 
 impl Inner {
     fn set_messages(&mut self, mut messages: Vec<AgentMessage>) {
-        if let Some(published) = self.published.upgrade() {
-            let mut published = lock_published(&published);
+        let mut histories = self.published.iter().filter_map(Weak::upgrade).peekable();
+        if histories.peek().is_some() {
             messages.iter_mut().for_each(freeze_message);
+        }
+        while let Some(history) = histories.next() {
+            let mut published = lock_published(&history);
             let previous = published.messages(&self.state.messages);
             if matches_prefix(&messages, previous) {
                 *published = PublishedMessages::Live(previous.len());
             } else if let PublishedMessages::Live(len) = *published {
-                let mut previous = std::mem::take(&mut self.state.messages);
-                previous.truncate(len);
+                let previous = if histories.peek().is_none() {
+                    let mut previous = std::mem::take(&mut self.state.messages);
+                    previous.truncate(len);
+                    previous
+                } else {
+                    previous.to_vec()
+                };
                 *published = PublishedMessages::Preserved(previous);
             }
         }
@@ -328,7 +336,7 @@ impl Agent {
         Ok(Self(Arc::new(Mutex::new(Inner {
             state,
             tools_owned: false,
-            published: Weak::new(),
+            published: Vec::new(),
             model_selected: initial.model.is_some(),
             stream,
             steering: Queue {
@@ -420,7 +428,10 @@ impl Agent {
         let published = Arc::new(Mutex::new(PublishedMessages::Live(
             inner.state.messages.len(),
         )));
-        inner.published = Arc::downgrade(&published);
+        inner
+            .published
+            .retain(|history| history.strong_count() != 0);
+        inner.published.push(Arc::downgrade(&published));
         PublishedHistory {
             agent: self.clone(),
             published,
@@ -441,8 +452,8 @@ impl Agent {
         else {
             return false;
         };
-        if let Some(published) = inner.published.upgrade() {
-            let mut published = lock_published(&published);
+        for history in inner.published.iter().filter_map(Weak::upgrade) {
+            let mut published = lock_published(&history);
             if let PublishedMessages::Live(len) = *published
                 && index < len
             {
@@ -810,7 +821,7 @@ impl Agent {
                 }
                 AgentEvent::MessageEnd { message } => {
                     state.streaming_message = None;
-                    if published.strong_count() != 0 {
+                    if published.iter().any(|history| history.strong_count() != 0) {
                         freeze_message(message);
                     }
                     state.messages.push(message.clone());

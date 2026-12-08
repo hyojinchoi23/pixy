@@ -277,7 +277,7 @@ async fn bash_commands_reach_inactive_tools_and_attach_images_to_the_call_that_r
 
 #[cfg(unix)]
 #[tokio::test]
-async fn shell_tool_mode_enables_bash_description_and_runtime_features_by_default() {
+async fn shell_tool_mode_enables_bash_runtime_features_by_default() {
     use pixy_agent::types::AgentMessage;
     use pixy_ai::{
         providers::faux::{FauxAssistantMessageOptions, faux_assistant_message, faux_tool_call},
@@ -295,16 +295,6 @@ async fn shell_tool_mode_enables_bash_description_and_runtime_features_by_defaul
     .await;
 
     assert_eq!(harness.session.get_active_tool_names(), ["bash"]);
-    let definition = harness.session.get_tool_definition("bash").unwrap();
-    let description = &definition.declaration.description;
-    for note in [
-        "Runs on ",
-        "use a quoted heredoc",
-        "Pixy commands in this shell:",
-        "To look at an image file, run pixy tool read",
-    ] {
-        assert!(description.contains(note), "{description}");
-    }
     let calls = [
         ("shell-search", "grep -F absent /dev/null"),
         ("shell-socket", "test -S \"$PIXY_TOOL_SOCKET\""),
@@ -369,46 +359,12 @@ async fn shell_tool_mode_respects_an_explicit_commands_opt_out() {
     assert_eq!(harness.session.get_active_tool_names(), ["bash"]);
     let definition = harness.session.get_tool_definition("bash").unwrap();
     assert!(definition.options.reaches_tools.is_none());
-    let description = &definition.declaration.description;
-    assert!(!description.contains("Pixy commands in this shell:"));
-    assert!(!description.contains("pixy tool read"));
-    assert!(description.contains("use a quoted heredoc"));
 }
 
 #[tokio::test]
-async fn shell_tool_description_appends_the_detach_hint_only_when_enabled() {
+async fn direct_and_codemode_do_not_expose_nested_commands_through_bash() {
     use crate::session_support::{HarnessOptions, create_harness};
 
-    let hint = "For a job that should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read LOG later.";
-    for (bash, enabled) in [
-        (json!({}), false),
-        (json!({"detachHint": false}), false),
-        (json!({"detachHint": true}), true),
-    ] {
-        let harness = create_harness(HarnessOptions {
-            settings: Some(
-                serde_json::from_value(
-                    json!({"toolMode": "shell", "experimental": {"bash": bash}}),
-                )
-                .unwrap(),
-            ),
-            uses_default_tools: true,
-            ..Default::default()
-        })
-        .await;
-        let definition = harness.session.get_tool_definition("bash").unwrap();
-        assert_eq!(definition.declaration.description.contains(hint), enabled);
-        if enabled {
-            assert!(definition.declaration.description.ends_with(hint));
-        }
-    }
-}
-
-#[tokio::test]
-async fn direct_and_codemode_add_only_the_platform_note_to_the_baseline_bash_description() {
-    use crate::session_support::{HarnessOptions, create_harness};
-
-    let baseline = create_bash_tool_definition(None);
     for mode in ["direct", "codemode"] {
         let harness = create_harness(HarnessOptions {
             settings: Some(serde_json::from_value(json!({"toolMode": mode})).unwrap()),
@@ -417,13 +373,6 @@ async fn direct_and_codemode_add_only_the_platform_note_to_the_baseline_bash_des
         })
         .await;
         let definition = harness.session.get_tool_definition("bash").unwrap();
-        let (description, platform_note) =
-            definition.declaration.description.split_once('\n').unwrap();
-        assert_eq!(description, baseline.declaration.description, "{mode}");
-        assert!(
-            platform_note.starts_with("Runs on ") && !platform_note.contains('\n'),
-            "{mode}: {platform_note}"
-        );
         assert!(definition.options.reaches_tools.is_none(), "{mode}");
     }
 }

@@ -68,6 +68,19 @@ impl Fixture {
         }
     }
 
+    fn register_mcp_tool(&self, definition: ToolDefinition) {
+        self.session
+            .extension_runner()
+            .register_extension("test-mcp", |api| api.register_mcp_tool(definition))
+            .unwrap();
+        self.session
+            .inner
+            .refresh_tool_registry(super::super::tools::RefreshOptions {
+                active_tool_names: None,
+                include_all_extension_tools: false,
+            });
+    }
+
     async fn execute(
         &self,
         definition: &ToolDefinition,
@@ -477,6 +490,30 @@ async fn bash_commands_wait_match_does_not_treat_a_cut_as_the_end_of_a_line() {
 }
 
 #[tokio::test]
+async fn bash_commands_wait_match_does_not_invent_a_boundary_at_split_utf8() {
+    let fixture = Fixture::new().await;
+    fixture.fifo("gate").await;
+    let padding = crate::core::tools::truncate::DEFAULT_MAX_BYTES - "READY".len() - 1;
+    let result = fixture
+        .bash(json!({
+            "command": format!("echo start; read -r _ < gate; printf '%0{padding}dREADY한\\n' 0"),
+            "background": true,
+        }))
+        .await;
+    fixture.release("gate").await;
+    let waited = fixture
+        .task(json!({"action": "wait", "id": task_id(&result), "match": r"READY\b"}))
+        .await;
+    assert!(waited.ok);
+    assert!(waited.text.contains("Part of a line was not searched"));
+    assert!(
+        waited.text.ends_with("(no match)"),
+        "{}",
+        waited.text.lines().last().unwrap()
+    );
+}
+
+#[tokio::test]
 async fn bash_commands_wait_match_starts_at_the_line_boundary_before_display_offset() {
     let fixture = Fixture::new().await;
     fixture.fifo("gate").await;
@@ -648,6 +685,43 @@ async fn bash_tool_waiting_for_a_task_does_not_auto_detach_its_caller() {
     );
     let listed = fixture.task(json!({"action": "list"})).await;
     assert_eq!(listed.text.lines().count(), 1);
+}
+
+#[tokio::test]
+async fn bash_commands_disconnected_wait_resumes_the_callers_clock() {
+    let fixture = Fixture::new().await;
+    fixture.fifo("gate").await;
+    let target = fixture
+        .bash(json!({"command": "read -r _ < gate", "background": true}))
+        .await;
+    let call = fixture.bridge.register_call("caller".to_owned(), None);
+    let mut timing = call.call.task_waits.subscribe();
+    let request = json!({
+        "call": call.token.to_string(),
+        "tool": TASK,
+        "args": {"action": "wait", "id": task_id(&target)},
+    });
+    let (mut client, server) = tokio::io::duplex(1024);
+    client
+        .write_all(format!("{request}\n").as_bytes())
+        .await
+        .unwrap();
+    let serving = serve_request(server, &fixture.bridge.state);
+    tokio::pin!(serving);
+    assert!(futures::poll!(&mut serving).is_pending());
+    assert_eq!(timing.borrow_and_update().active, 1);
+
+    drop(client);
+    let (served, resumed) = timeout(TEST_LIMIT, async {
+        tokio::join!(&mut serving, timing.wait_for(|waits| waits.active == 0))
+    })
+    .await
+    .unwrap();
+    served.unwrap();
+    assert!(resumed.is_ok());
+    let listed = fixture.task(json!({"action": "list"})).await;
+    assert!(listed.text.starts_with("t1\trunning\t"));
+    fixture.release("gate").await;
 }
 
 #[tokio::test]
@@ -1029,13 +1103,57 @@ fn bridge_identity_test_call(fixture: &Fixture) -> BashCommandCall {
 }
 
 #[tokio::test]
+async fn bash_commands_attach_images_only_until_the_shell_detaches() {
+    let definition = ToolDefinition::new(
+        pixy_ai::types::Tool {
+            name: "test_image".to_owned(),
+            description: "Returns a test image.".to_owned(),
+            parameters: json!({"type": "object", "properties": {}}),
+            constrained_sampling: None,
+        },
+        "test_image",
+        Arc::new(|_| {
+            Box::pin(async {
+                Ok(AgentToolResult {
+                    content: Some(vec![
+                        InputContent::Image(pixy_ai::types::ImageContent {
+                            data: "dGVzdA==".to_owned(),
+                            mime_type: "image/png".to_owned(),
+                        }),
+                        InputContent::Text("image tool finished".into()),
+                    ]),
+                    ..Default::default()
+                })
+            })
+        }),
+    );
+    let fixture = Fixture::configured(json!({"toolMode": "shell"}), None, vec![definition]).await;
+    let call = bridge_identity_test_call(&fixture);
+    let foreground = fixture.request(&call, "test_image", json!({})).await;
+    assert!(foreground.ok, "{:?}", foreground.error);
+    assert_eq!(
+        foreground.text,
+        "[image attached: test_image]\nimage tool finished"
+    );
+    assert!(matches!(
+        call.close_image_attachments().as_slice(),
+        [InputContent::Image(_)]
+    ));
+
+    let detached = fixture.request(&call, "test_image", json!({})).await;
+    assert!(detached.ok, "{:?}", detached.error);
+    assert_eq!(detached.text, "image tool finished");
+    assert!(call.finish().is_empty());
+}
+
+#[tokio::test]
 async fn bash_mcp_commands_use_registered_raw_identity_for_both_labels() {
     for label in ["tracker-extra/get-issue", "Display/label"] {
         let definition =
             bridge_mcp_identity_test_tool("mcp__tracker_extra__get_issue_0a1b2c3d", label);
         let name = definition.name().to_owned();
-        let fixture =
-            Fixture::configured(json!({"toolMode": "shell"}), None, vec![definition]).await;
+        let fixture = Fixture::new().await;
+        fixture.register_mcp_tool(definition);
         let call = bridge_identity_test_call(&fixture);
         let args = json!({"server": "tracker-extra", "tool": "get-issue", "args": {}});
         let list = fixture.request(&call, MCP_LIST, Value::Null).await;
@@ -1098,9 +1216,10 @@ async fn bash_mcp_commands_do_not_classify_prefixed_extension_tools_as_mcp() {
 
 #[tokio::test]
 async fn tool_allowlist_exempts_only_registered_mcp_tools_without_mcp_patterns() {
-    use crate::core::{
-        agent_session::{ToolPreview, ToolPreviewConfig},
-        sdk::ToolSelection,
+    use indexmap::IndexMap;
+
+    use crate::core::agent_session::tool_loadout::{
+        RegistrationSelection, SelectionContext, ToolSelectionPolicy,
     };
 
     let extension = bridge_identity_test_tool("tracker-extra/get-issue");
@@ -1109,37 +1228,46 @@ async fn tool_allowlist_exempts_only_registered_mcp_tools_without_mcp_patterns()
     let fixture = Fixture::configured(
         json!({"toolMode": "shell"}),
         Some(allowlist.clone()),
-        vec![extension.clone(), mcp.clone()],
+        Vec::new(),
     )
     .await;
-    let session_tools = ToolPreview::new(ToolPreviewConfig {
-        cwd: fixture.dir.path().to_string_lossy().into_owned(),
-        docs: Default::default(),
-        resources: Default::default(),
-        selection: ToolSelection {
-            initial_active_tool_names: vec![mcp.name().to_owned(), extension.name().to_owned()],
-            uses_default_tools: false,
-            default_tool_modifiers: Vec::new(),
-            allowed_tool_names: Some(allowlist),
-            excluded_tool_names: None,
+    let runner = fixture.session.extension_runner();
+    runner
+        .register_extension("ordinary", |api| api.register_tool(extension.clone()))
+        .unwrap();
+    fixture.register_mcp_tool(mcp.clone());
+    let policy = ToolSelectionPolicy::new(Some(&allowlist), None, None);
+    let definitions: IndexMap<_, _> = runner
+        .get_all_registered_tools()
+        .into_iter()
+        .map(|tool| tool.definition)
+        .chain(fixture.session.get_tool_definition("bash"))
+        .filter(|definition| policy.allows_registration(definition))
+        .map(|definition| (definition.name().to_owned(), definition))
+        .collect();
+    let requested = [mcp.name().to_owned(), extension.name().to_owned()];
+    let selected = policy.refresh(
+        SelectionContext::Preview,
+        &definitions,
+        &[],
+        RegistrationSelection {
+            requested: Some(&requested),
+            extensions: None,
+            previous_auto_active: &Default::default(),
+            pending: &[],
         },
-        tools_options: Default::default(),
-        custom_tools: vec![extension.clone(), mcp.clone()],
-        context_factory: Arc::new(|_, _| panic!("context requested")),
-    });
+    );
     let registered = fixture.session.get_all_tools();
     assert_eq!(
         (
             registered.iter().any(|info| info.name == extension.name()),
             registered.iter().any(|info| info.name == mcp.name()),
-            session_tools
-                .get_tool_definition(extension.name())
-                .is_some(),
-            session_tools.get_tool_definition(mcp.name()).is_some(),
+            definitions.contains_key(extension.name()),
+            definitions.contains_key(mcp.name()),
         ),
         (false, true, false, true),
     );
-    assert_eq!(session_tools.get_active_tool_names(), [mcp.name(), "bash"]);
+    assert_eq!(selected.active, [mcp.name(), "bash"]);
 }
 
 #[tokio::test]

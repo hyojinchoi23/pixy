@@ -5,10 +5,11 @@
 
 use std::{path::PathBuf, time::SystemTime};
 
+use futures::future::BoxFuture;
 pub use pixy_agent::AgentMessage;
 use pixy_agent::types::QueueMode;
 use pixy_ai::types::{Model, ThinkingLevel};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -16,6 +17,7 @@ use uuid::Uuid;
 use crate::core::{
     agent_session::{PromptDisposition, QueuedInputDisposition, thinking_level_name},
     agent_session_runtime::ConversationKey,
+    extensions::{AskAnswer, AskQuestion},
     model_config::ConfiguredModel,
     source_info::{SourceInfo, SourceOrigin},
 };
@@ -181,6 +183,7 @@ pub enum RpcUiQuestionKind {
     Confirm,
     Input,
     Editor,
+    Ask,
 }
 
 impl RpcUiQuestionKind {
@@ -188,13 +191,31 @@ impl RpcUiQuestionKind {
         match self {
             Self::Confirm => answer["confirmed"].is_boolean(),
             Self::Select | Self::Input | Self::Editor => answer["value"].is_string(),
+            Self::Ask => RpcAskResponse::parse(answer).is_some(),
         }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RpcAskResponse {
+    pub answers: Vec<AskAnswer>,
+}
+
+impl RpcAskResponse {
+    fn parse(answer: &Value) -> Option<Self> {
+        let answers = answer.get("answers")?.as_array()?;
+        if !answers.iter().all(Value::is_object) {
+            return None;
+        }
+        Self::deserialize(answer).ok()
     }
 }
 
 pub struct RpcQuestionSources {
     pub(super) id: Box<dyn Fn() -> Uuid + Send + Sync>,
     pub(super) tokio_now: Box<dyn Fn() -> Instant + Send + Sync>,
+    pub(super) sleep_until: Box<dyn Fn(Instant) -> BoxFuture<'static, ()> + Send + Sync>,
     pub(super) wall_now: Box<dyn Fn() -> SystemTime + Send + Sync>,
 }
 
@@ -202,11 +223,13 @@ impl RpcQuestionSources {
     pub fn new(
         id: impl Fn() -> Uuid + Send + Sync + 'static,
         tokio_now: impl Fn() -> Instant + Send + Sync + 'static,
+        sleep_until: impl Fn(Instant) -> BoxFuture<'static, ()> + Send + Sync + 'static,
         wall_now: impl Fn() -> SystemTime + Send + Sync + 'static,
     ) -> Self {
         Self {
             id: Box::new(id),
             tokio_now: Box::new(tokio_now),
+            sleep_until: Box::new(sleep_until),
             wall_now: Box::new(wall_now),
         }
     }
@@ -217,6 +240,7 @@ impl Default for RpcQuestionSources {
         Self::new(
             system_question_id,
             system_question_tokio_time,
+            |deadline| Box::pin(tokio::time::sleep_until(deadline)),
             system_question_wall_time,
         )
     }
@@ -244,6 +268,29 @@ pub struct RpcUiQuestion {
 }
 
 impl RpcUiQuestion {
+    pub(super) fn answer_resolution(&self, answer: &Value) -> Option<RpcUiResolution> {
+        if answer["cancelled"] == true {
+            return (!matches!(self.kind, RpcUiQuestionKind::Ask)
+                || answer.as_object()?.len() == 1)
+                .then_some(RpcUiResolution::Cancelled);
+        }
+        let accepted = match self.kind {
+            RpcUiQuestionKind::Ask => {
+                let response = RpcAskResponse::parse(answer)?;
+                let questions =
+                    Vec::<AskQuestion>::deserialize(self.payload.get("questions")?).ok()?;
+                response.answers.len() == questions.len()
+                    && response
+                        .answers
+                        .iter()
+                        .zip(&questions)
+                        .all(|(answer, question)| answer.fits(question))
+            }
+            kind => kind.accepts(answer),
+        };
+        accepted.then_some(RpcUiResolution::Answered)
+    }
+
     pub fn request_wire(&self) -> Map<String, Value> {
         let mut wire = Map::from_iter([
             ("type".into(), json!("extension_ui_request")),

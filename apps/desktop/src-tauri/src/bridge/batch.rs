@@ -766,7 +766,7 @@ const ASSISTANT_UPDATES: &[&str] = &[
     "toolcall_end",
     "toolcall_start",
 ];
-const UI_METHODS: &[&str] = &["confirm", "editor", "input", "select"];
+const UI_METHODS: &[&str] = &["ask", "confirm", "editor", "input", "select"];
 
 macro_rules! screen_events {
     (
@@ -1356,6 +1356,7 @@ mod tests {
             "confirm",
             "input",
             "select",
+            "ask",
         ]
         .into_iter()
         .enumerate()
@@ -1367,7 +1368,7 @@ mod tests {
                     seq,
                     body: json!({"type": "extension_ui_request", "id": "q", "method": method,
                     "prefill": "private", "widgetLines": ["private"], "text": "private",
-                    "title": "private", "message": "private", "options": ["private"]}),
+                    "title": "private", "message": "private", "options": ["private"], "questions": ["private"]}),
                 }),
             );
         }
@@ -1380,7 +1381,32 @@ mod tests {
                 {"kind": "event", "session": "s1", "seq": 7, "body": {"type": "extension_ui_request", "id": "q", "method": "confirm"}},
                 {"kind": "event", "session": "s1", "seq": 8, "body": {"type": "extension_ui_request", "id": "q", "method": "input"}},
                 {"kind": "event", "session": "s1", "seq": 9, "body": {"type": "extension_ui_request", "id": "q", "method": "select"}},
+                {"kind": "event", "session": "s1", "seq": 10, "body": {"type": "extension_ui_request", "id": "q", "method": "ask"}},
             ])
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn passes_an_open_session_ask_with_its_questions() {
+        let batcher = Batcher::default();
+        batcher.set_open_sessions(vec!["s1".into()]);
+        let mut batches = Poller {
+            batcher: &batcher,
+            after: 0,
+        };
+        let body = json!({"type": "extension_ui_request", "id": "q", "method": "ask",
+            "questions": [{"question": "Push now?", "options": [{"label": "Push"}]}]});
+        batcher.session_event(
+            "s1",
+            SessionEvent::Event(Event {
+                seq: 1,
+                body: body.clone(),
+            }),
+        );
+        let batch = batches.next().await;
+        assert_eq!(
+            serde_json::to_value(&batch.items).unwrap(),
+            json!([{"kind": "event", "session": "s1", "seq": 1, "body": body}])
         );
     }
 

@@ -97,6 +97,44 @@ fn loadout_test_declaration(name: &str) -> Tool {
     }
 }
 
+#[tokio::test]
+async fn loadout_does_not_exempt_an_mcp_definition_cloned_into_ordinary_registration() {
+    use crate::extensions::mcp::{config::McpExposure, tools::mcp_test_tool_definition};
+
+    let mcp = InlineExtension::anonymous(Arc::new(|api| {
+        api.register_mcp_tool(mcp_test_tool_definition(
+            "docs",
+            "lookup",
+            McpExposure::Direct,
+            loadout_test_declaration("remote_lookup"),
+        ))
+    }));
+    let (_dir, mut config) =
+        loadout_test_config(loadout_test_agent(), "direct", &["read"], vec![mcp]).await;
+    config.allowed_tool_names = Some(vec!["read".into()]);
+    let session = AgentSession::new(config).await.unwrap();
+    let mut cloned = (*session.get_tool_definition("remote_lookup").unwrap()).clone();
+    Arc::make_mut(&mut cloned.declaration).name = "cloned_lookup".to_owned();
+    let runner = session.extension_runner();
+    runner
+        .register_extension("ordinary", |api| api.register_tool(cloned))
+        .unwrap();
+    session
+        .inner
+        .refresh_tool_registry(super::super::tools::RefreshOptions {
+            active_tool_names: None,
+            include_all_extension_tools: false,
+        });
+    assert!(
+        runner
+            .get_tool_definition("cloned_lookup")
+            .unwrap()
+            .mcp_identity()
+            .is_none()
+    );
+    assert!(session.get_tool_definition("cloned_lookup").is_none());
+}
+
 fn loadout_test_agent() -> Agent {
     Agent::new(AgentOptions {
         stream_fn: Some(Arc::new(|_, _, _| unreachable!())),

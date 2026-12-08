@@ -1,7 +1,9 @@
 use std::{
     ffi::{OsStr, OsString},
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
+
+use pixy_identity::{EnvKey, product_env::resolve_agent_dir};
 
 use super::error::{BridgeError, ErrorKind};
 
@@ -58,12 +60,18 @@ impl Environment {
 
     pub fn agent_dir(&self) -> Result<PathBuf, BridgeError> {
         let home = self.home();
-        let dir = match self.get("PIXY_CODING_AGENT_DIR") {
-            Some(dir) => expand_home(dir, home.as_deref()),
-            None => home
-                .map(|home| home.join(".pixy").join("agent"))
-                .ok_or_else(no_home),
-        }?;
+        let dir = resolve_agent_dir(
+            self.get(EnvKey::CodingAgentDir.name()),
+            home.as_deref(),
+            None,
+        )
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                BridgeError::new(ErrorKind::Io, error.to_string())
+            } else {
+                error.into()
+            }
+        })?;
         Ok(std::path::absolute(dir)?)
     }
 
@@ -75,42 +83,10 @@ impl Environment {
     }
 }
 
-fn expand_home(dir: &OsStr, home: Option<&Path>) -> Result<PathBuf, BridgeError> {
-    let path = Path::new(dir);
-    let relative = path.strip_prefix("~").ok();
-
-    #[cfg(unix)]
-    let relative = relative.or_else(|| {
-        use std::os::unix::ffi::OsStrExt;
-
-        dir.as_bytes()
-            .strip_prefix(b"~\\")
-            .map(|rest| Path::new(OsStr::from_bytes(rest)))
-    });
-
-    match relative {
-        Some(rest) => {
-            let home = home.ok_or_else(no_home)?;
-            Ok(if rest.as_os_str().is_empty() {
-                home.to_path_buf()
-            } else {
-                home.join(rest)
-            })
-        }
-        None => Ok(path.to_path_buf()),
-    }
-}
-
-fn no_home() -> BridgeError {
-    BridgeError::new(
-        ErrorKind::Io,
-        "The home directory is unknown, so set PIXY_CODING_AGENT_DIR.",
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     fn agent_dir(vars: &[(&str, &str)]) -> PathBuf {
         Environment::new(vars.iter().copied()).agent_dir().unwrap()
@@ -152,6 +128,28 @@ mod tests {
     fn needs_a_home_without_an_explicit_dir() {
         let error = Environment::default().agent_dir().unwrap_err();
         assert_eq!(error.kind, ErrorKind::Io);
+        assert_eq!(
+            error.message,
+            "The home directory is unknown, so set PIXY_CODING_AGENT_DIR."
+        );
+    }
+
+    #[test]
+    fn resolves_an_agent_directory_given_as_a_file_url() {
+        let url = if cfg!(windows) {
+            "file:///C:/data/agent%20dir"
+        } else {
+            "file:///data/agent%20dir"
+        };
+        let expected = if cfg!(windows) {
+            r"C:\data\agent dir"
+        } else {
+            "/data/agent dir"
+        };
+        assert_eq!(
+            agent_dir(&[("PIXY_CODING_AGENT_DIR", url)]),
+            PathBuf::from(expected)
+        );
     }
 
     #[test]

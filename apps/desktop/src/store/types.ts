@@ -30,7 +30,7 @@ export type ToolStatus = "pending" | "running" | "done" | "error" | "notRun"
 
 export type EditDiff = { diff: string; firstChangedLine: number | null }
 
-export type ToolResult = { text: string; details: unknown }
+export type ToolResult = { text: string; details: unknown; ask?: AskResult }
 
 export type ToolItem = {
   kind: "tool"
@@ -82,21 +82,31 @@ export type SessionMeta = {
 
 export type UiDialogMethod = "select" | "confirm" | "input" | "editor"
 
-export type UiRequest = {
+type UiRequestIdentity = {
   session: string
   key: ConversationKey
   id: string
+  requestedAt: number | null
+  expiresAt: number | null
+}
+
+export type UiDialogRequest = UiRequestIdentity & {
   method: UiDialogMethod
   title: string
   message: string | null
   options: readonly string[]
   placeholder: string | null
   prefill: string | null
-  requestedAt: number | null
-  expiresAt: number | null
 }
 
-export type UiAnswer = { value: string } | { confirmed: boolean } | { cancelled: true }
+export type AskOption = { label: string; description?: string; recommended?: boolean }
+export type AskQuestion = { question: string; options?: readonly AskOption[]; multiple?: boolean }
+export type AskAnswer = { picked: readonly number[]; text?: string }
+export type AskRequest = UiRequestIdentity & { method: "ask"; questions: readonly AskQuestion[] }
+export type AskResult = Pick<AskRequest, "questions"> & ({ answers: readonly AskAnswer[] } | { cancelled: true })
+export type UiRequest = UiDialogRequest | AskRequest
+
+export type UiAnswer = { value: string } | { confirmed: boolean } | { cancelled: true } | { answers: readonly AskAnswer[] }
 export type UiAnswerFailure = { requestId: string; error: unknown }
 
 export type PromptQueue = { steering: readonly string[]; followUp: readonly string[] }

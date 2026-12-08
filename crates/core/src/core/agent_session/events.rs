@@ -19,6 +19,7 @@ use crate::core::{
 
 use super::{
     convert::{as_assistant, from_core, from_value, message_ptr, message_text, role, to_core},
+    meter::METER_ROLE,
     session::Inner,
     types::AgentSessionEvent,
 };
@@ -372,6 +373,7 @@ impl Inner {
                 | "developer"
                 | "assistant"
                 | "toolResult"
+                | METER_ROLE
                 | crate::core::host_context::HOST_CONTEXT_ROLE => manager.append_message(core),
                 _ => return Ok(()),
             }

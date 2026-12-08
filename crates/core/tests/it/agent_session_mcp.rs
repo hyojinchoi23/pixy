@@ -585,7 +585,7 @@ struct SetupOptions {
     description: Option<String>,
     instructions: Option<String>,
     list_tools: Option<ListTools>,
-    second_resource_server: bool,
+    second_resource_server: Option<&'static str>,
     extension_factories: Vec<crate::session_support::Factory>,
 }
 
@@ -643,10 +643,10 @@ async fn setup<'a>(exposure: impl Into<Option<&'a str>>, options: SetupOptions) 
         initialize_delay: Delay::None,
     };
     let mut entries = vec![entry];
-    if options.second_resource_server {
+    if let Some(name) = options.second_resource_server {
         config["exposure"] = json!("codemode");
         entries.push(McpServerEntry {
-            name: SLOW_RESOURCE_SERVER.to_owned(),
+            name: name.to_owned(),
             config: validate_mcp_server_config(SLOW_RESOURCE_SERVER, &config).unwrap(),
             ..entries[0].clone()
         });
@@ -663,7 +663,7 @@ async fn setup<'a>(exposure: impl Into<Option<&'a str>>, options: SetupOptions) 
             let (calls, servers) = (calls.clone(), servers.clone());
             Arc::new(move |entry, _cwd, _auth| {
                 let mut fake = fake.clone();
-                if entry.name == SLOW_RESOURCE_SERVER {
+                if options.second_resource_server == Some(entry.name.as_str()) {
                     fake.initialize_delay = Delay::Millis(1_000);
                 }
                 let transport = create_fake_server(&calls, &fake, &servers);
@@ -1374,6 +1374,66 @@ fn connection_wait_event(name: &str) -> ToolCallEvent {
 
 #[tokio::test(start_paused = true)]
 async fn waits_for_the_registered_mcp_server_when_the_name_and_label_point_elsewhere() {
+    let server = "docs/_";
+    let mut initial_tools = server_tools();
+    initial_tools.push(json!({ "name": "_/search", "inputSchema": { "type": "object" } }));
+    let tools = Arc::new(Mutex::new(initial_tools));
+    let mcp = setup(
+        "direct",
+        SetupOptions {
+            second_resource_server: Some(server),
+            list_tools: Some({
+                let tools = tools.clone();
+                Arc::new(move || tools.lock().clone())
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    let runner = mcp.harness.session.extension_runner();
+    let name = create_mcp_tool_name(server, "search", Some(&|_| true));
+    wait_for(|| runner.get_tool_definition(&name).is_some()).await;
+    let registered = runner.get_tool_definition(&name).unwrap();
+    let decoy_name = create_mcp_tool_name(server, "search", None);
+    let decoy = runner.get_tool_definition(&decoy_name).unwrap();
+    assert_eq!(registered.label, decoy.label);
+    assert_eq!(
+        registered.mcp_identity(),
+        Some(&McpToolIdentity::Tool {
+            server: server.to_owned(),
+            tool: "search".to_owned(),
+        }),
+    );
+    assert_eq!(
+        decoy.mcp_identity(),
+        Some(&McpToolIdentity::Tool {
+            server: "docs".to_owned(),
+            tool: "_/search".to_owned(),
+        }),
+    );
+
+    tools
+        .lock()
+        .push(json!({ "name": "ready", "inputSchema": { "type": "object" } }));
+    let slow_tool = create_mcp_tool_name(server, "ready", None);
+    let command = runner.get_command("mcp").unwrap();
+    let mut reconnecting = (command.command.options.handler)((
+        format!("reconnect {server}"),
+        runner.create_command_context(),
+    ));
+    assert!(futures::poll!(&mut reconnecting).is_pending());
+    assert!(runner.get_tool_definition(&slow_tool).is_none());
+
+    let mut event = connection_wait_event(&name);
+    let mut waiting = pin!(runner.emit_tool_call(&mut event));
+    assert!(futures::poll!(&mut waiting).is_pending());
+    waiting.await.unwrap();
+    assert!(runner.get_tool_definition(&slow_tool).is_some());
+    reconnecting.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn does_not_wait_for_mcp_when_an_ordinary_extension_supplies_the_definition() {
     let name = "mcp__docs__read_file_d7d89111";
     let replacement = factory(move |api| {
         let mut definition = create_mcp_tool_definition(McpToolDefinitionOptions {
@@ -1397,7 +1457,7 @@ async fn waits_for_the_registered_mcp_server_when_the_name_and_label_point_elsew
     let mcp = setup(
         "direct",
         SetupOptions {
-            second_resource_server: true,
+            second_resource_server: Some(SLOW_RESOURCE_SERVER),
             list_tools: Some(Arc::new(|| {
                 let mut tools = server_tools();
                 for name in ["read-file", "read_file"] {
@@ -1416,13 +1476,7 @@ async fn waits_for_the_registered_mcp_server_when_the_name_and_label_point_elsew
     let runner = mcp.harness.session.extension_runner();
     let registered = runner.get_tool_definition(name).unwrap();
     assert_eq!(registered.label, "docs/read-file");
-    assert_eq!(
-        registered.mcp_identity(),
-        Some(&McpToolIdentity::Tool {
-            server: SLOW_RESOURCE_SERVER.to_owned(),
-            tool: "search".to_owned(),
-        }),
-    );
+    assert_eq!(registered.mcp_identity(), None);
     assert_eq!(
         runner
             .get_tool_definition("mcp__docs__read_file_89d3d850")
@@ -1438,9 +1492,8 @@ async fn waits_for_the_registered_mcp_server_when_the_name_and_label_point_elsew
 
     let mut event = connection_wait_event(name);
     let mut waiting = pin!(runner.emit_tool_call(&mut event));
-    assert!(futures::poll!(&mut waiting).is_pending());
-    waiting.await.unwrap();
-    assert!(runner.get_tool_definition(slow_tool).is_some());
+    assert!(futures::poll!(&mut waiting).is_ready());
+    assert!(runner.get_tool_definition(slow_tool).is_none());
 }
 
 #[tokio::test(start_paused = true)]
@@ -1452,7 +1505,7 @@ async fn does_not_wait_for_mcp_for_an_ordinary_tool_with_a_resource_tool_name() 
     let mcp = setup(
         "direct",
         SetupOptions {
-            second_resource_server: true,
+            second_resource_server: Some(SLOW_RESOURCE_SERVER),
             extension_factories: vec![ordinary],
             ..Default::default()
         },
@@ -1679,7 +1732,7 @@ async fn resource_calls_wait_for_all_ready_servers_even_when_targeted() {
             "direct",
             SetupOptions {
                 resources: true,
-                second_resource_server: true,
+                second_resource_server: Some(SLOW_RESOURCE_SERVER),
                 ..Default::default()
             },
         )

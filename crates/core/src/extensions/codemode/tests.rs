@@ -45,13 +45,21 @@ async fn setup_with_tools(
     for tool in create_coding_tool_definitions(&ToolsOptions {
         bash,
         ..Default::default()
-    })
-    .into_iter()
-    .chain(extra_tool)
-    {
+    }) {
         runner
             .register_extension(format!("builtin:{}", tool.name()), |api| {
                 api.register_tool(tool)
+            })
+            .unwrap();
+    }
+    if let Some(tool) = extra_tool {
+        runner
+            .register_extension(format!("builtin:{}", tool.name()), |api| {
+                if tool.mcp_identity().is_some() {
+                    api.register_mcp_tool(tool)
+                } else {
+                    api.register_tool(tool)
+                }
             })
             .unwrap();
     }
@@ -261,7 +269,7 @@ async fn bash_no_matches_keep_the_nested_result_shape_without_surfacing_a_failur
 }
 
 #[tokio::test]
-async fn bash_platform_is_unconditional_and_heredoc_is_optional_in_codemode_descriptions() {
+async fn bash_platform_is_unconditional_in_codemode_descriptions() {
     let platform = match std::env::consts::OS {
         "macos" => "macOS",
         "linux" => "Linux",
@@ -273,8 +281,6 @@ async fn bash_platform_is_unconditional_and_heredoc_is_optional_in_codemode_desc
         "aarch64" => "arm64",
         arch => arch,
     };
-    let platform = format!("Runs on {platform} ({arch})");
-    let heredoc = "For multi-line programs or text containing quotes, use a quoted heredoc (python3 - <<'PY' ... PY) instead of -c/-e strings.";
     for (description, persistent) in [
         ("full", false),
         ("slim", false),
@@ -317,14 +323,9 @@ async fn bash_platform_is_unconditional_and_heredoc_is_optional_in_codemode_desc
                 assert_eq!(
                     description
                         .lines()
-                        .filter(|line| line.starts_with(&platform))
+                        .filter(|line| line.contains(platform) && line.contains(arch))
                         .count(),
                     1,
-                    "{description}"
-                );
-                assert_eq!(
-                    description.lines().filter(|line| *line == heredoc).count(),
-                    usize::from(heredoc_hint),
                     "{description}"
                 );
             }
@@ -410,13 +411,12 @@ async fn minimal_description_lists_nested_tools_and_keeps_full_discovery() {
     );
 
     drop(runner);
-    let declaration = run(settings, "return await describeTool('bash')").await;
-    let baseline = run(json!({}), "return await describeTool('bash')").await;
-    let declaration = script_output(&declaration);
-    assert_eq!(declaration, script_output(&baseline));
-    assert!(declaration.contains("declare const tools:"));
-    assert!(declaration.contains("exit_code: number"));
-    assert!(declaration.contains("Optionally provide a timeout in seconds."));
+    for settings in [settings, json!({})] {
+        let declaration = run(settings, "return await describeTool('bash')").await;
+        let declaration = script_output(&declaration);
+        assert!(declaration.contains("declare const tools:"));
+        assert!(declaration.contains("exit_code: number"));
+    }
 }
 
 #[tokio::test]

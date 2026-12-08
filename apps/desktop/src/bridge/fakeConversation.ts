@@ -1,6 +1,6 @@
 import type { AttachInfo, BridgeError, ConversationKey, SessionSummary } from "./types"
 import type { CommandFields } from "./bridge"
-import { conversationKey, field, isObject, list, num, sameKey, text, type Json, type WireEvent } from "@/store/wire"
+import { askAnswers, conversationKey, field, isObject, list, num, sameKey, snapshotUiRequest, text, type Json, type WireEvent } from "@/store/wire"
 import {
   alreadyResolved, attachment, conversationChanged, emptyQueue, eventItem, partialToolCall, pendingRequest,
   queueEvent, resolutionEvent, sessionReply, sessionSummary, snapshotReply, staleError,
@@ -138,8 +138,9 @@ export class FakeConversation {
         if (requestId === null || request === undefined) throw alreadyResolved(fields.requestId)
         const answer = fields.answer
         const cancelled = field(answer, "cancelled") === true
-        const valid = request.method === "confirm" ? typeof field(answer, "confirmed") === "boolean" : typeof field(answer, "value") === "string"
-        if (!cancelled && !valid) throw { kind: "command", message: "Invalid answer for the extension UI request" } satisfies BridgeError
+        if (!this.acceptsAnswer(request, answer, cancelled)) {
+          throw { kind: "command", message: "Invalid answer for the extension UI request" } satisfies BridgeError
+        }
         emit(this.resolve(requestId, cancelled ? "cancelled" : "answered"))
         break
       }
@@ -155,6 +156,18 @@ export class FakeConversation {
       }
     }
     return sessionReply(key, data)
+  }
+
+  private acceptsAnswer(request: Json, answer: unknown, cancelled: boolean): boolean {
+    if (request.method === "ask") {
+      if (!isObject(answer) || Object.keys(answer).length !== 1) return false
+      if (cancelled) return true
+      const ask = snapshotUiRequest(this.session, this.key, request)
+      return ask?.method === "ask" && askAnswers(ask.questions, answer.answers) !== null
+    }
+    return cancelled || (request.method === "confirm"
+      ? typeof field(answer, "confirmed") === "boolean"
+      : typeof field(answer, "value") === "string")
   }
 
   private reduce(body: Json): void {
@@ -210,7 +223,7 @@ export class FakeConversation {
         break
       case "extension_ui_request": {
         const { type: _, id, method, requestedAt, ...payload } = body
-        if (typeof id === "string" && typeof method === "string" && ["select", "confirm", "input", "editor"].includes(method)) {
+        if (typeof id === "string" && typeof method === "string" && ["select", "confirm", "input", "editor", "ask"].includes(method)) {
           const timeout = num(payload.timeout)
           const expiresAt = timeout !== null && timeout > 0 ? Date.now() + timeout : undefined
           this.requests.set(id, {

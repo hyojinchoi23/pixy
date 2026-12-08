@@ -38,7 +38,7 @@ use crate::core::{
 
 use super::{
     convert::{as_assistant, from_core, message_ptr, to_core},
-    meter::project_meter,
+    meter::{prepare_meter, replay_meter},
     session::Inner,
     shell_tasks::TASK_NOTICE_GROUP,
     types::{AgentSessionEvent, CompactionEventReason},
@@ -70,6 +70,23 @@ impl Inner {
                         return Ok(None);
                     };
                     let mut update = inner.prepare_request(request, signal, previous).await?;
+                    if let Some(update) = update.as_mut()
+                        && let Some(context) = update.context.as_mut()
+                    {
+                        let settings = inner.settings.lock().get_settings();
+                        let message = prepare_meter(
+                            &context.messages,
+                            &settings,
+                            update
+                                .model
+                                .as_ref()
+                                .map_or(0, |model| model.context_window),
+                        );
+                        if let Some(message) = message {
+                            inner.persist_message(&message, &message)?;
+                            context.messages.push(message);
+                        }
+                    }
                     if inner.settings.lock().bash_background_tasks_enabled()
                         && let Some(context) =
                             update.as_mut().and_then(|update| update.context.as_mut())
@@ -548,18 +565,7 @@ impl Inner {
                 .chain(messages.into_iter().filter(|message| !message.is_system()))
                 .collect();
         }
-        let (settings, host_context_enabled) = {
-            let settings = self.settings.lock();
-            (settings.get_settings(), settings.host_context_enabled())
-        };
-        if !host_context_enabled {
-            messages.retain(|message| {
-                !matches!(message, AgentMessage::Custom(value)
-                    if value["role"] == HOST_CONTEXT_ROLE && value["group"] != TASK_NOTICE_GROUP)
-            });
-        }
-        let context_window = self.current_model().map_or(0, |model| model.context_window);
-        project_meter(messages, &settings, context_window)
+        messages.into_iter().map(replay_meter).collect()
     }
 
     pub(super) fn adopt_projection(&self, projection: &SessionProjection) -> Vec<AgentMessage> {

@@ -253,6 +253,115 @@ describe("SessionView", () => {
     expect(host.count("extension_ui_response")).toBe(0)
   })
 
+  it("navigates and submits an ask with recommended, typed, and multiple answers", async () => {
+    const { host, store } = await mount()
+    try {
+      act(() => host.say(...host.keep(SESSION, liveRequest("ask", "ask", { questions: [
+        { question: "Pick a color", options: [{ label: "Red" }, { label: "Blue", description: "Cool shade", recommended: true }] },
+        { question: "Pick accents", multiple: true, options: [{ label: "Silver" }, { label: "Gold" }] },
+      ] }))))
+      const card = question()
+      const button = (name: string) => card.getByRole<HTMLButtonElement>("button", { name })
+      const input = answerBox("Write your own answer")
+      expect(card.getByText("1/2")).toBeTruthy()
+      expect(card.getByRole("radio", { name: /Blue/, checked: true })).toBeTruthy()
+      expect(card.getByText("Cool shade")).toBeTruthy()
+      expect(card.getByText("Recommended")).toBeTruthy()
+      expect(card.queryByRole("button", { name: "Back" })).toBeNull()
+      expect(button("Next").disabled).toBe(false)
+      fireEvent.click(button("Next"))
+      expect(card.getByText("2/2")).toBeTruthy()
+      expect(card.getByText("Choose one or more")).toBeTruthy()
+      expect(button("Send answers").disabled).toBe(true)
+
+      fireEvent.keyDown(window, { key: "2" })
+      expect(card.getByRole("checkbox", { name: "Gold", checked: true })).toBeTruthy()
+      fireEvent.click(card.getByRole("checkbox", { name: "Silver" }))
+      fireEvent.keyDown(window, { key: "2" })
+      expect(card.getByRole("checkbox", { name: "Gold", checked: false })).toBeTruthy()
+      fireEvent.keyDown(window, { key: "2" })
+      fireEvent.change(input, { target: { value: " bronze " } })
+      expect(card.getAllByRole("checkbox", { checked: true })).toHaveLength(2)
+      fireEvent.click(button("Back"))
+      fireEvent.change(input, { target: { value: " indigo " } })
+      expect(card.queryByRole("radio", { checked: true })).toBeNull()
+      fireEvent.change(input, { target: { value: " \t\u0085 " } })
+      expect(button("Next").disabled).toBe(true)
+      fireEvent.keyDown(input, { key: "Enter" })
+      expect(card.getByText("1/2")).toBeTruthy()
+      fireEvent.change(input, { target: { value: " indigo " } })
+      fireEvent.keyDown(input, { key: "1" })
+      expect(card.queryByRole("radio", { checked: true })).toBeNull()
+      fireEvent.keyDown(input, { key: "Enter" })
+      expect(card.getByText("2/2")).toBeTruthy()
+      expect(input.value).toBe(" bronze ")
+      expect(button("Send answers").disabled).toBe(false)
+      expect(host.count("extension_ui_response")).toBe(0)
+
+      await act(async () => fireEvent.keyDown(input, { key: "Enter" }))
+      expect(host.commands.filter(({ kind }) => kind === "extension_ui_response")).toEqual([
+        { session: SESSION, kind: "extension_ui_response", fields: {
+          expected: host.key(SESSION), requestId: "ask", answer: { answers: [
+            { picked: [], text: "indigo" }, { picked: [0, 1], text: "bronze" },
+          ] },
+        } },
+      ])
+      expect(screen.queryByRole("dialog", { name: "Pixy asks" })).toBeNull()
+    } finally {
+      store.stop()
+    }
+  })
+
+  it("requires a written answer when an ask has no options", async () => {
+    const { host, store } = await mount()
+    try {
+      act(() => host.say(...host.keep(SESSION, liveRequest("ask", "ask", { questions: [{ question: "Why?" }] }))))
+      const card = question()
+      const input = answerBox("Write your own answer")
+      const send = card.getByRole<HTMLButtonElement>("button", { name: "Send answers" })
+      expect(card.getByText("Why?")).toBeTruthy()
+      expect(card.queryByRole("radiogroup")).toBeNull()
+      expect(card.queryByRole("checkbox")).toBeNull()
+      expect(send.disabled).toBe(true)
+      fireEvent.change(input, { target: { value: "Because" } })
+      expect(send.disabled).toBe(false)
+      await act(async () => fireEvent.click(send))
+      expect(host.commands.find(({ kind }) => kind === "extension_ui_response")?.fields.answer)
+        .toEqual({ answers: [{ picked: [], text: "Because" }] })
+    } finally {
+      store.stop()
+    }
+  })
+
+  it.each([false, true])("declines only the rendered ask, including an already-resolved race (%s)", async (resolvedElsewhere) => {
+    const { host, store } = await mount()
+    const release = host.holdBack("accept:extension_ui_response")
+    try {
+      act(() => host.say(...host.keep(SESSION,
+        liveRequest("ask", "ask", { questions: [{ question: "Why?" }] }),
+        confirmRequest("other", "Another request"),
+      )))
+      const decline = question().getByRole<HTMLButtonElement>("button", { name: "Don't answer" })
+      fireEvent.click(decline)
+      expect(decline.disabled).toBe(true)
+      expect(host.commands.filter(({ kind }) => kind === "extension_ui_response").map(({ fields }) => fields)).toEqual([
+        { expected: host.key(SESSION), requestId: "ask", answer: { cancelled: true } },
+      ])
+      if (resolvedElsewhere) {
+        act(() => host.say(host.resolving(SESSION, "ask")))
+        expect(question().getByText("Another request")).toBeTruthy()
+        expect(sendAnswer().disabled).toBe(true)
+      }
+      await act(async () => release())
+      expect(question().getByText("Another request")).toBeTruthy()
+      expect(question().queryByRole("alert")).toBeNull()
+      expect(question().getByRole<HTMLButtonElement>("radio", { name: "Yes" }).disabled).toBe(false)
+    } finally {
+      await act(async () => release())
+      store.stop()
+    }
+  })
+
   it("presents numbered single-choice rows and advances to the next request after sending", async () => {
     const { host, box } = await mount()
     act(() => host.say(...host.keep(SESSION,

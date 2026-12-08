@@ -3,6 +3,8 @@ use std::{path::PathBuf, sync::Arc};
 use parking_lot::Mutex;
 use pixy_core::core::{extensions::*, session_environment::SessionEnvironment};
 
+#[path = "extensions_runner/ask.rs"]
+mod ask;
 #[path = "extensions_runner/binding.rs"]
 mod binding;
 #[path = "extensions_runner/dispatch.rs"]

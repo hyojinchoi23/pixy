@@ -28,5 +28,5 @@
     "toolcall_end",
     "toolcall_start"
   ],
-  "uiMethods": ["confirm", "editor", "input", "select"]
+  "uiMethods": ["ask", "confirm", "editor", "input", "select"]
 }

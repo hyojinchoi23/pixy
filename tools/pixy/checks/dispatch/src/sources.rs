@@ -356,6 +356,28 @@ mod tests {
     }
 
     #[test]
+    fn rejects_locally_aliased_prompt_clock_in_an_object_macro() {
+        let file = "crates/core/src/core/system_prompt.rs";
+        let source =
+            r#"fn bypass() { json!({"k": { Wall::now(); use chrono::Local as Wall; }}); }"#;
+        let parsed = syn::parse_file(source).unwrap();
+        let hits = crate::executable::scan(file, &parsed.items);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rule, crate::PROMPT_CLOCK_RULE);
+    }
+
+    #[test]
+    fn rejects_locally_aliased_executable_in_an_object_macro() {
+        let file = "crates/app/src/units/entry.rs";
+        let source =
+            r#"fn bypass() { json!({"k": { use std::env as HostEnv; HostEnv::current_exe() }}); }"#;
+        let parsed = syn::parse_file(source).unwrap();
+        let hits = crate::executable::scan(file, &parsed.items);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rule, crate::EXECUTABLE_RULE);
+    }
+
+    #[test]
     fn rejects_direct_session_sources_in_store_submodules() {
         let root = Path::new("/repo");
         let file = root.join("crates/core/src/core/session_manager/file.rs");

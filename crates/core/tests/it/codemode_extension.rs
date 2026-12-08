@@ -57,14 +57,17 @@ fn result_text(result: &AgentToolResult) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn registers_codemode_and_tool_search_inactive_and_model_only() {
+async fn registers_codemode_tool_search_and_ask_as_model_only() {
     let runner = runner();
     load_built_ins(&runner);
     let tools = runner.get_all_registered_tools();
     let names: Vec<&str> = tools.iter().map(|tool| tool.definition.name()).collect();
-    assert_eq!(names, ["codemode", "tool_search"]);
+    assert_eq!(names, ["codemode", "tool_search", "ask"]);
     for tool in &tools {
-        assert_eq!(tool.definition.options.default_active, Some(false));
+        assert_eq!(
+            tool.definition.options.default_active,
+            Some(tool.definition.name() == "ask")
+        );
         assert_eq!(tool.definition.options.exposure, ToolExposure::ModelOnly);
     }
     let codemode = &tools[0].definition;

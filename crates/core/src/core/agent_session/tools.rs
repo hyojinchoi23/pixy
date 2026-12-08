@@ -1,4 +1,8 @@
-use std::{collections::HashSet, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use chrono::{DateTime, FixedOffset};
 use indexmap::IndexMap;
@@ -29,10 +33,14 @@ use crate::core::{
     tools::{
         BashToolOptions, ReadToolOptions, ToolContextFactory, ToolsOptions,
         bash::{bash_description_notes, bash_truncation_description},
-        create_all_tool_definitions, wrap_tool_definition_with_context,
+        create_all_tool_definitions, is_command_shell_tool, wrap_tool_definition_with_context,
     },
 };
 use crate::extensions::codemode::tool::{CODEMODE_TOOL_NAME, JS_REPL_TOOL_NAME};
+use crate::utils::{
+    platform::HostPlatform,
+    shell::{ShellContext, SystemShellProbe, get_power_shell_config, get_shell_config},
+};
 
 use super::bash_commands::BashCommands;
 use super::{
@@ -375,19 +383,43 @@ impl Inner {
         if !options.host_context {
             return Ok(Vec::new());
         }
-        let shell = self
-            .settings
-            .lock()
-            .get_shell_path()
+        let mut shells = options
+            .selected_tools
+            .iter()
+            .filter(|name| is_command_shell_tool(name));
+        let shell = match (shells.next(), shells.next()) {
+            (Some(shell), None) => shell.as_str(),
+            _ => {
+                let preferred = self.settings.lock().command_shell_tool();
+                self.tool_selection
+                    .command_shell(preferred)
+                    .unwrap_or(preferred)
+                    .as_str()
+            }
+        };
+        let context = ShellContext {
+            platform: HostPlatform::current(),
+            environment: &self.environment,
+            probe: &SystemShellProbe::for_session(&self.environment),
+        };
+        let config = if shell == ToolName::Powershell.as_str() {
+            get_power_shell_config(&context)
+        } else {
+            let shell_path = self.settings.lock().get_shell_path().ok().flatten();
+            get_shell_config(
+                &context,
+                shell_path.as_deref().map(Path::to_string_lossy).as_deref(),
+            )
+        };
+        let shell = config
             .ok()
-            .flatten()
-            .map(|path| path.to_string_lossy().into_owned())
-            .or_else(|| {
-                self.environment
-                    .env(if cfg!(windows) { "ComSpec" } else { "SHELL" })
+            .and_then(|config| {
+                Path::new(&config.shell)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .map(|name| name.replace(['\r', '\n'], " "))
             })
-            .filter(|shell| !shell.is_empty())
-            .unwrap_or_else(|| if cfg!(windows) { "powershell" } else { "bash" }.to_owned());
+            .unwrap_or_else(|| "unavailable".to_owned());
         let environment = environment_host_sections(options, &shell, &environment_date(date));
         let (_, harness) =
             build_prompt_sections(options, None).map_err(|error| error.to_string())?;
@@ -407,11 +439,12 @@ impl Inner {
     }
 
     pub(super) fn refresh_tool_registry(&self, options: RefreshOptions) {
-        let generation = {
+        let (generation, has_ui) = {
             let mut state = self.state.lock();
             state.tool_registration_generation += 1;
-            state.tool_registration_generation
+            (state.tool_registration_generation, state.has_answering_ui())
         };
+        let available = |definition: &ToolDefinition| has_ui || !definition.options.requires_ui;
         let loaded_sources: Vec<(PathBuf, Option<SourceInfo>)> = {
             let loader = self.resource_loader.lock();
             loader
@@ -440,16 +473,17 @@ impl Inner {
 
         let mut custom: Vec<(Arc<ToolDefinition>, SourceInfo, PathBuf)> = Vec::new();
         for registered in self.runner().get_all_registered_tools() {
-            if self
-                .tool_selection
-                .allows_registration(&registered.definition)
+            if available(&registered.definition)
+                && self
+                    .tool_selection
+                    .allows_registration(&registered.definition)
             {
                 let info = source_for(&registered.extension_path);
                 custom.push((registered.definition, info, registered.extension_path));
             }
         }
         for definition in &self.custom_tools {
-            if self.tool_selection.allows_registration(definition) {
+            if available(definition) && self.tool_selection.allows_registration(definition) {
                 let path = PathBuf::from(format!("<sdk:{}>", definition.name()));
                 let info = create_synthetic_source_info(
                     &path,
@@ -468,8 +502,10 @@ impl Inner {
                 .base_tool_definitions
                 .iter()
                 .filter(|(name, definition)| {
-                    self.tool_selection
-                        .allows_named_registration(name, definition)
+                    available(definition)
+                        && self
+                            .tool_selection
+                            .allows_named_registration(name, definition)
                 })
                 .map(|(name, definition)| (name.clone(), definition.clone()))
                 .collect()
@@ -788,7 +824,12 @@ impl ToolPreview {
         );
         let definitions: IndexMap<_, _> = create_all_tool_definitions(&config.tools_options)
             .into_values()
-            .chain(config.custom_tools)
+            .chain(
+                config
+                    .custom_tools
+                    .into_iter()
+                    .map(ToolDefinition::into_ordinary_tool),
+            )
             .filter(|definition| policy.allows_registration(definition))
             .map(|definition| (definition.name().to_owned(), Arc::new(definition)))
             .collect();

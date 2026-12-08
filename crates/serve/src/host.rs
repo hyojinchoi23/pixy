@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    panic::AssertUnwindSafe,
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -10,6 +11,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use futures::FutureExt;
 use parking_lot::Mutex;
 use pixy_core::{
     config::{expand_tilde_path, get_agent_dir},
@@ -20,9 +22,12 @@ use pixy_core::{
     },
     extensions::codemode::execute::CodemodeWorkerLimiter,
     main::entry::{ServeRuntimeRequest, create_serve_runtime, serve_session_dir},
-    modes::rpc::{
-        jsonl::{JsonlEvent, JsonlLines},
-        rpc_mode::{RpcRequest, run_hosted_rpc_mode},
+    modes::{
+        print_mode::PrintModeProcess,
+        rpc::{
+            jsonl::{JsonlEvent, JsonlLines},
+            rpc_mode::{RpcRequest, run_hosted_rpc_mode},
+        },
     },
     utils::shell::DetachedChildTracker,
 };
@@ -38,13 +43,17 @@ use crate::{
     protocol,
     session::{
         BeforeAcceptance, BeforeSnapshotResponse, Client, Conversation, Output, Session,
-        SessionProcess, TimingClock,
+        SessionProcess, TimingClock, WireLine,
     },
 };
 
 #[cfg(test)]
 #[path = "../tests/internal/product_env.rs"]
 mod product_env_tests;
+
+#[cfg(test)]
+#[path = "../tests/internal/prompt_panic.rs"]
+mod prompt_panic_tests;
 
 pub const DEFAULT_EVENT_BUFFER: usize = 4096;
 
@@ -84,6 +93,8 @@ pub struct HostConfig {
     pub before_acceptance: Option<BeforeAcceptance>,
     #[doc(hidden)]
     pub before_snapshot_response: Option<BeforeSnapshotResponse>,
+    #[cfg(test)]
+    before_rpc: Option<fn(&pixy_core::core::agent_session::AgentSession)>,
 }
 
 impl HostConfig {
@@ -98,6 +109,8 @@ impl HostConfig {
             timing_clock: Arc::new(system_timing_clock),
             before_acceptance: None,
             before_snapshot_response: None,
+            #[cfg(test)]
+            before_rpc: None,
         }
     }
 }
@@ -308,6 +321,10 @@ impl Host {
         runtime.set_require_expected_conversation(true);
         let (input, receiver) = mpsc::unbounded_channel();
         let agent_session = runtime.session();
+        #[cfg(test)]
+        if let Some(before_rpc) = self.config.before_rpc {
+            before_rpc(&agent_session);
+        }
         let mut conversation = Conversation::new(runtime.conversation_key(), &agent_session)?;
         conversation.bind_history(&agent_session);
         let session = Session::new(
@@ -351,8 +368,19 @@ impl Host {
         }
         let keep_alive = session.clone();
         tokio::spawn(async move {
-            run_hosted_rpc_mode(&runtime, Arc::new(process), receiver, keep_alive.clone()).await;
-            keep_alive.on_exit(0);
+            let process = Arc::new(process);
+            let run = run_hosted_rpc_mode(&runtime, process.clone(), receiver, keep_alive.clone());
+            let code = match AssertUnwindSafe(run).catch_unwind().await {
+                Ok(code) => code,
+                Err(_) => {
+                    let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                        process.kill_tracked_detached_children();
+                        runtime.session().dispose();
+                    }));
+                    1
+                }
+            };
+            keep_alive.on_exit(code);
         });
         Ok(session)
     }
@@ -646,8 +674,10 @@ impl Host {
                     output = queue.recv() => output,
                 };
                 let (line, gap, written, _response_slot) = match output {
-                    Some(Output::Control(line, slot)) => (line, None, None, slot),
-                    Some(Output::Confirmed(line, written)) => (line, None, Some(written), None),
+                    Some(Output::Control(line, slot)) => (WireLine::Plain(line), None, None, slot),
+                    Some(Output::Confirmed(line, written)) => {
+                        (WireLine::Plain(line), None, Some(written), None)
+                    }
                     Some(Output::Event {
                         line,
                         gap,
@@ -667,7 +697,9 @@ impl Host {
                         writer.write_all(gap.as_bytes()).await?;
                         writer.write_all(b"\n").await?;
                     }
-                    writer.write_all(line.as_bytes()).await?;
+                    for part in line.parts().into_iter().filter(|part| !part.is_empty()) {
+                        writer.write_all(part.as_bytes()).await?;
+                    }
                     writer.write_all(b"\n").await?;
                     if written.is_some() {
                         writer.flush().await?;

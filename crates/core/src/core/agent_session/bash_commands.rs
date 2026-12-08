@@ -9,7 +9,10 @@ use std::{
 #[cfg(unix)]
 use std::{
     fs::Permissions,
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::{
+        fs::{PermissionsExt, symlink},
+        net::SocketAddr,
+    },
 };
 
 use parking_lot::Mutex;
@@ -75,7 +78,7 @@ struct CallState {
     generation: u64,
     parent_id: String,
     signal: CancellationToken,
-    images: Mutex<Vec<InputContent>>,
+    images: Mutex<Option<Vec<InputContent>>>,
     task_waits: watch::Sender<TaskWaitTiming>,
 }
 
@@ -152,17 +155,13 @@ impl BashCommandCall {
         }
     }
 
-    pub(crate) fn take_images(&self) -> Vec<InputContent> {
-        self.state
-            .calls
-            .lock()
-            .get(&self.token)
-            .map_or_else(Vec::new, |call| std::mem::take(&mut *call.images.lock()))
+    pub(crate) fn close_image_attachments(&self) -> Vec<InputContent> {
+        self.call.images.lock().take().unwrap_or_default()
     }
 
     pub(crate) fn finish(self) -> Vec<InputContent> {
-        self.remove()
-            .map_or_else(Vec::new, |call| std::mem::take(&mut *call.images.lock()))
+        self.remove();
+        self.close_image_attachments()
     }
 
     fn remove(&self) -> Option<Arc<CallState>> {
@@ -246,7 +245,7 @@ impl BashCommands {
             signal: signal
                 .map(CancellationToken::child_token)
                 .unwrap_or_default(),
-            images: Mutex::default(),
+            images: Mutex::new(Some(Vec::new())),
             task_waits: watch::Sender::default(),
         });
         self.state.calls.lock().insert(token, call.clone());
@@ -260,12 +259,8 @@ impl BashCommands {
 
     #[cfg(unix)]
     fn start(&self, parent: &Path, environment: &SessionEnvironment) -> io::Result<Server> {
-        let dir = tempfile::Builder::new()
-            .prefix("pixy-")
-            .permissions(Permissions::from_mode(0o700))
-            .tempdir_in(parent)?;
+        let (dir, socket) = bridge_endpoint(parent)?;
         install_bridge_commands(dir.path(), environment)?;
-        let socket = dir.path().join("tool.sock");
         let listener = UnixListener::bind(&socket)?;
         let state = self.state.clone();
         let task = tokio::spawn(async move {
@@ -323,6 +318,29 @@ impl BashCommands {
     }
 }
 
+#[cfg(unix)]
+fn bridge_endpoint(parent: &Path) -> io::Result<(TempDir, PathBuf)> {
+    const PREFIX: &str = "pixy-";
+    const RANDOM_SAMPLE: &str = "xxxxxx";
+    const SOCKET: &str = "tool.sock";
+
+    let candidate = parent.join(format!("{PREFIX}{RANDOM_SAMPLE}")).join(SOCKET);
+    let parent = if SocketAddr::from_pathname(candidate).is_ok() {
+        parent
+    } else if cfg!(target_os = "android") {
+        Path::new("/data/local/tmp")
+    } else {
+        Path::new("/tmp")
+    };
+    let dir = tempfile::Builder::new()
+        .prefix(PREFIX)
+        .rand_bytes(RANDOM_SAMPLE.len())
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir_in(parent)?;
+    let socket = dir.path().join(SOCKET);
+    Ok((dir, socket))
+}
+
 fn install_bridge_commands(dir: &Path, environment: &SessionEnvironment) -> io::Result<()> {
     let executable = environment.executable_path()?;
     for name in ["pixy", "webfetch", "mcp"] {
@@ -368,7 +386,16 @@ async fn serve_request(
     if stream.read_line(&mut line).await? == 0 {
         return Ok(());
     }
-    let response = match serde_json::from_str(&line) {
+    let response = match serde_json::from_str::<Request>(&line) {
+        Ok(request)
+            if request.invocation.tool == TASK && request.invocation.args["action"] == "wait" =>
+        {
+            tokio::select! {
+                biased;
+                read = stream.fill_buf() => return read.map(|_| ()),
+                response = state.handle(request) => response,
+            }
+        }
         Ok(request) => state.handle(request).await,
         Err(error) => Response::failure(format!("Invalid tool request: {error}")),
     };
@@ -616,8 +643,10 @@ impl BridgeState {
             match block {
                 InputContent::Text(block) => text.push(block.text),
                 InputContent::Image(_) => {
-                    images.push(block);
-                    text.push(format!("[image attached: {image_name}]"));
+                    if let Some(images) = images.as_mut() {
+                        images.push(block);
+                        text.push(format!("[image attached: {image_name}]"));
+                    }
                 }
             }
         }
@@ -658,6 +687,26 @@ mod tests {
                 executable
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bridge_uses_a_private_short_directory_when_tmpdir_is_too_long() {
+        let temp = tempfile::tempdir().unwrap();
+        let long = temp.path().join("long".repeat(40));
+        std::fs::create_dir(&long).unwrap();
+        assert!(SocketAddr::from_pathname(long.join("tool.sock")).is_err());
+
+        let (first, socket) = bridge_endpoint(&long).unwrap();
+        let (second, _) = bridge_endpoint(&long).unwrap();
+
+        assert!(SocketAddr::from_pathname(&socket).is_ok());
+        assert_eq!(socket.parent(), Some(first.path()));
+        assert_ne!(first.path(), second.path());
+        assert_eq!(
+            first.path().metadata().unwrap().permissions().mode() & 0o777,
+            0o700
+        );
     }
 
     #[cfg(windows)]

@@ -341,7 +341,14 @@ impl ShellTask {
                                 let (text, _) = encoding.decode_without_bom_handling(line);
                                 decoder.decode_shell(text.as_bytes(), false)
                             }
-                            None => decoder.decode_shell(line, false),
+                            None => {
+                                let line = if truncated {
+                                    complete_utf8_prefix(line)
+                                } else {
+                                    line
+                                };
+                                decoder.decode_shell(line, false)
+                            }
                         };
                         let text = if truncated {
                             &text
@@ -433,6 +440,18 @@ fn matches_task_line(pattern: &Regex, text: &str, truncated: bool) -> bool {
             .is_some_and(|matched| matched.end() < text.len())
     } else {
         pattern.is_match(text)
+    }
+}
+
+fn complete_utf8_prefix(bytes: &[u8]) -> &[u8] {
+    let tail = bytes.len().saturating_sub(3);
+    if let Some(start) = bytes[tail..].iter().rposition(|byte| byte & 0xc0 != 0x80)
+        && let Err(error) = std::str::from_utf8(&bytes[tail + start..])
+        && error.error_len().is_none()
+    {
+        &bytes[..tail + start]
+    } else {
+        bytes
     }
 }
 

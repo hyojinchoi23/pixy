@@ -73,6 +73,7 @@ pub use powershell::{
 pub use read::{
     READ_TOOL_SYSTEM_PROMPT_CONTRIBUTION, ReadToolOptions, create_read_tool_definition,
 };
+pub(crate) use shared::{abortable, throw_if_aborted};
 pub use tool_definition_wrapper::{
     ToolContextFactory, wrap_tool_definition, wrap_tool_definition_with_context,
     wrap_tool_definitions, wrap_tool_definitions_with_context,

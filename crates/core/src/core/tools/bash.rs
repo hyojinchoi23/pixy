@@ -1138,13 +1138,18 @@ fn emit_output_update(
     state.dirty = false;
     state.last_update_at = Some(Instant::now());
     let snapshot = output.snapshot(true);
+    let binary_size = output.binary_size();
     let mut details = Map::new();
-    if snapshot.truncation.truncated {
+    if binary_size.is_none() && snapshot.truncation.truncated {
         details.insert("truncation".into(), truncation_json(&snapshot));
     }
     output_file_details(&snapshot, &mut details);
+    let text = match binary_size {
+        Some(size) => format!("[binary output suppressed: {}]", format_size(size)),
+        None => snapshot.content,
+    };
     on_update(AgentToolResult {
-        content: text_content(snapshot.content.clone()),
+        content: text_content(text),
         details: Some(Value::Object(details)),
         ..AgentToolResult::default()
     });
@@ -1715,7 +1720,7 @@ async fn run_shell_tool(
         let view = output.view(0, None);
         let mut details = Map::new();
         output_file_details(&view.snapshot, &mut details);
-        let images = bridge_call.take_images();
+        let images = bridge_call.close_image_attachments();
         let task = Arc::new(ShellTask::new(
             bridge_call.generation(),
             command,

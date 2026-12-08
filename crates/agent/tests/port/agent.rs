@@ -66,6 +66,23 @@ fn default_state() {
 }
 
 #[test]
+fn published_histories_preserve_their_own_messages_after_clear() {
+    let agent = new_agent(unused(), AgentInitialState::default());
+    agent.set_messages(vec![user("first")]);
+    let first = agent.start_published_history();
+    agent.set_messages(vec![user("first"), user("second")]);
+    let second = agent.start_published_history();
+
+    agent.set_messages(Vec::new());
+
+    assert_eq!(json!(first.capture()), json!([user("first")]));
+    assert_eq!(
+        json!(second.capture()),
+        json!([user("first"), user("second")])
+    );
+}
+
+#[test]
 fn custom_initial_state() {
     let model = model_named("custom");
     let agent = new_agent(

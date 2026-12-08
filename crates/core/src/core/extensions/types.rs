@@ -202,6 +202,7 @@ pub struct ToolOptions {
     pub namespace: Option<ToolNamespace>,
     pub annotations: Option<ToolAnnotations>,
     pub default_active: Option<bool>,
+    pub requires_ui: bool,
     pub execution_mode: Option<ToolExecutionMode>,
     pub prepare_arguments: Option<PrepareArguments>,
     pub reaches_tools: Option<ReachesTools>,
@@ -256,6 +257,11 @@ impl ToolDefinition {
 
     pub fn mcp_identity(&self) -> Option<&McpToolIdentity> {
         self.mcp_identity.as_ref()
+    }
+
+    pub(crate) fn into_ordinary_tool(mut self) -> Self {
+        self.mcp_identity = None;
+        self
     }
 
     pub fn name(&self) -> &str {

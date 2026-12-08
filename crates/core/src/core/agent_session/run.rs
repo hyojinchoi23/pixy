@@ -21,6 +21,7 @@ use crate::{
             SendMessageOptions, SendUserMessageOptions, StreamingBehavior, SystemPromptOptions,
             SystemPromptRenderer,
         },
+        host_context::HOST_CONTEXT_ROLE,
         prompt_templates::expand_prompt_template,
         skills::Skill,
         source_info::{SyntheticSourceOptions, create_synthetic_source_info},
@@ -861,9 +862,26 @@ impl Inner {
         if let Some(last_assistant) = self.find_last_assistant_message() {
             self.check_compaction(&last_assistant, false).await;
         }
-        let Some(base) = self.state.lock().base_system_prompt_options.clone() else {
+        let Some(mut base) = self.state.lock().base_system_prompt_options.clone() else {
             return Err("System prompt options are not initialised".to_owned());
         };
+        if !base.host_context {
+            let is_host_context = |message: &Value| {
+                message["role"] == HOST_CONTEXT_ROLE && message["sections"].is_object()
+            };
+            base.host_context = self
+                .session_manager
+                .lock()
+                .build_context_entries()
+                .iter()
+                .any(|entry| match entry["type"].as_str() {
+                    Some("message") => is_host_context(&entry["message"]),
+                    Some("compaction") => entry["hostContext"]
+                        .as_array()
+                        .is_some_and(|messages| messages.iter().any(is_host_context)),
+                    _ => false,
+                });
+        }
         let selected_before = base.selected_tools.clone();
         let render_base = base.clone();
         let date = self.environment.prompt_date();

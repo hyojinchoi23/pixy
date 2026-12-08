@@ -1,3 +1,4 @@
+pub mod ask;
 pub mod codemode;
 pub mod llama;
 pub mod mcp;
@@ -61,6 +62,12 @@ pub fn built_in_extensions_with_http(
         InlineExtension {
             name: "tool-search",
             factory: Arc::new(tool_search::create_tool_search_extension()),
+            replaceable: true,
+            builtin: true,
+        },
+        InlineExtension {
+            name: "ask",
+            factory: Arc::new(ask::create_ask_extension()),
             replaceable: true,
             builtin: true,
         },

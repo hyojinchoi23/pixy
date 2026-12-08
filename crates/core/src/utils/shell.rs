@@ -698,20 +698,34 @@ fn child_has_exited(pid: u32) -> io::Result<bool> {
 
 #[cfg(unix)]
 pub(crate) async fn wait_for_shell_group(pid: u32) -> io::Result<()> {
-    wait_for_group_members(move || query_shell_group(pid)).await
+    wait_for_group_members(
+        Duration::from_millis(100),
+        ShellGroupProbe::new(pid),
+        ShellGroupProbe::probe,
+    )
+    .await
 }
 
 #[cfg(unix)]
-async fn wait_for_group_members<F>(mut query: impl FnMut() -> F) -> io::Result<()>
+async fn wait_for_group_members<S, F>(
+    interval: Duration,
+    mut state: S,
+    mut probe: impl FnMut(S) -> F,
+) -> io::Result<()>
 where
-    F: Future<Output = io::Result<usize>>,
+    F: Future<Output = io::Result<(S, bool)>>,
 {
-    const GROUP_POLL_INTERVAL: Duration = Duration::from_millis(100);
+    let mut previously_empty = false;
     loop {
-        if query().await? == 0 && query().await? == 0 {
+        let (next, empty) = probe(state).await?;
+        if empty && previously_empty {
             return Ok(());
         }
-        tokio::time::sleep(GROUP_POLL_INTERVAL).await;
+        state = next;
+        previously_empty = empty;
+        if !empty {
+            tokio::time::sleep(interval).await;
+        }
     }
 }
 
@@ -719,21 +733,74 @@ where
 #[tokio::test(start_paused = true)]
 async fn shell_group_wait_confirms_a_transient_empty_count() {
     let mut counts = [0, 1, 0, 0].into_iter();
-    wait_for_group_members(|| std::future::ready(Ok(counts.next().unwrap())))
-        .await
-        .unwrap();
+    wait_for_group_members(Duration::from_millis(100), (), |()| {
+        std::future::ready(Ok(((), counts.next().unwrap() == 0)))
+    })
+    .await
+    .unwrap();
     assert_eq!(counts.next(), None);
 }
 
 #[cfg(unix)]
 pub(crate) async fn stop_shell_leftovers(pid: u32, control: &dyn ProcessControl) -> Option<usize> {
-    tokio::time::sleep(super::child_process::EXIT_STDIO_GRACE).await;
+    let deadline = tokio::time::Instant::now() + super::child_process::EXIT_STDIO_GRACE;
+    let waited = tokio::time::timeout_at(
+        deadline,
+        wait_for_group_members(
+            Duration::from_millis(5),
+            ShellGroupProbe::new(pid),
+            ShellGroupProbe::probe,
+        ),
+    )
+    .await;
+    if let Ok(Err(_)) = waited {
+        tokio::time::sleep_until(deadline).await;
+    }
     let _ = control.signal_group(pid, KillSignal::Stop);
     let count = query_shell_group(pid).await.ok();
     if control.signal_group(pid, KillSignal::Kill).is_err() {
         return Some(0);
     }
     count
+}
+
+#[cfg(unix)]
+struct ShellGroupProbe {
+    pid: u32,
+    #[cfg(target_os = "linux")]
+    live_member: Option<u32>,
+}
+
+#[cfg(unix)]
+impl ShellGroupProbe {
+    fn new(pid: u32) -> Self {
+        Self {
+            pid,
+            #[cfg(target_os = "linux")]
+            live_member: None,
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    async fn probe(self) -> io::Result<(Self, bool)> {
+        let empty = query_shell_group(self.pid).await? == 0;
+        Ok((self, empty))
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn probe(mut self) -> io::Result<(Self, bool)> {
+        let pid = self.pid;
+        let live_member = self.live_member;
+        self.live_member = tokio::task::spawn_blocking(move || {
+            let proc_dir = Path::new("/proc");
+            linux_live_group_member(proc_dir, pid, live_member, || {
+                linux_shell_group_members(proc_dir, pid)?.next().transpose()
+            })
+        })
+        .await??;
+        let empty = self.live_member.is_none();
+        Ok((self, empty))
+    }
 }
 
 #[cfg(unix)]
@@ -786,43 +853,108 @@ fn shell_group_members(pid: u32) -> io::Result<usize> {
 
 #[cfg(target_os = "linux")]
 fn shell_group_members(pid: u32) -> io::Result<usize> {
-    let group = pid.to_string();
-    let mut count = 0;
-    for entry in std::fs::read_dir("/proc")? {
-        let entry = entry?;
+    linux_shell_group_members(Path::new("/proc"), pid)?
+        .try_fold(0, |count, member| member.map(|_| count + 1))
+}
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_shell_group_members(
+    proc_dir: &Path,
+    pid: u32,
+) -> io::Result<impl Iterator<Item = io::Result<u32>> + '_> {
+    Ok(std::fs::read_dir(proc_dir)?.filter_map(move |entry| {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => return Some(Err(error)),
+        };
         let name = entry.file_name();
-        let name = name.as_encoded_bytes();
-        if !name.iter().all(u8::is_ascii_digit) || name == group.as_bytes() {
-            continue;
+        let member = name.to_str()?.parse::<u32>().ok()?;
+        if member == pid {
+            return None;
         }
-        let stat = match std::fs::read(entry.path().join("stat")) {
-            Ok(stat) => stat,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
-                ) =>
-            {
-                continue;
-            }
-            Err(error) if error.raw_os_error() == Some(libc::ESRCH) => continue,
-            Err(error) => return Err(error),
-        };
-        let Some(comm_end) = stat.iter().rposition(|&byte| byte == b')') else {
-            continue;
-        };
-        let mut fields = stat[comm_end + 1..]
-            .split(|byte| byte.is_ascii_whitespace())
-            .filter(|field| !field.is_empty());
-        if let Some(state) = fields.next()
-            && state != b"Z"
-            && state != b"X"
-            && fields.nth(1) == Some(group.as_bytes())
+        match linux_process_is_live_group_member(&entry.path().join("stat"), pid) {
+            Ok(true) => Some(Ok(member)),
+            Ok(false) => None,
+            Err(error) => Some(Err(error)),
+        }
+    }))
+}
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_process_is_live_group_member(stat: &Path, group: u32) -> io::Result<bool> {
+    let stat = match std::fs::read(stat) {
+        Ok(stat) => stat,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+            ) || error.raw_os_error() == Some(libc::ESRCH) =>
         {
-            count += 1;
+            return Ok(false);
         }
+        Err(error) => return Err(error),
+    };
+    let Some(comm_end) = stat.iter().rposition(|&byte| byte == b')') else {
+        return Ok(false);
+    };
+    let mut fields = stat[comm_end + 1..]
+        .split(|byte| byte.is_ascii_whitespace())
+        .filter(|field| !field.is_empty());
+    Ok(
+        matches!(fields.next(), Some(state) if state != b"Z" && state != b"X")
+            && fields.nth(1) == Some(group.to_string().as_bytes()),
+    )
+}
+
+#[cfg(any(target_os = "linux", all(test, unix)))]
+fn linux_live_group_member(
+    proc_dir: &Path,
+    group: u32,
+    known: Option<u32>,
+    discover: impl FnOnce() -> io::Result<Option<u32>>,
+) -> io::Result<Option<u32>> {
+    if let Some(member) = known
+        && linux_process_is_live_group_member(
+            &proc_dir.join(member.to_string()).join("stat"),
+            group,
+        )?
+    {
+        return Ok(Some(member));
     }
-    Ok(count)
+    discover()
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn linux_live_group_poll_reads_only_the_known_member() {
+    let dir = tempfile::tempdir().unwrap();
+    let proc_dir = dir.path();
+    for (pid, stat) in [
+        (42, "42 (leader) Z 1 42"),
+        (43, "43 (sleep) S 1 42"),
+        (44, "44 (other) S 1 44"),
+    ] {
+        let path = proc_dir.join(pid.to_string());
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("stat"), stat).unwrap();
+    }
+    let discover = || linux_shell_group_members(proc_dir, 42)?.next().transpose();
+    let found = linux_live_group_member(proc_dir, 42, None, discover).unwrap();
+    assert_eq!(found, Some(43));
+    assert_eq!(
+        linux_live_group_member(proc_dir, 42, found, || Err(
+            io::ErrorKind::PermissionDenied.into()
+        ))
+        .unwrap(),
+        found
+    );
+
+    std::fs::write(proc_dir.join("43/stat"), "43 (sleep) Z 1 42").unwrap();
+    std::fs::write(proc_dir.join("44/stat"), "44 (successor) S 1 42").unwrap();
+    assert_eq!(
+        linux_live_group_member(proc_dir, 42, found, discover).unwrap(),
+        Some(44)
+    );
 }
 
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]

@@ -6,8 +6,8 @@ use parking_lot::Mutex;
 use pixy_ai::{
     api::openai_completions::convert_messages,
     providers::faux::{
-        FauxAssistantMessageOptions, FauxResponseFactory, FauxResponseStep, faux_assistant_message,
-        faux_tool_call,
+        FauxAssistantMessageOptions, FauxModelDefinition, FauxResponseFactory, FauxResponseStep,
+        faux_assistant_message, faux_tool_call,
     },
     types::{OpenAICompletionsCompat, StopReason},
 };
@@ -181,7 +181,6 @@ async fn sends_the_date_and_shell_platform_in_every_tool_mode() {
         "aarch64" => "arm64",
         other => other,
     };
-    let platform = format!("Runs on {os} ({arch})");
     for mode in ["shell", "codemode", "direct"] {
         for bash in [json!({}), json!({"platformNote": false})] {
             let harness = create_harness(HarnessOptions {
@@ -230,9 +229,9 @@ async fn sends_the_date_and_shell_platform_in_every_tool_mode() {
             assert!(
                 descriptions.iter().any(|tool| {
                     expected_tools.contains(&tool["name"].as_str().unwrap_or_default())
-                        && tool["description"]
-                            .as_str()
-                            .is_some_and(|description| description.contains(&platform))
+                        && tool["description"].as_str().is_some_and(|description| {
+                            description.contains(os) && description.contains(arch)
+                        })
                 }),
                 "{mode}: {descriptions:?}"
             );
@@ -698,14 +697,195 @@ async fn host_context_harness_with(instructions: &str, mut options: HarnessOptio
     });
     options.with_context_files = true;
     options.extension_factories.push(extension);
-    options.settings = Some(settings(json!({
+    let mut host_settings = settings(json!({
         "experimental": {"hostContext": true},
         "compaction": {"keepRecentTokens": 1}
-    })));
+    }));
+    host_settings.extend(options.settings.take().unwrap_or_default());
+    options.settings = Some(host_settings);
     let harness = create_harness(options).await;
     std::fs::write(harness.root.join("project/AGENTS.md"), instructions).unwrap();
     reload_host_context(&harness).await;
     harness
+}
+
+#[tokio::test]
+async fn meter_prefix_survives_a_model_change_and_resume_with_meter_off() {
+    let read = || text_tool("read", |_| async { Ok(text_result("result")) }.boxed());
+    let harness = create_harness(HarnessOptions {
+        tools: vec![read()],
+        models: vec![
+            FauxModelDefinition {
+                id: "small".into(),
+                context_window: Some(64_000),
+                ..Default::default()
+            },
+            FauxModelDefinition {
+                id: "large".into(),
+                context_window: Some(128_000),
+                ..Default::default()
+            },
+        ],
+        settings: Some(settings(json!({"experimental": {"meter": "log"}}))),
+        ..Default::default()
+    })
+    .await;
+    let call = |id: &'static str| {
+        move || {
+            faux_assistant_message(
+                vec![faux_tool_call("read", json!({}), Some(id.into()))],
+                FauxAssistantMessageOptions {
+                    stop_reason: Some(StopReason::ToolUse),
+                    ..Default::default()
+                },
+            )
+        }
+    };
+    let requests = Requests::default();
+    harness.set_responses(vec![
+        recording(&requests, call("first")),
+        recording(&requests, text("first reply")),
+        recording(&requests, call("second")),
+        recording(&requests, text("second reply")),
+    ]);
+    prompt(&harness, "first request").await;
+    harness
+        .session
+        .set_model(harness.faux.get_model(Some("large")).unwrap())
+        .await
+        .unwrap();
+    prompt(&harness, "second request").await;
+
+    let (original, switched) = {
+        let requests = requests.lock();
+        (
+            request_messages(&requests[1]),
+            request_messages(&requests[3]),
+        )
+    };
+    assert!(text_of(original.last().unwrap()).contains("/ 64,000 tokens"));
+    assert_eq!(&switched[..original.len()], original);
+    assert!(text_of(switched.last().unwrap()).contains("/ 128,000 tokens"));
+
+    let resumed = create_harness(HarnessOptions {
+        tools: vec![read()],
+        session_manager: Some(harness.session_manager.clone()),
+        ..Default::default()
+    })
+    .await;
+    resumed.set_responses(vec![
+        recording(&requests, call("third")),
+        recording(&requests, text("third reply")),
+    ]);
+    prompt(&resumed, "third request").await;
+    let continued = request_messages(&requests.lock()[5]);
+    assert_eq!(&continued[..switched.len()], switched);
+    assert_eq!(continued.last().unwrap()["role"], "toolResult");
+}
+
+#[tokio::test]
+async fn host_context_prefix_survives_resuming_with_the_setting_off() {
+    let first = host_context_harness("Original project instructions").await;
+    let requests = Requests::default();
+    first.set_responses(vec![recording(&requests, text("first reply"))]);
+    prompt(&first, "first request").await;
+
+    let resumed = create_harness(HarnessOptions {
+        session_manager: Some(first.session_manager.clone()),
+        ..Default::default()
+    })
+    .await;
+    resumed.set_responses(vec![recording(&requests, text("second reply"))]);
+    prompt(&resumed, "second request").await;
+
+    let mut model = (*resumed.model()).clone();
+    model.compat = Some(OpenAICompletionsCompat {
+        supports_mid_convo_system_messages: Some(false),
+        ..Default::default()
+    });
+    let requests = requests.lock();
+    let convert = |request: &Value| {
+        convert_messages(&model, &serde_json::from_value(request.clone()).unwrap()).unwrap()
+    };
+    let original = convert(&requests[0]);
+    let continued = convert(&requests[1]);
+    assert_eq!(&continued[..original.len()], original);
+}
+
+#[tokio::test]
+async fn compacted_host_context_survives_resuming_with_the_setting_off() {
+    let first = host_context_harness("Original project instructions").await;
+    let requests = Requests::default();
+    first.set_responses(vec![
+        recording(&requests, text("first reply")),
+        text("conversation summary")().into(),
+        text("turn summary")().into(),
+    ]);
+    prompt(&first, "first request").await;
+    first.session.compact(None).await.unwrap();
+
+    let resumed = create_harness(HarnessOptions {
+        session_manager: Some(first.session_manager.clone()),
+        settings: Some(settings(json!({"experimental": {"hostContext": false}}))),
+        with_context_files: true,
+        ..Default::default()
+    })
+    .await;
+    std::fs::write(
+        resumed.root.join("project/AGENTS.md"),
+        "Resumed project instructions",
+    )
+    .unwrap();
+    reload_host_context(&resumed).await;
+    resumed.set_responses(vec![recording(&requests, text("second reply"))]);
+    prompt(&resumed, "second request").await;
+
+    let mut model = (*resumed.model()).clone();
+    model.compat = Some(OpenAICompletionsCompat {
+        supports_mid_convo_system_messages: Some(false),
+        ..Default::default()
+    });
+    let requests = requests.lock();
+    let convert = |request: &Value| {
+        convert_messages(&model, &serde_json::from_value(request.clone()).unwrap()).unwrap()
+    };
+    let original = convert(&requests[0]);
+    let continued = convert(&requests[1]);
+    assert!(text_of(&original[1]).contains("Original project instructions"));
+    assert_eq!(&continued[..3], &original[..3]);
+    assert!(continued[3..].iter().any(|message| {
+        let text = text_of(message);
+        text.starts_with("<host_context>") && text.contains("Resumed project instructions")
+    }));
+}
+
+#[tokio::test]
+async fn host_context_reports_the_configured_shell_executable() {
+    let directory = tempfile::tempdir().unwrap();
+    let shell = directory.path().join("configured-shell");
+    std::fs::File::create(&shell).unwrap();
+    let harness = host_context_harness_with(
+        "Project instructions",
+        HarnessOptions {
+            uses_default_tools: true,
+            settings: Some(settings(json!({"shellPath": shell}))),
+            ..Default::default()
+        },
+    )
+    .await;
+    let requests = Requests::default();
+    harness.set_responses(vec![recording(&requests, text("reply"))]);
+    prompt(&harness, "request").await;
+
+    assert_eq!(harness.session.get_active_tool_names(), ["bash"]);
+    let messages = request_messages(&requests.lock()[0]);
+    let environment = text_of(&messages[1]);
+    assert_eq!(
+        environment
+            .lines()
+            .find_map(|line| line.strip_prefix("Shell: ")),
+        Some("configured-shell")
+    );
 }
 
 #[tokio::test]

@@ -106,6 +106,32 @@ async fn shell_group_cleanup_signals_even_when_the_count_is_zero() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn empty_shell_group_cleanup_does_not_wait_for_the_grace_period() {
+    let mut leader = tokio::process::Command::new("/bin/bash")
+        .args(["-c", "exit 0"])
+        .process_group(0)
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let pid = leader.id().unwrap();
+    tokio::time::timeout(Duration::from_secs(2), wait_for_unreaped_child(pid))
+        .await
+        .unwrap()
+        .unwrap();
+
+    tokio::time::pause();
+    let result = tokio::time::timeout(
+        Duration::from_millis(25),
+        stop_shell_leftovers(pid, &SystemProcessControl),
+    )
+    .await;
+    tokio::time::resume();
+    assert_eq!(result.unwrap(), Some(0));
+    assert!(leader.wait().await.unwrap().success());
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn shell_group_membership_wait_does_not_depend_on_signalling_permission() {
     let mut leader = tokio::process::Command::new("/bin/sleep")
         .arg("60")
@@ -139,101 +165,48 @@ async fn shell_group_membership_wait_does_not_depend_on_signalling_permission() 
 }
 
 #[test]
-fn bash_description_matches_the_effective_output_shape() {
-    for (settings, expected) in [
-        (
-            json!({"toolMode": "direct"}),
-            "Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file.",
-        ),
-        (
-            json!({"toolMode": "shell"}),
-            "Long output keeps its first and last lines within 16.0KB, with the omitted line range and the path of the saved full output.",
-        ),
-        (
-            json!({"toolMode": "shell", "experimental": {"bash": {"outputShape": "middle", "inlineBytes": 40000}}}),
-            "Long output keeps its first and last halves within 39.1KB, with the path of the saved full output.",
-        ),
-    ] {
-        let settings = effective_bash_settings(settings.as_object().unwrap());
-        let tool = create_bash_tool_definition(Some(&BashToolOptions {
-            truncation_description: bash_truncation_description(&settings),
+fn binary_shell_output_is_suppressed_in_progress_updates() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut output = OutputAccumulator::new(
+        &StdOutputFileSystem,
+        dir.path(),
+        OutputAccumulatorOptions {
+            max_lines: Some(1),
             ..Default::default()
-        }));
-        assert_eq!(
-            tool.declaration.description,
-            format!(
-                "Execute a bash command in the current working directory. Returns stdout and stderr. {expected} Optionally provide a timeout in seconds."
-            )
-        );
+        },
+    );
+    let mut state = UpdateState {
+        dirty: true,
+        last_update_at: None,
+        deadline: None,
+    };
+    output.append(b"earlier output\nbinary\0secret\n").unwrap();
+    let partial: AgentToolUpdateCallback = Arc::new(|result| {
+        let Some([InputContent::Text(text)]) = result.content.as_deref() else {
+            panic!("expected a text progress update");
+        };
+        assert!(text.text.contains("binary output suppressed"));
+        assert!(!text.text.contains("secret"));
+        assert!(!result.details.unwrap().to_string().contains("secret"));
+    });
+    emit_output_update(&mut state, &mut output, &partial);
+}
+
+#[test]
+fn shell_command_notes_include_the_configured_override_only_when_enabled() {
+    let environment = SessionEnvironment::new("/work", "/home", |_| None);
+    let custom = "shell-command-note-sentinel";
+    for shell in [ToolName::Bash, ToolName::Powershell] {
+        for (enabled, note, expected) in [
+            (true, custom, true),
+            (true, "", false),
+            (false, custom, false),
+        ] {
+            let settings = json!({"commands": enabled, "commandsNote": note, "imageHint": true});
+            let notes = bash_description_notes(&settings, &environment, None, shell);
+            assert_eq!(notes.iter().any(|note| note == custom), expected);
+        }
     }
-}
-
-#[test]
-fn bash_command_description_is_opt_in() {
-    let environment = SessionEnvironment::new("/work", "/home", |_| None);
-    let baseline = bash_description_notes(&Value::Null, &environment, None, ToolName::Bash);
-    let disabled = json!({"commands": false});
-    assert_eq!(
-        bash_description_notes(&disabled, &environment, None, ToolName::Bash),
-        baseline
-    );
-    let enabled = json!({"commands": true});
-    let notes = bash_description_notes(&enabled, &environment, None, ToolName::Bash);
-    assert_eq!(&notes[..1], baseline);
-    assert_eq!(
-        notes[1..],
-        [
-            "Pixy commands in this shell: webfetch URL (use instead of curl for pages); pixy tool --list | pixy tool NAME --help for other tools (images from read are attached). Set `background: true` to start a task. Manage tasks with `pixy task`. MCP servers the person has set up are reached from this shell: `mcp list` lists their tools, `mcp describe SERVER TOOL` shows one with its input schema, and `mcp call SERVER TOOL '<JSON arguments>'` calls it."
-        ]
-    );
-}
-
-#[test]
-fn bash_commands_note_overrides_only_the_enabled_commands_note() {
-    let environment = SessionEnvironment::new("/work", "/home", |_| None);
-    let custom = "Custom shell commands";
-    for (enabled, note, expected) in [
-        (
-            true,
-            custom,
-            vec![custom.to_owned(), BASH_IMAGE_HINT.to_owned()],
-        ),
-        (
-            true,
-            "",
-            bash_description_notes(
-                &json!({"commands": true, "imageHint": true}),
-                &environment,
-                None,
-                ToolName::Bash,
-            )[1..]
-                .to_vec(),
-        ),
-        (false, custom, Vec::new()),
-    ] {
-        let settings = json!({"commands": enabled, "commandsNote": note, "imageHint": true});
-        assert_eq!(
-            bash_description_notes(&settings, &environment, None, ToolName::Bash)[1..],
-            expected
-        );
-    }
-}
-
-#[test]
-fn bash_image_hint_needs_the_commands_setting() {
-    let environment = SessionEnvironment::new("/work", "/home", |_| None);
-    let without_commands = json!({"imageHint": true});
-    assert!(
-        !bash_description_notes(&without_commands, &environment, None, ToolName::Bash)
-            .iter()
-            .any(|note| note == BASH_IMAGE_HINT)
-    );
-    let commands = json!({"commands": true});
-    let with_hint = json!({"commands": true, "imageHint": true});
-    let base = bash_description_notes(&commands, &environment, None, ToolName::Bash);
-    let notes = bash_description_notes(&with_hint, &environment, None, ToolName::Bash);
-    assert_eq!(notes.len(), base.len() + 1);
-    assert_eq!(notes.last().map(String::as_str), Some(BASH_IMAGE_HINT));
 }
 
 #[tokio::test]
@@ -273,7 +246,7 @@ async fn bash_tool_commands_default_and_explicit_opt_out_match() {
         .await
         .unwrap();
         observed.push((
-            serde_json::to_string(&definition.declaration).unwrap(),
+            definition.declaration.parameters.clone(),
             serde_json::to_string(&result.content).unwrap(),
         ));
     }
@@ -786,40 +759,6 @@ fn command_shell_tools_are_bash_and_powershell() {
         .filter(|tool| is_command_shell_tool(tool.as_str()))
         .collect();
     assert_eq!(shells, [ToolName::Bash, ToolName::Powershell]);
-}
-
-#[test]
-fn shell_mode_powershell_description_uses_powershell_notes() {
-    let environment = SessionEnvironment::new("/work", "/home", |_| None);
-    let shell_mode = json!({"toolMode": "shell"});
-    let settings = effective_bash_settings(shell_mode.as_object().unwrap());
-    let notes = bash_description_notes(&settings, &environment, None, ToolName::Powershell);
-    assert!(notes.contains(&"For multi-line programs or text containing quotes, use a single-quoted here-string (@'...'@ on its own lines) piped to the program instead of -c/-e strings.".to_owned()));
-    let bash_notes = bash_description_notes(&settings, &environment, None, ToolName::Bash);
-    let commands = bash_notes[bash_notes.len() - 2]
-        .strip_suffix(" `mcp call SERVER TOOL '<JSON arguments>'` calls it.")
-        .unwrap();
-    assert!(notes.contains(&format!(
-        "{commands} `'<JSON arguments>' | mcp call SERVER TOOL` calls it with the JSON on stdin."
-    )));
-    assert_eq!(notes.last().map(String::as_str), Some(BASH_IMAGE_HINT));
-    let custom = json!({"commands": true, "commandsNote": "Custom shell commands"});
-    assert_eq!(
-        bash_description_notes(&custom, &environment, None, ToolName::Powershell),
-        [notes[0].as_str(), "Custom shell commands"]
-    );
-    let tool = crate::core::tools::create_power_shell_tool_definition(Some(&BashToolOptions {
-        description_notes: notes.clone(),
-        truncation_description: bash_truncation_description(&settings),
-        ..Default::default()
-    }));
-    assert_eq!(
-        tool.declaration.description,
-        format!(
-            "Execute a PowerShell command in the current working directory. Returns stdout and stderr. Long output keeps its first and last lines within 16.0KB, with the omitted line range and the path of the saved full output. Optionally provide a timeout in seconds.\n{}",
-            notes.join("\n")
-        )
-    );
 }
 
 #[tokio::test]

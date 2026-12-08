@@ -12,12 +12,13 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "
 
 [target.'cfg(windows)'.dependencies]
 sha2 = "0.10"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
 pixy-core = { path = "../core" }
 pixy-serve = { path = "../serve" }
 tempfile = "3"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "test-util", "time"] }
 
 [lints]
 workspace = true

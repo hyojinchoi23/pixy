@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::{Arc, Weak},
     time::Duration,
@@ -8,6 +9,7 @@ use indexmap::IndexMap;
 use parking_lot::{Mutex, RwLock};
 use pixy_agent::types::{AgentToolCallOutcome, AgentToolUpdateCallback, AsyncCallback};
 use pixy_ai::types::{Model, ThinkingLevel, Usage};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -49,6 +51,62 @@ pub enum ExtensionMode {
 pub struct DialogOptions {
     pub timeout: Option<Duration>,
     pub signal: Option<CancellationToken>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskQuestion {
+    pub question: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<AskOption>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multiple: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskOption {
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recommended: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AskAnswer {
+    pub picked: Vec<usize>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_ask_text"
+    )]
+    pub text: Option<String>,
+}
+
+impl AskAnswer {
+    pub fn fits(&self, question: &AskQuestion) -> bool {
+        let mut seen = HashSet::new();
+        let picks_valid = self
+            .picked
+            .iter()
+            .all(|&index| index < question.options.len() && seen.insert(index));
+        let picked = !self.picked.is_empty();
+        let written = self
+            .text
+            .as_deref()
+            .is_some_and(|text| !text.trim().is_empty());
+        picks_valid
+            && (picked || written)
+            && (question.multiple || (self.picked.len() <= 1 && !(picked && written)))
+    }
+}
+
+fn deserialize_ask_text<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone)]
@@ -104,6 +162,14 @@ pub trait ExtensionUIContext: Send + Sync {
         })
     }
 
+    fn ask(
+        &self,
+        questions: Vec<AskQuestion>,
+        signal: Option<CancellationToken>,
+    ) -> ExtensionFuture<'_, Option<Vec<AskAnswer>>> {
+        Box::pin(ask_with_prompts(self, questions, signal))
+    }
+
     fn notify(&self, _message: &str, _level: Option<NotificationLevel>) {}
 
     fn terminal_input(&self, _handler: TerminalInputHandler) -> Box<dyn FnOnce() + Send> {
@@ -139,6 +205,121 @@ pub trait ExtensionUIContext: Send + Sync {
     fn tools_expanded(&self) -> bool {
         false
     }
+}
+
+pub(crate) async fn ask_with_prompts(
+    ui: &(impl ExtensionUIContext + ?Sized),
+    questions: Vec<AskQuestion>,
+    signal: Option<CancellationToken>,
+) -> ExtensionResult<Option<Vec<AskAnswer>>> {
+    let dialog = DialogOptions {
+        signal,
+        timeout: None,
+    };
+    let cancelled = || {
+        dialog
+            .signal
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+    };
+    let mut answers = Vec::with_capacity(questions.len());
+    for AskQuestion {
+        question,
+        options,
+        multiple,
+    } in questions
+    {
+        if cancelled() {
+            return Ok(None);
+        }
+        let count = options.len();
+        let mut numbered: Vec<_> = options
+            .iter()
+            .enumerate()
+            .map(|(index, option)| {
+                let mut label = format!("{}. {}", index + 1, option.label);
+                if let Some(description) = &option.description {
+                    label.push_str(" - ");
+                    label.push_str(description);
+                }
+                if option.recommended {
+                    label.push_str(" (recommended)");
+                }
+                label
+            })
+            .collect();
+
+        let mut title = question;
+        if count > 0 && !multiple {
+            let custom = format!("{}. Type an answer", count + 1);
+            numbered.push(custom.clone());
+            let UiResponse::Text(selected) = ui
+                .prompt(UiRequest::Select {
+                    title: title.clone(),
+                    options: numbered.clone(),
+                    dialog: dialog.clone(),
+                })
+                .await?
+            else {
+                return Ok(None);
+            };
+            if selected != custom {
+                let Some(index) = numbered.iter().position(|option| option == &selected) else {
+                    return Ok(None);
+                };
+                answers.push(AskAnswer {
+                    picked: vec![index],
+                    text: None,
+                });
+                continue;
+            }
+        } else if count > 0 {
+            for option in numbered {
+                title.push('\n');
+                title.push_str(&option);
+            }
+            title.push_str("\nEnter numbers separated by commas or type an answer.");
+        }
+
+        if cancelled() {
+            return Ok(None);
+        }
+        let UiResponse::Text(text) = ui
+            .prompt(UiRequest::Input {
+                title,
+                placeholder: None,
+                dialog: dialog.clone(),
+            })
+            .await?
+        else {
+            return Ok(None);
+        };
+        let answer = if multiple && let Some(picked) = parse_ask_picks(&text, count) {
+            AskAnswer { picked, text: None }
+        } else {
+            AskAnswer {
+                picked: vec![],
+                text: Some(text),
+            }
+        };
+        answers.push(answer);
+    }
+    Ok((!cancelled()).then_some(answers))
+}
+
+fn parse_ask_picks(text: &str, option_count: usize) -> Option<Vec<usize>> {
+    let mut seen = HashSet::new();
+    let mut picked = Vec::new();
+    for token in text.split(',') {
+        let index = token.trim().parse::<usize>().ok()?.checked_sub(1)?;
+        if index >= option_count {
+            return None;
+        }
+        if seen.insert(index) {
+            picked.push(index);
+        }
+    }
+    Some(picked)
 }
 
 pub(crate) struct NoUi;

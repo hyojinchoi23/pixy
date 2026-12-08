@@ -550,6 +550,56 @@ async fn sessions_do_not_share_environment_variables() {
 }
 
 #[tokio::test]
+async fn a_panicking_session_reports_exit_and_finishes_pending_requests() {
+    let dir = TempDir::new().unwrap();
+    let cwd = project(dir.path(), "a");
+    let mut config = HostConfig::new(environment(dir.path(), 0), dir.path().join("package"));
+    config.before_acceptance = Some(Arc::new(|command| {
+        assert_ne!(
+            command["type"], "get_messages",
+            "simulated session task panic"
+        );
+        None
+    }));
+    assert_panicking_session_closes(&cwd, config).await;
+}
+
+#[tokio::test]
+async fn a_session_command_panicking_after_yield_reports_exit_and_finishes_pending_requests() {
+    let dir = TempDir::new().unwrap();
+    let cwd = project(dir.path(), "a");
+    let mut config = HostConfig::new(environment(dir.path(), 0), dir.path().join("package"));
+    config.before_snapshot_response = Some(Arc::new(|| {
+        Box::pin(async {
+            tokio::task::yield_now().await;
+            panic!("simulated session command panic after yielding");
+        })
+    }));
+    assert_panicking_session_closes(&cwd, config).await;
+}
+
+async fn assert_panicking_session_closes(cwd: &Path, config: HostConfig) {
+    let host = Host::new(config);
+    let mut client = Client::connect(&host).await;
+    let session = client.create(cwd, json!({})).await;
+    tokio::time::pause();
+
+    client
+        .send(json!({"id": "panic", "type": "get_messages", "session": session}))
+        .await;
+    let closed = receive_until(&mut client, |wire| wire["type"] == "host.session_closed").await;
+    assert_eq!(closed["session"], session);
+    assert_eq!(closed["exitCode"], 1);
+    let failure = client.recv().await;
+    assert_eq!(failure["id"], "panic");
+    assert_eq!(failure["success"], false);
+    let list = client
+        .request(json!({"id": "list", "type": "host.list"}))
+        .await;
+    assert_eq!(list["data"]["sessions"][0]["state"], "closed");
+}
+
+#[tokio::test]
 async fn closing_a_session_reports_it_and_keeps_the_others_running() {
     let dir = TempDir::new().unwrap();
     let host = host_with(dir.path(), mock_llm(Duration::ZERO), 4096);
@@ -2992,6 +3042,119 @@ async fn new_session_publishes_setup_history_and_title_with_the_new_key() {
     let listed = &listed["data"]["sessions"][0];
     assert_eq!(listed["key"], change["current"]);
     assert_eq!(listed["title"], "Seed title", "{listed}");
+}
+
+#[tokio::test]
+async fn replacing_a_reasoning_model_definition_clamps_published_thinking() {
+    let dir = TempDir::new().unwrap();
+    let cwd = project(dir.path(), "a");
+    let extensions = dir.path().join("agent/extensions");
+    fs::create_dir_all(&extensions).unwrap();
+    fs::write(
+        extensions.join("reasoning.ts"),
+        r#"export default function(pixy) {
+  const register = reasoning => pixy.registerProvider("mock", {
+    baseUrl: "https://example.test", apiKey: "test-key", api: "openai-completions",
+    models: [{
+      id: "mock-1", name: "Mock", reasoning, input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128000, maxTokens: 4096,
+    }],
+  });
+  register(true);
+  pixy.registerCommand("disable-reasoning", { handler() { register(false); } });
+}"#,
+    )
+    .unwrap();
+    let host = host_with(dir.path(), 0, 16);
+    let mut client = Client::connect(&host).await;
+    let session = client.create(&cwd, json!({})).await;
+    let level = client
+        .request_scoped(json!({
+            "id": "level", "type": "set_thinking_level", "session": session, "level": "high",
+        }))
+        .await;
+    assert_eq!(level["success"], true, "{level}");
+    let before = snapshot(&mut client, &session).await;
+    assert_eq!(before["state"]["thinkingLevel"], "high");
+
+    client
+        .send_scoped(json!({
+            "id": "refresh", "type": "prompt", "session": session, "message": "/disable-reasoning",
+        }))
+        .await;
+    let update = receive_until(&mut client, |wire| {
+        wire["type"] == "session_state_changed" && wire["state"]["model"]["reasoning"] == false
+    })
+    .await;
+    assert_eq!(
+        update["state"]["model"]["id"],
+        before["state"]["model"]["id"]
+    );
+    assert_eq!(update["state"]["thinkingLevel"], "off");
+    let after = snapshot(&mut client, &session).await;
+    assert_eq!(after["state"]["model"]["reasoning"], false);
+    assert_eq!(after["state"]["thinkingLevel"], "off");
+}
+
+#[tokio::test]
+async fn html_export_requires_the_current_branch_key_before_writing() {
+    let dir = TempDir::new().unwrap();
+    let cwd = project(dir.path(), "a");
+    let host = host_with(dir.path(), 0, 16);
+    let mut client = Client::connect(&host).await;
+    let session = client.create(&cwd, json!({"args": faux_model(&cwd)})).await;
+    let key = client.keys[&session].clone();
+    select_faux(&mut client, &session, &key).await;
+    for text in ["First branch entry", "Second branch entry"] {
+        client
+            .send_scoped(json!({
+                "id": "prompt", "type": "prompt", "session": session, "message": text,
+            }))
+            .await;
+        receive_until(&mut client, |wire| wire["type"] == "agent_settled").await;
+    }
+    let entries = client
+        .request(json!({
+            "id": "entries", "type": "get_entries", "session": session,
+        }))
+        .await;
+    let branch = entries["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["message"]["role"] == "assistant")
+        .unwrap();
+    let switched = client
+        .request_scoped(json!({
+            "id": "back", "type": "navigate_tree", "session": session, "targetId": branch["id"],
+        }))
+        .await;
+    assert_eq!(switched["success"], true, "{switched}");
+    let current = &switched["data"]["current"];
+    assert_eq!(current["conversationId"], key["conversationId"]);
+    assert_ne!(current["generation"], key["generation"]);
+
+    let export = json!({
+        "id": "export", "type": "export_html", "session": session, "outputPath": "branch.html",
+    });
+    let missing = client.request(export.clone()).await;
+    assert_eq!(missing["code"], "missing_expected", "{missing}");
+    assert_eq!(missing["data"]["current"], *current);
+    let mut export = export;
+    export["expected"] = key;
+    let stale = client.request(export.clone()).await;
+    assert_eq!(stale["code"], "stale_conversation", "{stale}");
+    assert_eq!(stale["data"]["current"], *current);
+    let path = cwd.join("branch.html");
+    assert!(!path.exists());
+
+    export["expected"] = current.clone();
+    let success = client.request(export).await;
+    assert_eq!(success["success"], true, "{success}");
+    assert_eq!(success["key"], *current);
+    assert_eq!(Path::new(success["data"]["path"].as_str().unwrap()), path);
+    assert!(path.is_file());
 }
 
 #[tokio::test]

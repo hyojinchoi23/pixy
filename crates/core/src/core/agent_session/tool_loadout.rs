@@ -1232,6 +1232,74 @@ mod tests {
     }
 
     #[test]
+    fn ask_is_model_only_in_shell_and_codemode_loadouts() {
+        use crate::core::extensions::{ExtensionRunner, RegisteredTool};
+        use crate::core::session_environment::SessionEnvironment;
+
+        let runner = ExtensionRunner::new(SessionEnvironment::new("/work", "/home", |_| None));
+        for extension in crate::extensions::built_in_extensions_with(Default::default(), None) {
+            runner
+                .register_extension(extension.name, |api| (extension.factory)(api))
+                .unwrap();
+        }
+        let mut definitions = registrations();
+        definitions.extend(
+            runner
+                .get_all_registered_tools()
+                .into_iter()
+                .map(|tool| (tool.definition.name().to_owned(), tool.definition)),
+        );
+        let registry = definitions
+            .iter()
+            .map(|(name, definition)| {
+                let tool = runner.wrap_registered_tool(&RegisteredTool {
+                    definition: definition.clone(),
+                    extension_path: Default::default(),
+                });
+                (name.clone(), Arc::new(tool))
+            })
+            .collect();
+        let policy = ToolSelectionPolicy::new(None, None, None);
+        for (mode, requested) in [
+            (ToolMode::Shell, ["bash", "read", "ask"]),
+            (ToolMode::Codemode, ["codemode", "read", "ask"]),
+        ] {
+            let selection = policy.select(
+                SelectionContext::Session(mode),
+                &definitions,
+                &[],
+                &requested.map(str::to_owned),
+            );
+            let loadout = policy.complete(
+                selection,
+                &definitions,
+                &registry,
+                &LoadoutSettings::new(mode, None, false),
+                true,
+            );
+
+            assert!(
+                loadout
+                    .model_declarations()
+                    .iter()
+                    .any(|tool| tool.name == "ask")
+            );
+            for tools in [loadout.shell_tools(), loadout.codemode_tools()] {
+                assert!(
+                    tools
+                        .iter()
+                        .any(|entry| entry.tool.declaration().name == "read")
+                );
+                assert!(
+                    !tools
+                        .iter()
+                        .any(|entry| entry.tool.declaration().name == "ask")
+                );
+            }
+        }
+    }
+
+    #[test]
     fn transition_releases_indirect_mcp_tools_and_appends_ranked_matches() {
         let policy = ToolSelectionPolicy::new(None, None, None);
         let mode = ToolMode::Direct;

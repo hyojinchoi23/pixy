@@ -1,5 +1,5 @@
 import type { AssistantItem, AssistantPart, ToolItem, TranscriptItem } from "./types"
-import { contentText, editDiff, field, isObject, list, num, replacementMessages, text, type Json } from "./wire"
+import { askResult, contentText, editDiff, field, isObject, list, num, replacementMessages, text, type Json } from "./wire"
 
 export interface ChangeSink {
   list(): void
@@ -324,7 +324,9 @@ export class Transcript {
     const provided = field(result, "details")
     const details = provided === undefined && !confirmed ? tool.result?.details : provided
     const failed = typeof isError === "boolean" ? isError : !confirmed && tool.status === "error"
-    this.put({ ...tool, status: failed ? "error" : "done", output, result: { text: output, details }, diff: editDiff(details) })
+    const ask = tool.name === "ask" ? askResult(details) : null
+    const resultData = { text: output, details, ...(ask === null ? {} : { ask }) }
+    this.put({ ...tool, status: failed ? "error" : "done", output, result: resultData, diff: editDiff(details) })
   }
 
   private finishPending(): void {

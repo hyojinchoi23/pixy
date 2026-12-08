@@ -13,9 +13,6 @@ const port = Number(process.env.MOCK_LLM_PORT ?? 47431);
 const scenarioDir = resolve(process.env.MOCK_LLM_SCENARIOS ?? join(here, "scenarios"));
 const logDir = process.env.MOCK_LLM_LOG_DIR ? resolve(process.env.MOCK_LLM_LOG_DIR) : undefined;
 
-const released = new Set();
-const held = new Map();
-
 function detectApi(path) {
 	if (path === "/chat/completions") return "completions";
 	if (path === "/responses") return "responses";
@@ -68,20 +65,19 @@ function holdKey(req, scenario, key) {
 	return JSON.stringify([req.headers["x-mock-llm-run"] ?? "", scenario, key]);
 }
 
-function waitForRelease(key, res) {
+function waitForRelease(key, res, { released, held }) {
 	if (released.has(key)) return Promise.resolve(true);
+	if (res.destroyed) return Promise.resolve(false);
 	return new Promise((resolve) => {
 		const waiters = held.get(key) ?? new Set();
 		held.set(key, waiters);
 		const finish = (released) => {
-			clearTimeout(timer);
 			res.off("close", onClose);
 			waiters.delete(finish);
 			if (waiters.size === 0) held.delete(key);
 			resolve(released);
 		};
 		const onClose = () => finish(false);
-		const timer = setTimeout(onClose, 30000);
 		res.once("close", onClose);
 		waiters.add(finish);
 	});
@@ -245,7 +241,7 @@ function fail(res, status, message) {
 	reply(res, status, "application/json", JSON.stringify({ error: { type: "mock_error", message } }));
 }
 
-function handleRequest(req, res, mode, directory) {
+function handleRequest(req, res, mode, directory, state, requestLog) {
 	const url = new URL(req.url ?? "/", "http://mock");
 	if (req.method === "GET" && url.pathname === "/health") return reply(res, 200, "text/plain", "ok");
 	if (req.method !== "POST") return fail(res, 400, "mock-llm scenario requests must use POST");
@@ -257,8 +253,8 @@ function handleRequest(req, res, mode, directory) {
 		} catch {
 			return fail(res, 400, "invalid release path encoding");
 		}
-		released.add(key);
-		for (const finish of held.get(key) ?? []) finish(true);
+		state.released.add(key);
+		for (const finish of state.held.get(key) ?? []) finish(true);
 		req.resume();
 		return reply(res, 200, "text/plain", "ok");
 	}
@@ -295,14 +291,11 @@ function handleRequest(req, res, mode, directory) {
 			if (index < 0) return fail(res, 400, `scenario ${scenarioName} has no turn ${assistantCount}`);
 			const turn = turns[index];
 			const { normalized, digest } = requestFingerprint(mode, api, scenario, body);
-			if (logDir) {
-				mkdirSync(logDir, { recursive: true });
-				writeFileSync(join(logDir, `${scenarioName}-${api}-${index}-${digest}.json`), `${JSON.stringify(JSON.parse(normalized), null, 2)}\n`);
+			if (requestLog) {
+				mkdirSync(requestLog, { recursive: true });
+				writeFileSync(join(requestLog, `${scenarioName}-${api}-${index}-${digest}.json`), `${JSON.stringify(JSON.parse(normalized), null, 2)}\n`);
 			}
-			if (turn.hold !== undefined && !await waitForRelease(holdKey(req, scenarioName, turn.hold), res)) {
-				if (!res.destroyed) fail(res, 500, `hold ${turn.hold} timed out in scenario ${scenarioName}`);
-				return;
-			}
+			if (turn.hold !== undefined && !await waitForRelease(holdKey(req, scenarioName, turn.hold), res, state)) return;
 			if (turn.delayMs > 0) await sleep(turn.delayMs, undefined, { ref: false });
 			if (res.destroyed) return;
 			if (turn.error) {
@@ -324,9 +317,12 @@ function handleRequest(req, res, mode, directory) {
 	});
 }
 
-export function createMockServer(mode, directory = scenarioDir) {
+export function createMockServer(mode, directory = scenarioDir, { requestLog = logDir } = {}) {
 	if (mode !== "original" && mode !== "pixy") throw new Error(`unknown mock-llm mode: ${mode}`);
-	return createServer((req, res) => handleRequest(req, res, mode, directory));
+	const state = { released: new Set(), held: new Map() };
+	const server = createServer((req, res) => handleRequest(req, res, mode, directory, state, requestLog));
+	server.on("close", () => state.released.clear());
+	return server;
 }
 
 export function startMockServer(mode) {

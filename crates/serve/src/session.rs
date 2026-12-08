@@ -50,11 +50,31 @@ pub(crate) enum Output {
     Control(Arc<str>, Option<Arc<OwnedSemaphorePermit>>),
     Confirmed(Arc<str>, oneshot::Sender<()>),
     Event {
-        line: Arc<str>,
+        line: WireLine,
         gap: Option<String>,
         slot: OwnedSemaphorePermit,
         subscription: CancellationToken,
     },
+}
+
+pub(crate) enum WireLine {
+    Plain(Arc<str>),
+    Event {
+        body: Arc<EventBody>,
+        key: Option<Arc<str>>,
+    },
+}
+
+impl WireLine {
+    pub(crate) fn parts(&self) -> [&str; 3] {
+        match self {
+            Self::Plain(line) => [line, "", ""],
+            Self::Event { body, key } => match (body.key_offset, key) {
+                (Some(offset), Some(key)) => [&body.line[..offset], key, &body.line[offset + 1..]],
+                _ => [&body.line, "", ""],
+            },
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -112,6 +132,7 @@ impl Client {
 struct Pending {
     client: Client,
     id: Option<Value>,
+    command: RpcCommand,
 }
 
 impl Pending {
@@ -136,14 +157,24 @@ struct Attachment {
 
 struct KeyRun {
     last_seq: u64,
-    key: Option<Box<str>>,
+    key: Option<Arc<str>>,
+}
+
+pub(crate) struct EventBody {
+    line: String,
+    key_offset: Option<usize>,
+}
+
+struct EncodedEvent {
+    body: EventBody,
+    key: Option<Arc<str>>,
 }
 
 struct State {
     conversation: Option<Conversation>,
     next_seq: u64,
     capacity: usize,
-    buffer: VecDeque<(u64, Arc<str>)>,
+    buffer: VecDeque<(u64, Arc<EventBody>)>,
     key_runs: VecDeque<KeyRun>,
     attached: HashMap<u64, Attachment>,
     pending: HashMap<String, Pending>,
@@ -482,7 +513,7 @@ pub struct Session {
     requests: AtomicU64,
     timing: Option<(Arc<TimingWriter>, TimingClock)>,
     #[cfg(test)]
-    check_encoding_lock: bool,
+    encoded_line_address: Option<std::sync::atomic::AtomicUsize>,
 }
 
 impl Session {
@@ -515,7 +546,7 @@ impl Session {
             requests: AtomicU64::new(0),
             timing: timing_clock.and_then(|clock| Some((timing_writer()?, clock))),
             #[cfg(test)]
-            check_encoding_lock: false,
+            encoded_line_address: None,
         })
     }
 
@@ -689,16 +720,13 @@ impl Session {
             return false;
         };
         let seq = attachment.next_seq.max(*first);
-        let Some((_, line)) = buffer.get((seq - first) as usize) else {
+        let Some((_, body)) = buffer.get((seq - first) as usize) else {
             return false;
         };
         let run = &key_runs[key_runs.partition_point(|run| run.last_seq < seq)];
-        let line = match &run.key {
-            Some(key) => {
-                let (before, after) = line.split_once('\0').expect("buffered key position");
-                Arc::from(format!("{before}{key}{after}"))
-            }
-            None => line.clone(),
+        let line = WireLine::Event {
+            body: body.clone(),
+            key: run.key.clone(),
         };
         let gap = (attachment.next_seq < *first).then(|| {
             protocol::encode(&json!({
@@ -737,6 +765,7 @@ impl Session {
             self.trace("prompt_received");
         }
         let request = format!("h{}", self.requests.fetch_add(1, Ordering::Relaxed) + 1);
+        let kind = command.command;
         let original = command.set_host_id(request.clone());
         let input = self.input.lock();
         let Some(input) = input.as_ref() else {
@@ -747,6 +776,7 @@ impl Session {
             Pending {
                 client: client.clone(),
                 id: original,
+                command: kind,
             },
         );
         input.send(command).map_err(|_| {
@@ -780,57 +810,75 @@ impl Session {
     }
 
     pub(crate) fn on_exit(&self, code: i32) {
+        self.close();
         let event = self.encode_event(Map::from_iter([
             ("type".into(), json!(protocol::SESSION_CLOSED)),
             ("exitCode".into(), json!(code)),
         ]));
-        let _publication = self.history_publication.lock();
-        let mut state = self.state.lock();
-        if state.exit_code.is_some() {
-            return;
+        let pending = {
+            let _publication = self.history_publication.lock();
+            let mut state = self.state.lock();
+            if state.exit_code.is_some() {
+                return;
+            }
+            state.exit_code = Some(code);
+            if let Some(conversation) = &mut state.conversation {
+                conversation.history = None;
+                conversation.assistant = None;
+                conversation.tools = Vec::new();
+                conversation.queue = None;
+                conversation.open_ui_requests.clear();
+            }
+            Self::publish_event(&mut state, event);
+            std::mem::take(&mut state.pending)
+        };
+        for (_, pending) in pending {
+            let mut wire = protocol::failure(
+                pending.id.as_ref(),
+                Some(&json!(pending.command.name())),
+                "The session has ended",
+            );
+            wire["session"] = json!(self.id);
+            pending.client.send(&wire);
         }
-        state.exit_code = Some(code);
-        state.pending.clear();
-        if let Some(conversation) = &mut state.conversation {
-            conversation.history = None;
-            conversation.assistant = None;
-            conversation.tools = Vec::new();
-            conversation.queue = None;
-            conversation.open_ui_requests.clear();
-        }
-        Self::publish_event(&mut state, event);
         self.closed.send_replace(Some(code));
     }
 
-    fn publish_event(state: &mut State, mut event: EncodedHostedEvent) {
+    fn publish_event(state: &mut State, mut event: EncodedEvent) {
         let seq = state.next_seq;
         state.next_seq += 1;
-        event.line.pop();
-        let _ = write!(event.line, ",\"seq\":{seq}}}");
+        event.body.line.pop();
+        let _ = write!(event.body.line, ",\"seq\":{seq}}}");
         Self::publish(state, seq, event);
     }
 
-    fn encode_event(&self, mut wire: Map<String, Value>) -> EncodedHostedEvent {
+    fn encode_event(&self, mut wire: Map<String, Value>) -> EncodedEvent {
+        wire.insert("session".into(), json!(self.id));
+        wire.shift_remove("seq");
+        let EncodedHostedEvent { mut line, key } =
+            encode_hosted_event(&wire).unwrap_or_else(|_| EncodedHostedEvent {
+                line: Value::Object(wire).to_string(),
+                key: None,
+            });
+        line.reserve_exact(",\"seq\":18446744073709551615".len());
         #[cfg(test)]
-        if self.check_encoding_lock {
+        if let Some(address) = &self.encoded_line_address {
             assert!(
                 self.state.try_lock().is_some(),
                 "event encoding holds the session lock"
             );
+            address.store(line.as_ptr().addr(), Ordering::Relaxed);
         }
-        wire.insert("session".into(), json!(self.id));
-        wire.shift_remove("seq");
-        let mut event = encode_hosted_event(&wire).unwrap_or_else(|_| EncodedHostedEvent {
-            line: Value::Object(wire).to_string(),
-            key: None,
-        });
-        event
-            .line
-            .reserve_exact(",\"seq\":18446744073709551615".len());
-        event
+        EncodedEvent {
+            body: EventBody {
+                line,
+                key_offset: key.as_ref().map(|(offset, _)| *offset),
+            },
+            key: key.map(|(_, wire)| Arc::from(wire)),
+        }
     }
 
-    fn publish(state: &mut State, seq: u64, EncodedHostedEvent { line, key }: EncodedHostedEvent) {
+    fn publish(state: &mut State, seq: u64, EncodedEvent { body, key }: EncodedEvent) {
         if state.buffer.len() >= state.capacity
             && let Some((evicted, _)) = state.buffer.pop_front()
             && state
@@ -840,20 +888,20 @@ impl Session {
         {
             state.key_runs.pop_front();
         }
-        let key_wire = key.as_ref().map(|(_, wire)| wire.as_str());
-        if let Some(run) = state.key_runs.back_mut()
-            && run.key.as_deref() == key_wire
+        let key = if let Some(run) = state.key_runs.back_mut()
+            && run.key == key
         {
             run.last_seq = seq;
+            run.key.clone()
         } else {
             state.key_runs.push_back(KeyRun {
                 last_seq: seq,
-                key: key_wire.map(Box::from),
+                key: key.clone(),
             });
-        }
-        let buffered: Arc<str> = Arc::from(line);
-        let mut live = key.is_none().then(|| buffered.clone());
-        state.buffer.push_back((seq, buffered.clone()));
+            key
+        };
+        let body = Arc::new(body);
+        state.buffer.push_back((seq, body.clone()));
         for attachment in state.attached.values_mut() {
             if attachment.client.is_gone() {
                 continue;
@@ -862,15 +910,10 @@ impl Session {
                 && let Ok(slot) = attachment.client.event_slots.clone().try_acquire_owned()
             {
                 let _ = attachment.client.out.send(Output::Event {
-                    line: live
-                        .get_or_insert_with(|| match &key {
-                            Some((position, wire)) => {
-                                let (before, after) = buffered.split_at(*position);
-                                Arc::from(format!("{before}{wire}{}", &after[1..]))
-                            }
-                            None => buffered.clone(),
-                        })
-                        .clone(),
+                    line: WireLine::Event {
+                        body: body.clone(),
+                        key: key.clone(),
+                    },
                     gap: None,
                     slot,
                     subscription: attachment.lifetime.token().clone(),
@@ -1122,9 +1165,29 @@ mod tests {
     use pixy_core::modes::{json_event::capture_session_event, rpc::rpc_types::RpcUiQuestionKind};
 
     #[test]
-    fn session_event_encodes_its_body_without_holding_the_session_lock() {
+    fn session_event_encodes_outside_the_lock_and_shares_its_body_with_broadcast() {
         let (key, mut session) = session_for_rpc_output();
-        Arc::get_mut(&mut session).unwrap().check_encoding_lock = true;
+        Arc::get_mut(&mut session).unwrap().encoded_line_address = Some(0.into());
+        let (out, mut output) = mpsc::unbounded_channel();
+        let client = Client {
+            id: 1,
+            out,
+            event_slots: Arc::new(Semaphore::new(1)),
+            response_slots: Arc::new(Semaphore::new(1)),
+            ui_response_slots: Arc::new(Semaphore::new(1)),
+            response_slot: None,
+            kick: CancellationToken::new(),
+        };
+        let (ready, _wake) = watch::channel(());
+        session.state.lock().attached.insert(
+            client.id,
+            Attachment {
+                next_seq: 1,
+                ready,
+                lifetime: client.kick.child_token().drop_guard(),
+                client,
+            },
+        );
         let payload = "result".repeat(16_384);
         let event = AgentSessionEvent::EntryAppended {
             entry: Arc::new(json!({"type": "custom", "data": payload})),
@@ -1132,11 +1195,27 @@ mod tests {
         let (event, wire) = capture_session_event(&event).unwrap();
         session.session_event(&key, event, wire, &|| None);
 
-        let state = session.state.lock();
-        let (seq, line) = &state.buffer[0];
-        let line = line.replace('\0', state.key_runs[0].key.as_deref().unwrap());
-        let wire: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(wire["seq"], *seq);
+        let (seq, body) = session.state.lock().buffer[0].clone();
+        let Output::Event { line, .. } = output.try_recv().unwrap() else {
+            panic!("expected a broadcast event");
+        };
+        let WireLine::Event {
+            body: broadcast, ..
+        } = &line
+        else {
+            panic!("expected an event body");
+        };
+        assert!(Arc::ptr_eq(&body, broadcast));
+        assert_eq!(
+            body.line.as_ptr().addr(),
+            session
+                .encoded_line_address
+                .as_ref()
+                .unwrap()
+                .load(Ordering::Relaxed)
+        );
+        let wire: Value = serde_json::from_str(&line.parts().concat()).unwrap();
+        assert_eq!(wire["seq"], seq);
         assert_eq!(wire["key"], json!(key));
         assert_eq!(wire["entry"]["data"], payload);
     }
@@ -1214,6 +1293,7 @@ mod tests {
             "h1".into(),
             Pending {
                 id: Some(json!("original")),
+                command: RpcCommand::GetState,
                 client: Client {
                     id: 1,
                     out,
@@ -1315,7 +1395,7 @@ mod tests {
             json!({"steering": ["current"], "followUp": []})
         );
         let state = session.state.lock();
-        let stale_line = &state.buffer.back().unwrap().1;
+        let stale_line = &state.buffer.back().unwrap().1.line;
         let stale_key_wire = state.key_runs.back().unwrap().key.as_deref().unwrap();
         assert_eq!(
             stale_line.replace('\0', stale_key_wire),
@@ -1469,7 +1549,7 @@ mod tests {
         let state = session.state.lock();
         assert_eq!(state.buffer.len(), 1);
         let key_wire = state.key_runs[0].key.as_deref().unwrap();
-        let line = state.buffer[0].1.replace('\0', key_wire);
+        let line = state.buffer[0].1.line.replace('\0', key_wire);
         assert_eq!(
             serde_json::from_str::<Value>(&line).unwrap()["type"],
             "agent_settled"

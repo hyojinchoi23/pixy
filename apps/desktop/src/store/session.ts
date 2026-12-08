@@ -3,7 +3,7 @@ import { BYTE_BUDGET, EVENT_BUDGET, MAX_ITEM_BYTES, type PendingItems } from "./
 import { Transcript } from "./transcript"
 import type { PromptQueue, SessionEnd, SessionMeta, TurnStatus, UiRequest } from "./types"
 import {
-  completesToolResult, contextUsage, field, liveUiRequest, promptQueue, resolvedRequest, sameKey, sessionSettings, sessionStateChange, text,
+  completesToolResult, contextUsage, field, isUiRequestEvent, liveUiRequest, promptQueue, resolvedRequest, sameKey, sessionSettings, sessionStateChange, text,
   type ConversationEvent, type Snapshot,
 } from "./wire"
 
@@ -266,9 +266,10 @@ export class SessionState {
         break
       }
       case "extension_ui_request": {
-        const request = liveUiRequest(this.id, key, body)
-        if (request === null) break
+        if (!isUiRequestEvent(body)) break
         if (this.viewing) {
+          const request = liveUiRequest(this.id, key, body)
+          if (request === null) break
           if (this.requests.some(({ id }) => id === request.id)) break
           this.setRequests([...this.requests, request])
         }

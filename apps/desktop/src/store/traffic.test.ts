@@ -18,6 +18,18 @@ it("seeds background turn and question status from the listed cursor", async () 
   expect(host.count("get_messages")).toBe(0)
 })
 
+it("counts a background ask whose questions the bridge left out", async () => {
+  const host = new TestHost()
+  host.run("background")
+  const { store, runFrames, changed } = connectedTo(host)
+  await store.connect()
+  const counted = changed(keys.needsYou, () => store.needsYou.get("background") === 1)
+  host.say(...host.keep("background", { type: "extension_ui_request", id: "ask-1", method: "ask" }))
+  runFrames()
+  await counted
+  expect(store.requests("background")).toEqual([])
+})
+
 it("recovers an open transcript when a frame receives too many events", async () => {
   const host = new TestHost()
   host.run("open")

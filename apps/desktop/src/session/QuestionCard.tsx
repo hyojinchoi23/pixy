@@ -1,14 +1,19 @@
 import { CheckIcon, PencilLineIcon } from "lucide-react"
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type JSX, type KeyboardEvent, type RefObject } from "react"
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type JSX, type KeyboardEvent, type ReactNode, type RefObject } from "react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { useAnswerLocked, useConnection, useStore, useUiRequests, type UiAnswer, type UiAnswerFailure, type UiRequest } from "@/store"
+import { useAnswerLocked, useConnection, useStore, useUiRequests, type AskAnswer, type AskOption, type AskRequest, type UiAnswer, type UiAnswerFailure, type UiDialogRequest, type UiRequest } from "@/store"
+import { askAnswerFits, trimAskText } from "@/store/ask"
 import { isAlreadyResolved, sameKey } from "@/store/wire"
 import { failureText } from "./failureText"
 
 const CONFIRM_OPTIONS = ["Yes", "No"]
-const NO_OPTIONS: readonly string[] = []
+const NO_OPTIONS: readonly never[] = []
 const RADIO_SELECTOR = 'button[role="radio"]'
+const OPTION_SELECTOR = `${RADIO_SELECTOR}, button[role="checkbox"]`
+const TEXTBOX_CLASS = "min-w-0 flex-1 bg-transparent text-sm leading-5 outline-none placeholder:text-input"
+const WRITE_ANSWER = "Write your own answer"
+const WRITE_PLACEHOLDER = "Write your own"
 
 export function QuestionDock({ session, dockRef }: { session: string; dockRef: RefObject<HTMLDivElement | null> }): JSX.Element | null {
   const store = useStore()
@@ -40,7 +45,7 @@ export function QuestionDock({ session, dockRef }: { session: string; dockRef: R
     }
     document.addEventListener("focusin", rememberFocus)
     if (!busy && focusedInCard.current && document.activeElement === document.body) {
-      section.querySelector<HTMLElement>(`${RADIO_SELECTOR}, input, textarea`)?.focus()
+      section.querySelector<HTMLElement>(`${OPTION_SELECTOR}, input, textarea`)?.focus()
     }
     return () => document.removeEventListener("focusin", rememberFocus)
   }, [request, busy, dockRef])
@@ -93,15 +98,15 @@ export function QuestionDock({ session, dockRef }: { session: string; dockRef: R
     if (store.requests(session)[0]?.id !== requestId) return
     void respond([request], () => store.answerUi(request.session, key, requestId, value))
   }
-  return (
-    <QuestionCard
+  const props = { cardRef: card, busy, failure: failures?.get(request), onAnswer: answer }
+  return request.method === "ask" ? (
+    <AskCard key={requestId} {...props} request={request} onDecline={() => answer({ cancelled: true })} />
+  ) : (
+    <DialogCard
       key={requestId}
-      cardRef={card}
+      {...props}
       request={request}
       count={pending.length}
-      busy={busy}
-      failure={failures?.get(request)}
-      onAnswer={answer}
       onDecline={() => { void respond(pending, () => store.cancelUiRequests(session, pending)) }}
     />
   )
@@ -139,19 +144,19 @@ function constrainQuestionDock(card: HTMLElement): (() => void) | undefined {
   }
 }
 
-function QuestionCard({ cardRef, request, count, busy, failure, onAnswer, onDecline }: {
+type CardProps = {
   cardRef: RefObject<HTMLElement | null>
-  request: UiRequest
-  count: number
   busy: boolean
   failure?: string
   onAnswer: (answer: UiAnswer) => void
   onDecline: () => void
-}): JSX.Element {
+}
+
+function DialogCard({ request, count, onAnswer, ...frame }: CardProps & { request: UiDialogRequest; count: number }): JSX.Element {
+  const { cardRef, busy } = frame
   const [picked, setPicked] = useState<number | null>(null)
   const [value, setValue] = useState(request.prefill ?? "")
   const editor = useRef<HTMLTextAreaElement>(null)
-  const leadId = useId()
   const { method } = request
   const title = request.title || "Answer needed"
   const options = method === "confirm" ? CONFIRM_OPTIONS : method === "select" ? request.options : NO_OPTIONS
@@ -185,10 +190,186 @@ function QuestionCard({ cardRef, request, count, busy, failure, onAnswer, onDecl
     if (!busy && answer !== null) onAnswer(answer)
   }
 
+  useOptionShortcuts(cardRef, busy, options.length, choose)
+
+  const textbox = {
+    "aria-label": method === "select" ? WRITE_ANSWER : title,
+    placeholder: method === "select" ? WRITE_PLACEHOLDER : request.placeholder ?? WRITE_PLACEHOLDER,
+    value,
+    disabled: busy,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setValue(event.target.value)
+      setPicked(null)
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      submitOnEnter(event, send)
+    },
+    className: TEXTBOX_CLASS,
+  }
+
+  return (
+    <QuestionFrame
+      {...frame}
+      title={title}
+      note={method === "confirm" ? request.message : null}
+      position={count > 1 ? `1/${count}` : null}
+      actions={<Button type="button" size="sm" disabled={busy || answer === null} onClick={send}>Send answer</Button>}
+    >
+      <QuestionOptions title={title} options={options} picked={picked === null ? [] : [picked]} busy={busy} choose={choose} />
+      {method !== "confirm" && (
+        <WrittenAnswer multiline={method === "editor"} filled={value.trim() !== ""}>
+          {method === "editor"
+            ? <textarea {...textbox} ref={editor} rows={1} className={cn(textbox.className, "max-h-48 resize-none overflow-y-auto py-1")} />
+            : <input {...textbox} type="text" className={cn(textbox.className, "h-7")} />}
+        </WrittenAnswer>
+      )}
+    </QuestionFrame>
+  )
+}
+
+function AskCard({ request, onAnswer, ...frame }: CardProps & { request: AskRequest }): JSX.Element {
+  const { cardRef, busy } = frame
+  const { questions } = request
+  const [index, setIndex] = useState(0)
+  const [answers, setAnswers] = useState<AskAnswer[]>(() => questions.map(({ options }) => {
+    const recommended = options?.findIndex((option) => option.recommended) ?? -1
+    return { picked: recommended < 0 ? [] : [recommended] }
+  }))
+  const question = questions[index]
+  const { picked, text = "" } = answers[index]
+  const options = question.options ?? NO_OPTIONS
+  const multiple = question.multiple === true
+  const last = index === questions.length - 1
+  const ready = last
+    ? questions.every((entry, i) => askAnswerFits(entry, answers[i]))
+    : askAnswerFits(question, answers[index])
+
+  const update = (edit: (answer: AskAnswer) => AskAnswer) => {
+    setAnswers((all) => all.map((answer, i) => i === index ? edit(answer) : answer))
+  }
+  const choose = (option: number) => {
+    update((answer) => {
+      if (!multiple) return { picked: [option] }
+      const { picked } = answer
+      const next = picked.includes(option) ? picked.filter((pick) => pick !== option) : [...picked, option].sort((a, b) => a - b)
+      return { ...answer, picked: next }
+    })
+  }
+  const advance = () => {
+    if (busy || !ready) return
+    if (!last) {
+      setIndex(index + 1)
+      return
+    }
+    onAnswer({ answers: answers.map(({ picked, text }) => {
+      const written = trimAskText(text ?? "")
+      return written === "" ? { picked } : { picked, text: written }
+    }) })
+  }
+
+  useOptionShortcuts(cardRef, busy, options.length, choose)
+
+  return (
+    <QuestionFrame
+      {...frame}
+      title={question.question}
+      note={multiple ? "Choose one or more" : null}
+      position={questions.length > 1 ? `${index + 1}/${questions.length}` : null}
+      actions={(
+        <div className="flex gap-2">
+          {index > 0 && (
+            <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setIndex(index - 1)}>Back</Button>
+          )}
+          <Button type="button" size="sm" disabled={busy || !ready} onClick={advance}>{last ? "Send answers" : "Next"}</Button>
+        </div>
+      )}
+    >
+      <QuestionOptions title={question.question} options={options} picked={picked} multiple={multiple} busy={busy} choose={choose} />
+      <WrittenAnswer filled={trimAskText(text) !== ""}>
+        <input
+          type="text"
+          aria-label={WRITE_ANSWER}
+          placeholder={WRITE_PLACEHOLDER}
+          value={text}
+          disabled={busy}
+          onChange={(event) => {
+            const text = event.target.value
+            update((answer) => ({ picked: !multiple && trimAskText(text) !== "" ? [] : answer.picked, text }))
+          }}
+          onKeyDown={(event) => submitOnEnter(event, advance)}
+          className={cn(TEXTBOX_CLASS, "h-7")}
+        />
+      </WrittenAnswer>
+    </QuestionFrame>
+  )
+}
+
+function QuestionFrame({ cardRef, busy, failure, onDecline, title, note, position, actions, children }: Omit<CardProps, "onAnswer"> & {
+  title: string
+  note: string | null
+  position: string | null
+  actions: ReactNode
+  children: ReactNode
+}): JSX.Element {
+  const leadId = useId()
+  return (
+    <section
+      ref={cardRef}
+      role="dialog"
+      aria-label="Pixy asks"
+      aria-describedby={leadId}
+      data-slot="question-card"
+      className="mr-1 mb-[14px] flex min-w-0 flex-col gap-4 border border-border-strong bg-card p-[18px] text-card-foreground shadow-md"
+    >
+      <header className="flex shrink-0 items-center gap-2">
+        <span aria-hidden className="size-1.5 shrink-0 bg-(--needs)" />
+        <h2 className="heading-3">Pixy asks</h2>
+        {position !== null && <span className="ml-auto font-mono text-xs text-muted-foreground tabular-nums">{position}</span>}
+      </header>
+      <div data-slot="question-card-body" className="-m-0.5 flex flex-col gap-4 p-0.5">
+        <div id={leadId} className="flex flex-col gap-0.5">
+          <p data-slot="question-card-title" className="text-sm leading-[22px] wrap-anywhere">{title}</p>
+          {note && <p className="text-xs leading-[18px] wrap-anywhere whitespace-pre-wrap text-muted-foreground">{note}</p>}
+        </div>
+        <div className="flex flex-col gap-1">{children}</div>
+        {failure !== undefined && <p role="alert" className="text-xs text-destructive">{failure}</p>}
+      </div>
+      <div data-slot="question-card-footer" className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <Button type="button" variant="ghost" size="sm" className="px-1 text-muted-foreground" disabled={busy} onClick={onDecline}>
+          Don't answer
+        </Button>
+        {actions}
+      </div>
+    </section>
+  )
+}
+
+function WrittenAnswer({ filled, multiline, children }: { filled: boolean; multiline?: boolean; children: ReactNode }): JSX.Element {
+  return (
+    <label className={cn(
+      "flex gap-3 px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-ring",
+      multiline ? "items-start" : "items-center",
+      filled && "bg-accent",
+    )}>
+      <span aria-hidden className="flex h-7 w-5 shrink-0 items-center justify-center text-muted-foreground">
+        <PencilLineIcon className="size-3.5" strokeWidth={1.75} />
+      </span>
+      {children}
+    </label>
+  )
+}
+
+function submitOnEnter(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, submit: () => void): void {
+  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  submit()
+}
+
+function useOptionShortcuts(cardRef: CardProps["cardRef"], busy: boolean, optionCount: number, choose: (index: number) => void): void {
   const onDigit = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (busy || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !/^[1-9]$/.test(event.key)) return
     const index = Number(event.key) - 1
-    if (index >= options.length) return
+    if (index >= optionCount) return
     const section = cardRef.current
     if (section === null) return
     const target = event.target instanceof Element ? event.target : null
@@ -197,18 +378,29 @@ function QuestionCard({ cardRef, request, count, busy, failure, onAnswer, onDecl
     if (target?.closest('input, textarea, [contenteditable], [role="menu"], [role="listbox"]')) return
     event.preventDefault()
     choose(index)
-    if (target?.matches(RADIO_SELECTOR) && section.contains(target)) {
-      section.querySelectorAll<HTMLButtonElement>(RADIO_SELECTOR)[index]?.focus()
+    if (target?.matches(OPTION_SELECTOR) && section.contains(target)) {
+      section.querySelectorAll<HTMLButtonElement>(OPTION_SELECTOR)[index]?.focus()
     }
   })
 
-  const hasOptions = options.length > 0
+  const hasOptions = optionCount > 0
   useEffect(() => {
     if (!hasOptions) return
     const handleDigit = (event: globalThis.KeyboardEvent) => onDigit(event)
     window.addEventListener("keydown", handleDigit)
     return () => window.removeEventListener("keydown", handleDigit)
   }, [hasOptions])
+}
+
+function QuestionOptions({ title, options, picked, multiple = false, busy, choose }: {
+  title: string
+  options: readonly (string | AskOption)[]
+  picked: readonly number[]
+  multiple?: boolean
+  busy: boolean
+  choose: (index: number) => void
+}): JSX.Element | null {
+  if (options.length === 0) return null
 
   const onRadioKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (busy || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return
@@ -231,98 +423,42 @@ function QuestionCard({ cardRef, request, count, busy, failure, onAnswer, onDecl
     event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(RADIO_SELECTOR)[next]?.focus()
   }
 
-  const textbox = {
-    "aria-label": method === "select" ? "Write your own answer" : title,
-    placeholder: method === "select" ? "Write your own" : request.placeholder ?? "Write your own",
-    value,
-    disabled: busy,
-    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      setValue(event.target.value)
-      setPicked(null)
-    },
-    onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
-      event.preventDefault()
-      send()
-    },
-    className: "min-w-0 flex-1 bg-transparent text-sm leading-5 outline-none placeholder:text-input",
-  }
-
   return (
-    <section
-      ref={cardRef}
-      role="dialog"
-      aria-label="Pixy asks"
-      aria-describedby={leadId}
-      data-slot="question-card"
-      className="mr-1 mb-[14px] flex min-w-0 flex-col gap-4 border border-border-strong bg-card p-[18px] text-card-foreground shadow-md"
-    >
-      <header className="flex shrink-0 items-center gap-2">
-        <span aria-hidden className="size-1.5 shrink-0 bg-(--needs)" />
-        <h2 className="heading-3">Pixy asks</h2>
-        {count > 1 && <span className="ml-auto font-mono text-xs text-muted-foreground tabular-nums">1/{count}</span>}
-      </header>
-      <div data-slot="question-card-body" className="-m-0.5 flex flex-col gap-4 p-0.5">
-        <div id={leadId} className="flex flex-col gap-0.5">
-          <p data-slot="question-card-title" className="text-sm leading-[22px] wrap-anywhere">{title}</p>
-          {method === "confirm" && request.message && (
-            <p className="text-xs leading-[18px] wrap-anywhere whitespace-pre-wrap text-muted-foreground">{request.message}</p>
-          )}
-        </div>
-        <div className="flex flex-col gap-1">
-          {options.length > 0 && (
-            <div className="flex flex-col gap-1" role="radiogroup" aria-label={title}>
-              {options.map((label, index) => {
-                const selected = picked === index
-                return (
-                  <button
-                    key={index}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    tabIndex={(picked ?? 0) === index ? 0 : -1}
-                    disabled={busy}
-                    onClick={() => choose(index)}
-                    onKeyDown={(event) => onRadioKeyDown(event, index)}
-                    className={cn("flex w-full items-start gap-3 p-2.5 text-left outline-none enabled:hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-accent")}
-                  >
-                    <span aria-hidden className={cn(
-                      "mt-px flex size-5 shrink-0 items-center justify-center font-mono text-xs tabular-nums",
-                      selected ? "bg-foreground text-background" : "border border-input text-muted-foreground",
-                    )}>
-                      {selected ? <CheckIcon className="size-3" strokeWidth={2.5} /> : index < 9 ? index + 1 : null}
-                    </span>
-                    <span className="min-w-0 text-sm leading-5 wrap-anywhere">{label}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-          {method !== "confirm" && (
-            <label className={cn(
-              "flex gap-3 px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-ring",
-              method === "editor" ? "items-start" : "items-center",
-              value.trim() !== "" && "bg-accent",
+    <div className="flex flex-col gap-1" role={multiple ? "group" : "radiogroup"} aria-label={title}>
+      {options.map((option, index) => {
+        const selected = picked.includes(index)
+        return (
+          <button
+            key={index}
+            type="button"
+            role={multiple ? "checkbox" : "radio"}
+            aria-checked={selected}
+            tabIndex={multiple || (picked[0] ?? 0) === index ? 0 : -1}
+            disabled={busy}
+            onClick={() => choose(index)}
+            onKeyDown={multiple ? undefined : (event) => onRadioKeyDown(event, index)}
+            className={cn("flex w-full items-start gap-3 p-2.5 text-left outline-none enabled:hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", selected && "bg-accent")}
+          >
+            <span aria-hidden className={cn(
+              "mt-px flex size-5 shrink-0 items-center justify-center font-mono text-xs tabular-nums",
+              selected ? "bg-foreground text-background" : "border border-input text-muted-foreground",
             )}>
-              <span aria-hidden className="flex h-7 w-5 shrink-0 items-center justify-center text-muted-foreground">
-                <PencilLineIcon className="size-3.5" strokeWidth={1.75} />
+              {selected ? <CheckIcon className="size-3" strokeWidth={2.5} /> : index < 9 ? index + 1 : null}
+            </span>
+            {typeof option === "string" ? (
+              <span className="min-w-0 text-sm leading-5 wrap-anywhere">{option}</span>
+            ) : (
+              <span className="flex min-w-0 flex-1 flex-col gap-[3px] wrap-anywhere">
+                <span className="flex flex-wrap items-center gap-2 text-sm leading-5">
+                  <span className="min-w-0">{option.label}</span>
+                  {option.recommended && <span className="bg-success-bg px-1.5 text-xs leading-[18px] text-success">Recommended</span>}
+                </span>
+                {option.description && <span className="text-xs leading-[18px] text-muted-foreground">{option.description}</span>}
               </span>
-              {method === "editor"
-                ? <textarea {...textbox} ref={editor} rows={1} className={cn(textbox.className, "max-h-48 resize-none overflow-y-auto py-1")} />
-                : <input {...textbox} type="text" className={cn(textbox.className, "h-7")} />}
-            </label>
-          )}
-        </div>
-        {failure !== undefined && <p role="alert" className="text-xs text-destructive">{failure}</p>}
-      </div>
-      <div data-slot="question-card-footer" className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-        <Button type="button" variant="ghost" size="sm" className="px-1 text-muted-foreground" disabled={busy} onClick={onDecline}>
-          Don't answer
-        </Button>
-        <Button type="button" size="sm" disabled={busy || answer === null} onClick={send}>
-          Send answer
-        </Button>
-      </div>
-    </section>
+            )}
+          </button>
+        )
+      })}
+    </div>
   )
 }

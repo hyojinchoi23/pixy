@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use crate::core::{
     extensions::{
         AppendEntryAction, AppendUsageAction, CallableTool, CompactOptions, CoreBindings,
-        CustomMessage, ExtensionActions, ExtensionContextActions, MessageContent,
+        CustomMessage, ExtensionActions, ExtensionContextActions, ExtensionMode, MessageContent,
         NestedToolRequest, ProviderActions, RegisterNativeProvider, RegisterProvider,
         RegisterVirtualModel, RegisteredTool, ResourcesDiscoverEvent, SendMessageOptions,
         SendUserMessageOptions, SessionStartEvent, SlashCommandInfo, ToolLoadoutAction,
@@ -25,10 +25,17 @@ use crate::core::{
 };
 
 use super::{
-    session::{AgentSession, Inner, run_eagerly, spawn_detached},
+    session::{AgentSession, Inner, State, run_eagerly, spawn_detached},
     tools::RefreshOptions,
     types::{AgentSessionEvent, ExtensionBindings},
 };
+
+impl State {
+    pub(super) fn has_answering_ui(&self) -> bool {
+        self.extension_ui_context.is_some()
+            && matches!(self.extension_mode, ExtensionMode::Tui | ExtensionMode::Rpc)
+    }
+}
 
 fn extension_source_label(path: &Path) -> String {
     if is_synthetic_path(path) {
@@ -91,8 +98,9 @@ impl Inner {
     }
 
     pub(super) fn install_extension_bindings(self: &Arc<Self>, bindings: ExtensionBindings) {
-        {
+        let ui_availability_changed = {
             let mut state = self.state.lock();
+            let had_ui = state.has_answering_ui();
             if let Some(ui) = bindings.ui_context {
                 state.extension_ui_context = Some(ui);
             }
@@ -115,8 +123,15 @@ impl Inner {
                 state.model_change_listener = Some(listener);
             }
             state.extensions_bound = true;
-        }
+            had_ui != state.has_answering_ui()
+        };
         self.apply_extension_bindings();
+        if ui_availability_changed {
+            self.refresh_tool_registry(RefreshOptions {
+                active_tool_names: None,
+                include_all_extension_tools: false,
+            });
+        }
     }
 
     pub(super) async fn start_bound_extensions(self: &Arc<Self>) {
@@ -215,6 +230,10 @@ impl Inner {
                 break (current, refreshed, true);
             }
         };
+        if replaced {
+            let session = AgentSession::from_inner(self.clone());
+            session.set_thinking_level(session.thinking_level());
+        }
         let changed = match previous.filter(|previous| Arc::ptr_eq(&previous.model, &current)) {
             Some(previous) => {
                 !Arc::ptr_eq(previous, &refreshed)
