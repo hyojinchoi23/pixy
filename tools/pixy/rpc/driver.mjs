@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { usesDefaultPreamble } from "../diff/system-prompt/product-prompt.mjs";
+import { usesDefaultPreamble } from "./product-prompt.mjs";
 import { reverseRpcRecord } from "./product-record.mjs";
 
 const mock = `http://127.0.0.1:${process.env.MOCK_LLM_PORT ?? 47431}`;

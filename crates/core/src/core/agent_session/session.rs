@@ -8,7 +8,7 @@ use futures::future::BoxFuture;
 use indexmap::IndexMap;
 use parking_lot::Mutex;
 use pixy_agent::{
-    Agent,
+    Agent, PublishedHistory,
     types::{AgentMessage, AgentState, AgentTool, QueueMode, ThinkingLevel},
 };
 use pixy_ai::{
@@ -46,6 +46,9 @@ use super::{
 };
 use crate::core::extensions::{ExtensionCommandContextActions, ExtensionMode, ExtensionUIContext};
 
+#[cfg(test)]
+mod tests;
+
 pub(super) struct ToolEntry {
     pub definition: Arc<ToolDefinition>,
     pub source_info: SourceInfo,
@@ -55,6 +58,8 @@ pub(super) type DeferredAction = Box<dyn FnOnce(AgentSession) -> BoxFuture<'stat
 
 pub(super) struct State {
     pub is_agent_run_active: bool,
+    pub retired: bool,
+    pub draining_deferred_actions: usize,
     pub prompt_preflight_count: usize,
     pub agent_run_abort_requested: bool,
     pub steering_messages: Vec<String>,
@@ -75,10 +80,13 @@ pub(super) struct State {
     pub base_tool_definitions: IndexMap<String, Arc<ToolDefinition>>,
     pub tool_definitions: IndexMap<String, ToolEntry>,
     pub tool_registry: IndexMap<String, Arc<AgentTool>>,
+    pub bash_command_tools: Vec<Arc<AgentTool>>,
+    pub bash_commands_enabled: bool,
     pub tool_prompt_snippets: IndexMap<String, String>,
     pub tool_prompt_guidelines: IndexMap<String, Vec<String>>,
     pub hidden_declarations: HashSet<String>,
     pub declared_tool_names: HashSet<String>,
+    pub codemode_model_alias: bool,
     pub base_system_prompt_options: Option<NormalizedBuildSystemPromptOptions>,
     pub run_system_prompt_options: Option<NormalizedBuildSystemPromptOptions>,
     pub pending_tool_names: Vec<String>,
@@ -93,6 +101,7 @@ pub(super) struct State {
     pub extension_abort_handler: Option<Arc<dyn Fn() + Send + Sync>>,
     pub extension_shutdown_handler: Option<Arc<dyn Fn() + Send + Sync>>,
     pub extension_error_listener: Option<super::types::ExtensionErrorHandler>,
+    pub model_change_listener: Option<super::types::ModelChangeListener>,
     pub extension_error_subscription: Option<crate::core::extensions::Subscription>,
     pub extensions_bound: bool,
     pub host_agent_loop: Option<Arc<dyn AgentLoopDriver>>,
@@ -151,11 +160,15 @@ pub(super) struct Inner {
     pub runner_slot: Mutex<Arc<ExtensionRunner>>,
     pub runner_ref: Option<crate::core::sdk::ExtensionRunnerRef>,
     pub environment: SessionEnvironment,
+    #[cfg(test)]
+    pub prompt_clock: Box<dyn Fn() -> chrono::DateTime<chrono::FixedOffset> + Send + Sync>,
     pub cwd: PathBuf,
     pub docs: PromptDocsPaths,
     pub custom_tools: Vec<ToolDefinition>,
     pub base_tools_override: Option<IndexMap<String, ToolDefinition>>,
     pub detached_children: Option<Arc<crate::utils::shell::DetachedChildTracker>>,
+    pub shell_tasks: Arc<super::shell_tasks::ShellTasks>,
+    pub bash_commands: std::sync::OnceLock<Arc<super::bash_commands::BashCommands>>,
     pub allowed_tools: Option<ToolNameMatcher>,
     pub allowlist_filters_mcp: bool,
     pub excluded_tools: Option<ToolNameMatcher>,
@@ -166,6 +179,12 @@ pub(super) struct Inner {
     pub custom_stream: bool,
     pub cache_warmer: Option<crate::core::cache_warmer::CacheWarmer>,
     pub unsubscribe_agent: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.shell_tasks.shutdown();
+    }
 }
 
 #[derive(Clone)]
@@ -199,6 +218,20 @@ pub(super) fn spawn_detached(future: impl std::future::Future<Output = ()> + Sen
 
 impl AgentSession {
     pub async fn new(config: AgentSessionConfig) -> Self {
+        Self::new_inner(
+            config,
+            #[cfg(test)]
+            Box::new(|| chrono::Local::now().fixed_offset()),
+        )
+        .await
+    }
+
+    async fn new_inner(
+        config: AgentSessionConfig,
+        #[cfg(test)] prompt_clock: Box<
+            dyn Fn() -> chrono::DateTime<chrono::FixedOffset> + Send + Sync,
+        >,
+    ) -> Self {
         let runner = config.resource_loader.get_extensions().runner.clone();
         let allowlist_filters_mcp = config.allowed_tool_names.as_ref().is_some_and(|names| {
             names.is_empty() || names.iter().any(|entry| entry.starts_with("mcp__"))
@@ -219,6 +252,8 @@ impl AgentSession {
         }
         let state = State {
             is_agent_run_active: false,
+            retired: false,
+            draining_deferred_actions: 0,
             prompt_preflight_count: 0,
             agent_run_abort_requested: false,
             steering_messages: Vec::new(),
@@ -239,10 +274,13 @@ impl AgentSession {
             base_tool_definitions: IndexMap::new(),
             tool_definitions: IndexMap::new(),
             tool_registry: IndexMap::new(),
+            bash_command_tools: Vec::new(),
+            bash_commands_enabled: false,
             tool_prompt_snippets: IndexMap::new(),
             tool_prompt_guidelines: IndexMap::new(),
             hidden_declarations: HashSet::new(),
             declared_tool_names: HashSet::new(),
+            codemode_model_alias: false,
             base_system_prompt_options: None,
             run_system_prompt_options: None,
             pending_tool_names: Vec::new(),
@@ -260,6 +298,7 @@ impl AgentSession {
             extension_abort_handler: None,
             extension_shutdown_handler: None,
             extension_error_listener: None,
+            model_change_listener: None,
             extension_error_subscription: None,
             extensions_bound: false,
             host_agent_loop: config.agent_loop,
@@ -291,11 +330,15 @@ impl AgentSession {
             runner_slot: Mutex::new(runner),
             runner_ref: config.runner_ref,
             environment: config.environment,
+            #[cfg(test)]
+            prompt_clock,
             cwd: config.cwd,
             docs: config.docs,
             custom_tools: config.custom_tools,
             base_tools_override: config.base_tools_override,
             detached_children: config.detached_children,
+            shell_tasks: Arc::default(),
+            bash_commands: std::sync::OnceLock::new(),
             allowed_tools: config
                 .allowed_tool_names
                 .as_deref()
@@ -379,7 +422,15 @@ impl AgentSession {
     }
 
     pub fn messages(&self) -> Vec<AgentMessage> {
-        self.inner.agent.state().messages
+        self.inner.agent.messages()
+    }
+
+    pub fn message_count(&self) -> usize {
+        self.inner.agent.message_count()
+    }
+
+    pub fn start_published_history(&self) -> PublishedHistory {
+        self.inner.agent.start_published_history()
     }
 
     pub fn model(&self) -> Option<Arc<Model>> {
@@ -391,7 +442,7 @@ impl AgentSession {
     }
 
     pub fn thinking_level(&self) -> ThinkingLevel {
-        self.inner.agent.state().thinking_level
+        self.inner.agent.thinking_level()
     }
 
     pub fn is_streaming(&self) -> bool {
@@ -565,7 +616,48 @@ impl AgentSession {
         }
     }
 
+    pub(crate) fn retire(&self) {
+        let mut state = self.inner.state.lock();
+        state.retired = true;
+        state.deferred_settled_actions.clear();
+    }
+
+    pub(crate) fn install_extension_bindings(&self, bindings: ExtensionBindings) {
+        self.inner.install_extension_bindings(bindings);
+    }
+
+    pub(crate) async fn start_bound_extensions(&self) {
+        self.inner.start_bound_extensions().await;
+    }
+
+    pub(crate) fn shell_task_generation(&self) -> u64 {
+        self.inner.shell_tasks.generation()
+    }
+
+    pub(crate) fn update_shell_task_generation(&self, generation: u64) {
+        self.inner.shell_tasks.set_generation(generation);
+    }
+
+    pub(crate) fn transfer_shell_tasks_to(&self, replacement: &Self, generation: u64) {
+        if Arc::ptr_eq(&self.inner, &replacement.inner) {
+            self.update_shell_task_generation(generation);
+        } else {
+            self.inner
+                .shell_tasks
+                .transfer_to(&replacement.inner.shell_tasks, generation);
+        }
+    }
+
+    pub(crate) fn dispose_for_replacement(&self) {
+        self.dispose_inner();
+    }
+
     pub fn dispose(&self) {
+        self.inner.shell_tasks.shutdown();
+        self.dispose_inner();
+    }
+
+    fn dispose_inner(&self) {
         if let Some(warmer) = &self.inner.cache_warmer {
             warmer.set_on_warmed(None);
             warmer.cancel();

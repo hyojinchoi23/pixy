@@ -16,12 +16,16 @@ use std::{
 use pixy_core::core::session_environment::SessionEnvironment;
 use pixy_serve::{Host, HostConfig};
 use pixy_serve_client::{
-    BoxedStream, Client, ClientConfig, ClientError, ConnectionState, Connector, CreateOptions,
-    EventStream, ReconnectPolicy, Session, SessionEvent, SessionState, StoredQuery,
+    BoxedStream, Client, ClientConfig, ClientError, ConnectionState, Connector,
+    ConversationErrorCode, ConversationKey, CreateOptions, EventStream, ReconnectPolicy, Session,
+    SessionEvent, SessionState, StoredQuery,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use tempfile::TempDir;
-use tokio::{io::copy_bidirectional, task::AbortHandle};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, copy_bidirectional},
+    task::AbortHandle,
+};
 
 const WAIT: Duration = Duration::from_secs(60);
 const NO_SESSION_FILE: [&str; 3] = ["--no-session", "--model", "mock/mock-1"];
@@ -234,7 +238,11 @@ fn message_text(events: &[SessionEvent]) -> String {
 
 async fn prompt(session: &Session, text: &str) {
     session
-        .request("prompt", [("message", json!(text))])
+        .request(
+            "prompt",
+            &session.attach_info().key,
+            [("message", json!(text))],
+        )
         .await
         .unwrap();
 }
@@ -281,9 +289,15 @@ async fn one_client_follows_two_sessions() {
         alpha.last_seq()
     );
 
-    let state = alpha.request("get_state", []).await.unwrap();
+    let key = &alpha.attach_info().key;
+    let state = alpha.request("get_state", key, []).await.unwrap();
     assert_eq!(state["success"], true, "{state}");
-    let refused = alpha.request("no_such_command", []).await.err().unwrap();
+    assert_eq!(state["key"], json!(key));
+    let refused = alpha
+        .request("no_such_command", key, [])
+        .await
+        .err()
+        .unwrap();
     assert!(matches!(refused, ClientError::Command(_)), "{refused}");
 }
 
@@ -323,7 +337,10 @@ async fn reconnecting_continues_the_stream_without_gaps_or_repeats() {
     );
     assert!(message_text(&seen).contains("reply-alpha"));
     assert_eq!(client.state(), ConnectionState::Connected);
-    let state = session.request("get_state", []).await.unwrap();
+    let state = session
+        .request("get_state", &session.attach_info().key, [])
+        .await
+        .unwrap();
     assert_eq!(state["success"], true);
 }
 
@@ -372,7 +389,7 @@ async fn reports_a_gap_when_the_host_dropped_missed_events() {
     away.sever();
 
     let other = client_of(&Wire::to(&host)).await;
-    let (shared, mut shared_events) = other.attach(session.id(), None).await.unwrap();
+    let (shared, mut shared_events) = other.attach(session.id(), None, None).await.unwrap();
     prompt(&shared, "alpha-prompt").await;
     until_settled(&mut shared_events).await;
 
@@ -499,8 +516,8 @@ async fn lists_saved_sessions_and_reopens_them_by_path_or_continue() {
             .create(CreateOptions::new(&cwd).args(args))
             .await
             .unwrap();
-        let messages = reopened.request("get_messages", []).await.unwrap();
-        let text = messages["data"].to_string();
+        let snapshot = reopened.snapshot().await.unwrap();
+        let text = json!(snapshot.messages).to_string();
         assert!(text.contains("alpha-prompt"), "{text}");
         assert!(text.contains("reply-alpha"), "{text}");
         reopened.close().await.unwrap();
@@ -521,7 +538,11 @@ async fn detaching_ends_the_stream_and_attaching_again_replays_from_since() {
     let last = session.last_seq();
     assert_eq!(numbered(&seen).last(), Some(&last));
 
-    let duplicate = client.attach(session.id(), Some(0)).await.err().unwrap();
+    let duplicate = client
+        .attach(session.id(), Some(0), None)
+        .await
+        .err()
+        .unwrap();
     assert!(
         matches!(duplicate, ClientError::AlreadyAttached(_)),
         "{duplicate}"
@@ -532,14 +553,17 @@ async fn detaching_ends_the_stream_and_attaching_again_replays_from_since() {
     assert!(events.next().await.is_none());
     assert!(second.next().await.is_none());
 
-    let (again, mut replay) = client.attach(session.id(), Some(last - 2)).await.unwrap();
+    let (again, mut replay) = client
+        .attach(session.id(), Some(last - 2), None)
+        .await
+        .unwrap();
     assert_eq!(again.attach_info().last_seq, last);
     assert_eq!(
         numbered(&[next_event(&mut replay).await, next_event(&mut replay).await]),
         [last - 1, last]
     );
 
-    let unknown = client.attach("nope", None).await.err().unwrap();
+    let unknown = client.attach("nope", None, None).await.err().unwrap();
     assert!(matches!(unknown, ClientError::Command(_)), "{unknown}");
 }
 
@@ -577,23 +601,505 @@ async fn connects_to_the_host_socket_by_endpoint() {
     assert!(matches!(refused, ClientError::Io(_)), "{refused}");
 }
 
-struct Stalled;
+#[tokio::test]
+async fn command_arguments_cannot_redirect_a_session_request() {
+    let dir = TempDir::new().unwrap();
+    let host = host_with(dir.path(), 0, 4096);
+    let client = client_of(&Wire::to(&host)).await;
+    let (one, _) = client
+        .create(CreateOptions::new(project(dir.path(), "a")).args(NO_SESSION_FILE))
+        .await
+        .unwrap();
+    let (two, _) = client
+        .create(CreateOptions::new(project(dir.path(), "b")).args(NO_SESSION_FILE))
+        .await
+        .unwrap();
+    let key = &one.attach_info().key;
+    let response = one
+        .request(
+            "set_session_name",
+            key,
+            [
+                ("type", json!("get_state")),
+                ("session", json!(two.id())),
+                ("expected", json!(two.attach_info().key)),
+                ("id", json!("wrong-id")),
+                ("name", json!("intended")),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(response["command"], "set_session_name");
+    assert_eq!(response["session"], one.id());
+    assert_ne!(response["id"], "wrong-id");
+    assert_eq!(
+        one.snapshot().await.unwrap().state["sessionName"],
+        "intended"
+    );
+    assert_ne!(
+        two.snapshot().await.unwrap().state["sessionName"],
+        "intended"
+    );
+}
+
+#[tokio::test]
+async fn conversation_errors_report_the_current_key_without_retrying() {
+    let dir = TempDir::new().unwrap();
+    let host = host_with(dir.path(), 0, 4096);
+    let client = client_of(&Wire::to(&host)).await;
+    let (session, mut events) = client
+        .create(CreateOptions::new(project(dir.path(), "a")).args(NO_SESSION_FILE))
+        .await
+        .unwrap();
+    let previous = &session.attach_info().key;
+    let switched = session.request("new_session", previous, []).await.unwrap();
+    let SessionEvent::Event(change) = next_event(&mut events).await else {
+        panic!("expected a conversation change");
+    };
+    assert_eq!(change.kind(), "host.conversation_changed");
+    assert_eq!(change.body["previous"], json!(previous));
+    let current = session.snapshot().await.unwrap().key;
+    assert_eq!(current.generation, previous.generation + 1);
+    assert_eq!(change.body["current"], json!(current));
+    assert_eq!(switched["key"], json!(previous));
+    assert_eq!(switched["data"]["current"], json!(current));
+
+    let failed_switch = session
+        .request("switch_session", &current, [])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&failed_switch, ClientError::Command(error)
+        if error.key.as_ref() == Some(&current) && error.current.as_ref() == Some(&current)),
+        "{failed_switch}"
+    );
+
+    let stale = session
+        .request("set_session_name", previous, [("name", json!("stale"))])
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(stale, ClientError::Conversation {
+        code: ConversationErrorCode::StaleConversation,
+        current: ref key,
+        key: Some(ref origin),
+        ..
+    } if key == &current && origin == previous),
+        "{stale}"
+    );
+    let stale_answer = session
+        .send(
+            "extension_ui_response",
+            previous,
+            [("requestId", json!("old-request"))],
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(stale_answer, ClientError::Conversation {
+        code: ConversationErrorCode::StaleConversation,
+        current: ref key,
+        ..
+    } if key == &current),
+        "{stale_answer}"
+    );
+    let resolved = session
+        .send(
+            "extension_ui_response",
+            &current,
+            [
+                ("requestId", json!("old-request")),
+                ("answer", json!({"value": "done"})),
+            ],
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&resolved, ClientError::AlreadyResolved {request_id, key: Some(key), ..}
+            if request_id == "old-request" && key == &current),
+        "{resolved}"
+    );
+
+    let missing = client
+        .request(serde_json::Map::from_iter([
+            ("type".into(), json!("set_session_name")),
+            ("session".into(), json!(session.id())),
+            ("name".into(), json!("missing")),
+        ]))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(missing, ClientError::Conversation {
+        code: ConversationErrorCode::MissingExpected,
+        current: ref key,
+        ..
+    } if key == &current),
+        "{missing}"
+    );
+    assert_eq!(
+        session.snapshot().await.unwrap().state["sessionName"],
+        json!(null)
+    );
+
+    let other = client_of(&Wire::to(&host)).await;
+    let rejected = other
+        .attach(
+            session.id(),
+            Some(change.seq),
+            Some(&previous.conversation_id),
+        )
+        .await
+        .err()
+        .expect("attached to a different conversation");
+    assert!(
+        matches!(rejected, ClientError::Conversation {
+        code: ConversationErrorCode::StaleConversation,
+        current: ref key,
+        ..
+    } if key == &current),
+        "{rejected}"
+    );
+    let (attached, _) = other
+        .attach(
+            session.id(),
+            Some(change.seq),
+            Some(&current.conversation_id),
+        )
+        .await
+        .unwrap();
+    assert_eq!(attached.attach_info().key, current);
+}
+
+#[tokio::test]
+async fn sends_the_exact_expected_key_supplied_by_the_caller() {
+    let dir = TempDir::new().unwrap();
+    let (observed, mut commands) = tokio::sync::mpsc::unbounded_channel();
+    let mut config = HostConfig::new(environment(dir.path(), 0), dir.path().join("package"));
+    config.before_acceptance = Some(Arc::new(move |command| {
+        observed.send(command["expected"].clone()).unwrap();
+        None
+    }));
+    let client = client_of(&Wire::to(&Host::new(config))).await;
+    let (session, _) = client
+        .create(CreateOptions::new(project(dir.path(), "a")).args(NO_SESSION_FILE))
+        .await
+        .unwrap();
+    let expected = ConversationKey {
+        conversation_id: "caller-supplied".into(),
+        generation: 9_007_199_254_740_993,
+    };
+    let error = session
+        .request(
+            "abort",
+            &expected,
+            [("expected", json!(session.attach_info().key))],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        commands.try_recv().unwrap(),
+        json!({"conversationId": "caller-supplied", "generation": 9_007_199_254_740_993_u64})
+    );
+    assert!(
+        matches!(
+            error,
+            ClientError::Conversation {
+                code: ConversationErrorCode::StaleConversation,
+                ..
+            }
+        ),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn round_trips_the_hosted_snapshot_and_session_metadata() {
+    let dir = TempDir::new().unwrap();
+    let host = host_with(dir.path(), 0, 4096);
+    let client = client_of(&Wire::to(&host)).await;
+    let cwd = project(dir.path(), "a");
+    let (session, mut events) = client
+        .create(CreateOptions::new(&cwd).args(PERSISTED))
+        .await
+        .unwrap();
+    let info = session.attach_info();
+    assert_eq!(info.cwd, cwd);
+    assert!(info.session_file.is_some());
+    assert_eq!(info.title, None);
+    let snapshot = session.snapshot().await.unwrap();
+    assert_eq!(snapshot.key, info.key);
+    assert_eq!(snapshot.snapshot_seq, info.last_seq);
+    assert!(snapshot.messages.is_empty());
+    assert_eq!(snapshot.active_turn, None);
+    assert_eq!(snapshot.queue, json!({"steering": [], "followUp": []}));
+    assert!(snapshot.pending_ui_requests.is_empty());
+
+    let enabled = !snapshot.state["autoCompactionEnabled"].as_bool().unwrap();
+    session
+        .request(
+            "set_auto_compaction",
+            &snapshot.key,
+            [("enabled", json!(enabled))],
+        )
+        .await
+        .unwrap();
+    let SessionEvent::Event(changed) = next_event(&mut events).await else {
+        panic!("expected a session state event");
+    };
+    assert_eq!(changed.kind(), "session_state_changed");
+    assert_eq!(changed.key().as_ref(), Some(&snapshot.key));
+    assert_eq!(changed.body["state"]["autoCompactionEnabled"], enabled);
+    let updated = session.snapshot().await.unwrap();
+    assert_eq!(updated.key, snapshot.key);
+    assert_eq!(updated.snapshot_seq, changed.seq);
+    assert_eq!(updated.state["autoCompactionEnabled"], enabled);
+    let listed = client.list().await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].key, updated.key);
+    assert_eq!(listed[0].last_seq, updated.snapshot_seq);
+    assert_eq!(listed[0].cwd, info.cwd);
+    assert_eq!(listed[0].session_file, info.session_file);
+    assert_eq!(listed[0].title, info.title);
+}
+
+struct ActivityHost;
+
+impl Connector for ActivityHost {
+    fn connect(&self) -> Pin<Box<dyn Future<Output = io::Result<BoxedStream>> + Send + '_>> {
+        Box::pin(async {
+            let (client, host) = tokio::io::duplex(1 << 20);
+            tokio::spawn(async move {
+                let (reader, mut writer) = tokio::io::split(host);
+                let mut lines = BufReader::new(reader).lines();
+                writer
+                    .write_all(b"{\"type\":\"host.hello\",\"protocol\":2,\"client\":1}\n")
+                    .await
+                    .unwrap();
+                for (kind, session, pending) in [
+                    ("host.create", "created", 1),
+                    ("host.attach", "attached", 2),
+                ] {
+                    let command: Value =
+                        serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+                    assert_eq!(command["type"], kind);
+                    let response = json!({
+                        "type": "response", "command": kind, "id": command["id"], "success": true,
+                        "data": {
+                            "session": session, "cwd": "/", "state": "running", "firstSeq": 1,
+                            "lastSeq": 3, "gap": false, "isStreaming": true, "pendingUiRequestCount": pending,
+                            "key": {"conversationId": "conversation", "generation": 1},
+                        },
+                    });
+                    writer
+                        .write_all(format!("{response}\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+            });
+            Ok(Box::new(client) as BoxedStream)
+        })
+    }
+}
+
+#[tokio::test]
+async fn parses_activity_from_create_and_attach() {
+    let client = Client::connect_with(ActivityHost, quick_config())
+        .await
+        .unwrap();
+    let (created, _created_events) = client.create(CreateOptions::new("/")).await.unwrap();
+    let (attached, _attached_events) = client.attach("attached", Some(3), None).await.unwrap();
+    for (session, pending) in [(&created, 1), (&attached, 2)] {
+        assert!(session.attach_info().is_streaming);
+        assert_eq!(session.attach_info().pending_ui_request_count, pending);
+        assert_eq!(session.attach_info().last_seq, 3);
+    }
+}
+
+struct SnapshotHost(Value);
+
+impl Connector for SnapshotHost {
+    fn connect(&self) -> Pin<Box<dyn Future<Output = io::Result<BoxedStream>> + Send + '_>> {
+        let snapshot = self.0.clone();
+        Box::pin(async move {
+            let (client, host) = tokio::io::duplex(1 << 20);
+            tokio::spawn(async move {
+                let (reader, mut writer) = tokio::io::split(host);
+                let mut lines = BufReader::new(reader).lines();
+                writer
+                    .write_all(b"{\"type\":\"host.hello\",\"protocol\":2,\"client\":1}\n")
+                    .await
+                    .unwrap();
+                let attach = json!({"data": {
+                    "session": "hosted", "cwd": "/", "state": "running", "firstSeq": 1,
+                    "lastSeq": 0, "gap": false, "isStreaming": false, "pendingUiRequestCount": 0,
+                    "key": {"conversationId": "conversation", "generation": 1},
+                }});
+                for (kind, mut response) in [("host.attach", attach), ("get_messages", snapshot)] {
+                    let command: Value =
+                        serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+                    assert_eq!(command["type"], kind);
+                    response["type"] = json!("response");
+                    response["command"] = json!(kind);
+                    response["id"] = command["id"].clone();
+                    response["success"] = json!(true);
+                    writer
+                        .write_all(format!("{response}\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+            });
+            Ok(Box::new(client) as BoxedStream)
+        })
+    }
+}
+
+#[tokio::test]
+async fn snapshot_rejects_missing_or_different_conversation_keys() {
+    let key = json!({"conversationId": "conversation", "generation": 1});
+    let data = json!({
+        "key": key, "snapshotSeq": 0, "messages": [], "state": {}, "activeTurn": null,
+        "queue": {"steering": [], "followUp": []}, "pendingUiRequests": [],
+    });
+    let mut without_inner = data.clone();
+    without_inner.as_object_mut().unwrap().remove("key");
+    for (reply, expected) in [
+        (json!({"data": data}), "missing key"),
+        (
+            json!({"key": {"conversationId": "conversation", "generation": 2}, "data": data}),
+            "key does not match data.key",
+        ),
+        (
+            json!({"key": key, "data": without_inner}),
+            "missing data.key",
+        ),
+    ] {
+        let client = Client::connect_with(SnapshotHost(reply), quick_config())
+            .await
+            .unwrap();
+        let (session, _) = client.attach("hosted", None, None).await.unwrap();
+        let error = session.snapshot().await.unwrap_err();
+        assert!(
+            matches!(error, ClientError::Protocol(ref message) if message.contains(expected)),
+            "{error}"
+        );
+    }
+}
+
+struct OneConnection(Mutex<Option<DuplexStream>>);
+
+impl Connector for OneConnection {
+    fn connect(&self) -> Pin<Box<dyn Future<Output = io::Result<BoxedStream>> + Send + '_>> {
+        Box::pin(async {
+            self.0
+                .lock()
+                .unwrap()
+                .take()
+                .map(|stream| Box::new(stream) as BoxedStream)
+                .ok_or_else(|| io::Error::from(io::ErrorKind::ConnectionRefused))
+        })
+    }
+}
+
+async fn shutdown_test_connection() -> (Client, BufReader<DuplexStream>) {
+    let (client, mut host) = tokio::io::duplex(1024);
+    host.write_all(b"{\"type\":\"host.hello\",\"protocol\":2,\"client\":1}\n")
+        .await
+        .unwrap();
+    let client = Client::connect_with(OneConnection(Mutex::new(Some(client))), quick_config())
+        .await
+        .unwrap();
+    (client, BufReader::new(host))
+}
+
+#[tokio::test]
+async fn host_shutdown_waits_for_peer_close_without_reconnecting() {
+    let (requester, mut host) = shutdown_test_connection().await;
+    let (observer, mut other_host) = shutdown_test_connection().await;
+    let mut observer_state = observer.watch_state();
+    let stop = tokio::spawn({
+        let requester = requester.clone();
+        async move { requester.shutdown_host().await }
+    });
+
+    tokio::time::timeout(WAIT, async {
+        for kind in ["host.shutdown", "host.list"] {
+            let list = if kind == "host.list" {
+                Some(tokio::spawn({
+                    let requester = requester.clone();
+                    async move { requester.list().await.unwrap() }
+                }))
+            } else {
+                None
+            };
+            let mut line = String::new();
+            host.read_line(&mut line).await.unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["type"], kind);
+            let reply = json!({
+                "id": request["id"], "type": "response", "command": kind,
+                "success": true, "data": {"sessions": []},
+            });
+            host.write_all(format!("{reply}\n").as_bytes())
+                .await
+                .unwrap();
+            if let Some(list) = list {
+                assert!(list.await.unwrap().is_empty());
+            }
+        }
+        assert!(
+            !stop.is_finished(),
+            "shutdown completed before the host closed"
+        );
+        other_host
+            .write_all(b"{\"type\":\"host.shutdown\"}\n")
+            .await
+            .unwrap();
+        drop(other_host);
+        drop(host);
+        stop.await.unwrap().unwrap();
+        assert_eq!(requester.state(), ConnectionState::Closed);
+        observer_state
+            .wait_for(|state| *state != ConnectionState::Connected)
+            .await
+            .unwrap();
+        assert_eq!(observer.state(), ConnectionState::Closed);
+    })
+    .await
+    .unwrap();
+}
+
+struct Stalled(u64);
 
 impl Connector for Stalled {
     fn connect(&self) -> Pin<Box<dyn Future<Output = io::Result<BoxedStream>> + Send + '_>> {
-        Box::pin(async {
+        let protocol = self.0;
+        Box::pin(async move {
             let (client_end, mut far) = tokio::io::duplex(64);
             tokio::spawn(async move {
-                let _ = tokio::io::AsyncWriteExt::write_all(
-                    &mut far,
-                    b"{\"type\":\"host.hello\",\"protocol\":1,\"client\":1}\n",
-                )
-                .await;
+                let hello =
+                    format!("{{\"type\":\"host.hello\",\"protocol\":{protocol},\"client\":1}}\n");
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut far, hello.as_bytes()).await;
                 std::future::pending::<()>().await;
             });
             Ok(Box::new(client_end) as BoxedStream)
         })
     }
+}
+
+#[tokio::test]
+async fn rejects_a_v1_host_with_a_version_mismatch() {
+    let error = Client::connect_with(Stalled(1), quick_config())
+        .await
+        .err()
+        .expect("accepted a protocol v1 host");
+    assert!(matches!(
+        error,
+        ClientError::VersionMismatch {
+            expected: 2,
+            actual: 1
+        }
+    ));
+    assert!(error.to_string().contains("expected 2, got 1"), "{error}");
 }
 
 #[tokio::test]
@@ -607,7 +1113,7 @@ async fn a_host_that_stops_reading_fails_the_request_and_still_lets_the_client_s
             max_attempts: None,
         }),
     };
-    let client = Client::connect_with(Stalled, config).await.unwrap();
+    let client = Client::connect_with(Stalled(2), config).await.unwrap();
     let mut message = serde_json::Map::new();
     message.insert("type".into(), json!("host.list"));
     message.insert("padding".into(), json!("x".repeat(8192)));

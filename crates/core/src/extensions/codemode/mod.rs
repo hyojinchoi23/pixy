@@ -2,10 +2,16 @@ pub mod execute;
 pub mod renderer;
 pub mod tool;
 
+#[cfg(test)]
+mod tests;
+
 use std::{path::PathBuf, sync::Arc};
+
+use serde_json::{Value, json};
 
 use crate::core::{
     extensions::{ExtensionAPI, ExtensionResult, ToolOptions},
+    settings_manager::effective_bash_settings,
     settings_schema::ToolMode,
     source_info::BUILTIN_PATH_PREFIX,
     tools::ToolName,
@@ -107,9 +113,26 @@ pub fn create_codemode_extension(
                 let extension_api = extension_api.clone();
                 Arc::new(move || inline_budget.or_else(|| read_inline_budget(&extension_api)))
             }),
+            get_experimental_settings: Some({
+                let extension_api = extension_api.clone();
+                Arc::new(move || {
+                    let mut settings = extension_api.get_settings().ok()?;
+                    let bash = effective_bash_settings(&settings).into_owned();
+                    let experimental = settings.remove("experimental");
+                    match experimental {
+                        Some(Value::Object(mut options)) if bash.is_object() => {
+                            options.insert("bash".to_owned(), bash);
+                            Some(Value::Object(options))
+                        }
+                        _ if bash.is_object() => Some(json!({"bash": bash})),
+                        other => other,
+                    }
+                })
+            }),
             docs_path: options.docs_path.clone(),
             limiter: options.limiter.clone().unwrap_or_default(),
             env: options.env.clone(),
+            repl: Arc::default(),
         };
         let mut definition = create_codemode_tool_definition(tool_options);
         definition.options = ToolOptions {

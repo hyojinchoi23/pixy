@@ -347,7 +347,7 @@ impl Inner {
         None
     }
 
-    fn persist_message(
+    pub(super) fn persist_message(
         &self,
         original: &AgentMessage,
         effective: &AgentMessage,
@@ -367,7 +367,12 @@ impl Inner {
                         .filter(|details| !details.is_null())
                         .cloned(),
                 ),
-                "system" | "user" | "assistant" | "toolResult" => manager.append_message(core),
+                "system"
+                | "user"
+                | "developer"
+                | "assistant"
+                | "toolResult"
+                | crate::core::host_context::HOST_CONTEXT_ROLE => manager.append_message(core),
                 _ => return Ok(()),
             }
         };
@@ -503,17 +508,28 @@ impl Inner {
         let deferred = {
             let mut state = self.state.lock();
             state.is_emitting_agent_settled = false;
-            std::mem::take(&mut state.deferred_settled_actions)
+            let deferred = std::mem::take(&mut state.deferred_settled_actions);
+            state.draining_deferred_actions += usize::from(!deferred.is_empty());
+            deferred
         };
         if deferred.is_empty() {
             self.resolve_idle_wait_if_idle();
             return;
         }
+        let _draining = DeferredActionsGuard(self);
         let session = super::session::AgentSession::from_inner(self.clone());
         for action in deferred {
             action(session.clone()).await;
         }
-        self.resolve_idle_wait_if_idle();
+    }
+}
+
+struct DeferredActionsGuard<'a>(&'a Inner);
+
+impl Drop for DeferredActionsGuard<'_> {
+    fn drop(&mut self) {
+        self.0.state.lock().draining_deferred_actions -= 1;
+        self.0.resolve_idle_wait_if_idle();
     }
 }
 

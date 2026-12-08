@@ -47,8 +47,10 @@ try {
   const first = readdirSync(requests).filter((file) => /^hello-completions-0-.*\.json$/.test(file));
   assert.equal(first.length, 1);
   const request = JSON.parse(readFileSync(join(requests, first[0]), 'utf8'));
-  assert.deepEqual(request.tools.map((tool) => tool.function?.name ?? tool.custom?.name), ['codemode']);
-  console.log('Pixy default first request declares only codemode');
+  const tools = request.tools.map((tool) => tool.function?.name ?? tool.custom?.name);
+  assert.equal(tools.length, 1);
+  assert.ok(tools[0] === 'bash' || (process.platform === 'win32' && tools[0] === 'powershell'), JSON.stringify(tools));
+  console.log(`Pixy default first request declares only ${tools[0]}`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

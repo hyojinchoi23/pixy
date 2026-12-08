@@ -278,7 +278,7 @@ pub fn convert_messages(model: &Model, context: &TranscriptContext) -> Vec<Value
 
     for message in &transformed {
         match message {
-            Message::User(message) => match &message.content {
+            Message::User(message) | Message::Developer(message) => match &message.content {
                 Content::Text(text) => {
                     contents.push(json!({ "role": "user", "parts": [{ "text": text }] }));
                 }

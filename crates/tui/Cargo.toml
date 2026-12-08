@@ -21,5 +21,5 @@ unicode-segmentation = "=1.13.3"
 [dev-dependencies]
 tempfile = "3"
 
-[lints.clippy]
-all = { level = "warn", priority = -1 }
+[lints]
+workspace = true

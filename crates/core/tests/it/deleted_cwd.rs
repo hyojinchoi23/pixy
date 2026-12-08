@@ -45,9 +45,7 @@ async fn prints_an_actionable_error_and_exits_1_instead_of_throwing() {
     )
     .await;
 
-    let EntryOutcome::Exit(code) = outcome else {
-        panic!("handed to the original");
-    };
+    let EntryOutcome::Exit(code) = outcome;
     assert_eq!(code, 1);
     assert!(
         sink.stderr().contains(DELETED_CWD_MESSAGE),

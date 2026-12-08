@@ -7,8 +7,8 @@
     "crates/core/tests/it/auth_login.rs"
   ],
   "envAccess": [
-    "rust/app/src/units/entry.rs",
-    "rust/app/src/assets.rs",
+    "crates/app/src/units/entry.rs",
+    "crates/app/src/assets.rs",
     "crates/core/tests/it/common/host.rs",
     "crates/ai/src/bin/pixy-ai.rs"
   ],

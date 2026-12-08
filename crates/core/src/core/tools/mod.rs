@@ -272,6 +272,10 @@ impl ToolName {
     }
 }
 
+pub(crate) fn is_command_shell_tool(name: &str) -> bool {
+    name == ToolName::Bash.as_str() || name == ToolName::Powershell.as_str()
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ToolsOptions {
     pub read: Option<ReadToolOptions>,

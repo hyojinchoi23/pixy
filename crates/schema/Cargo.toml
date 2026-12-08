@@ -15,5 +15,5 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 unicode-normalization = "=0.1.25"
 url = "=2.5.9"
 
-[lints.clippy]
-all = { level = "warn", priority = -1 }
+[lints]
+workspace = true

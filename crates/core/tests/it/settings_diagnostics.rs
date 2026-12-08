@@ -60,7 +60,7 @@ fn includes_the_settings_file_path_for_file_backed_storage() {
 }
 
 #[test]
-fn warns_about_invalid_tool_mode_values_and_uses_codemode() {
+fn warns_about_invalid_tool_mode_values_and_uses_shell() {
     let dir = TempDir::new().unwrap();
     let settings_path = dir.path().join("settings.json");
     let environment = SessionEnvironment::new(dir.path(), dir.path(), |_| None);
@@ -77,12 +77,16 @@ fn warns_about_invalid_tool_mode_values_and_uses_codemode() {
         let manager = Mutex::new(
             SettingsManager::create(&environment, Some(dir.path()), Default::default()).unwrap(),
         );
-        assert_eq!(manager.lock().get_tool_mode(), ToolMode::Codemode);
+        assert_eq!(manager.lock().get_tool_mode(), ToolMode::Shell);
         assert_eq!(manager.lock().get_default_tools().unwrap(), ["read"]);
         let diagnostics = collect_settings_diagnostics(&manager);
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].kind, RuntimeDiagnosticKind::Warning);
-        assert!(diagnostics[0].message.contains("toolMode"));
+        assert!(
+            diagnostics[0]
+                .message
+                .contains("toolMode must be \"codemode\", \"direct\", or \"shell\"")
+        );
         assert!(
             diagnostics[0]
                 .message
@@ -92,6 +96,11 @@ fn warns_about_invalid_tool_mode_values_and_uses_codemode() {
         fs::write(&settings_path, r#"{"toolMode":"direct"}"#).unwrap();
         manager.lock().reload();
         assert_eq!(manager.lock().get_tool_mode(), ToolMode::Direct);
+        assert!(collect_settings_diagnostics(&manager).is_empty());
+
+        fs::write(&settings_path, r#"{"toolMode":"shell"}"#).unwrap();
+        manager.lock().reload();
+        assert_eq!(manager.lock().get_tool_mode(), ToolMode::Shell);
         assert!(collect_settings_diagnostics(&manager).is_empty());
     }
 }

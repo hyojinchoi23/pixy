@@ -60,6 +60,7 @@ pub struct HarnessOptions {
     pub prompt_template_paths: Vec<PathBuf>,
     pub session_manager: Option<SharedSession>,
     pub uses_default_tools: bool,
+    pub with_context_files: bool,
     pub tokens_per_second: Option<f64>,
 }
 
@@ -294,7 +295,7 @@ pub async fn create_harness(options: HarnessOptions) -> Harness {
             no_skills: !has_skills,
             no_prompt_templates: !has_templates,
             no_themes: true,
-            no_context_files: true,
+            no_context_files: !options.with_context_files,
             ..Default::default()
         },
     );

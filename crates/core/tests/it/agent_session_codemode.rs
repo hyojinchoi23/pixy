@@ -3,7 +3,7 @@ use std::{path::PathBuf, sync::Arc};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures::FutureExt;
 use parking_lot::Mutex;
-use pixy_agent::types::{AgentMessage, AgentToolResult, BeforeToolCallResult};
+use pixy_agent::types::{AgentMessage, AgentToolResult, BeforeToolCallResult, ToolExecution};
 use pixy_ai::{
     providers::faux::{
         FauxAssistantMessageOptions, FauxResponseStep, faux_assistant_message, faux_tool_call,
@@ -17,7 +17,7 @@ use pixy_ai::{
 use pixy_core::{
     cli::args::parse_args,
     core::{
-        agent_session::{AgentSessionEvent, ExtensionBindings, PromptOptions},
+        agent_session::{AgentSessionEvent, ExtensionBindings, PromptOptions, ReloadOptions},
         extensions::{
             ExtensionRunner, ToolCallEvent, ToolDefinition, ToolExposure, ToolLoadoutChanges,
             ToolResultEvent, ToolResultEventResult,
@@ -189,6 +189,7 @@ async fn harness_with(factories: Vec<Factory>, active: &[&str]) -> Harness {
     let harness = create_harness(HarnessOptions {
         initial_active_tool_names: Some(active.iter().map(|name| (*name).to_owned()).collect()),
         extension_factories: factories,
+        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;
@@ -354,8 +355,13 @@ async fn declares_initial_tools_from_defaults_and_cli_overrides() {
         "read", "bash", "edit", "write", "grep", "find", "webfetch", "codemode",
     ];
     let environment = SessionEnvironment::new("/", "/", |_| None);
+    let shell = if cfg!(windows) {
+        ["powershell"]
+    } else {
+        ["bash"]
+    };
     for (args, config, active, declared) in [
-        (&[][..], json!({}), enabled.as_slice(), &["codemode"][..]),
+        (&[][..], json!({}), shell.as_slice(), shell.as_slice()),
         (
             &["--tools", "read,find,codemode"][..],
             json!({"toolMode": "direct"}),
@@ -371,8 +377,8 @@ async fn declares_initial_tools_from_defaults_and_cli_overrides() {
         (
             &[],
             json!({"toolMode": "unknown"}),
-            enabled.as_slice(),
-            &["codemode"],
+            shell.as_slice(),
+            shell.as_slice(),
         ),
         (
             &[],
@@ -382,19 +388,19 @@ async fn declares_initial_tools_from_defaults_and_cli_overrides() {
         ),
         (
             &["--tools", "webfetch,codemode"],
-            json!({}),
+            json!({"toolMode": "codemode"}),
             &["webfetch", "codemode"],
             &["codemode"],
         ),
         (
             &[],
-            json!({"defaultTools": ["webfetch", "codemode"]}),
+            json!({"toolMode": "codemode", "defaultTools": ["webfetch", "codemode"]}),
             &["webfetch", "codemode"],
             &["codemode"],
         ),
         (
             &[],
-            json!({"extensions": ["-builtin:codemode"]}),
+            json!({"toolMode": "codemode", "extensions": ["-builtin:codemode"]}),
             &enabled[..7],
             &enabled[..7],
         ),
@@ -409,6 +415,12 @@ async fn declares_initial_tools_from_defaults_and_cli_overrides() {
             json!({"toolMode": "codemode"}),
             enabled.as_slice(),
             &["codemode"],
+        ),
+        (
+            &[],
+            json!({"toolMode": "codemode", "experimental": {"codemode": {"direct": ["bash"]}}}),
+            enabled.as_slice(),
+            &["bash", "codemode"],
         ),
         (&["--no-tools"], json!({}), &[], &[]),
         (&["--no-builtin-tools"], json!({}), &[], &[]),
@@ -472,7 +484,9 @@ async fn exposes_webfetch_to_codemode_only_when_enabled() {
     let harness = create_harness(HarnessOptions {
         extension_factories: vec![factory(create_codemode_extension(Default::default()))],
         uses_default_tools: true,
-        settings: Some(settings(json!({"defaultTools": ["codemode"]}))),
+        settings: Some(settings(
+            json!({"toolMode": "codemode", "defaultTools": ["codemode"]}),
+        )),
         ..Default::default()
     })
     .await;
@@ -509,6 +523,7 @@ async fn default_codemode_exposes_webfetch_and_default_direct_omits_it() {
     let codemode = create_harness(HarnessOptions {
         extension_factories: vec![factory(create_codemode_extension(Default::default()))],
         uses_default_tools: true,
+        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;
@@ -608,6 +623,324 @@ async fn direct_scripts_can_discover_and_call_tools_hidden_by_another_loadout_ho
         output,
         json!([["echo"], false, false, false, "echo: reachable"])
     );
+}
+
+async fn run_repl(harness: &Harness, code: &str) -> Arc<ToolResultMessage> {
+    harness.set_responses(vec![
+        faux_assistant_message(
+            vec![faux_tool_call("js_repl", json!({ "code": code }), None)],
+            FauxAssistantMessageOptions {
+                stop_reason: Some(StopReason::ToolUse),
+                ..Default::default()
+            },
+        )
+        .into(),
+        done(),
+    ]);
+    harness
+        .session
+        .prompt("go", PromptOptions::default())
+        .await
+        .unwrap();
+    harness
+        .session
+        .messages()
+        .into_iter()
+        .rev()
+        .find_map(|message| match message {
+            AgentMessage::Llm(Message::ToolResult(result)) if result.tool_name == "js_repl" => {
+                Some(result)
+            }
+            _ => None,
+        })
+        .expect("a js_repl result")
+}
+
+fn lean_repl(harness: &Harness) {
+    apply_settings(
+        harness,
+        json!({"experimental": {"codemode": {
+            "persistent": true, "result": "lean",
+        }}}),
+    );
+}
+
+fn repl_text(result: &ToolResultMessage) -> String {
+    result
+        .content
+        .iter()
+        .filter_map(|block| match block {
+            InputContent::Text(text) => Some(text.text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[tokio::test]
+async fn codemode_repl_retains_bindings_and_tools_and_isolates_sessions() {
+    let codemode = factory(create_codemode_extension(Default::default()));
+    let calls_seen = Arc::new(Mutex::new(Vec::new()));
+    let hooks = factory({
+        let calls_seen = calls_seen.clone();
+        move |api| {
+            let calls_seen = calls_seen.clone();
+            api.on_sync::<ToolCallEvent>(move |event, _ctx| {
+                calls_seen.lock().push(event.call.tool_name.clone());
+                Ok(None)
+            })?;
+            Ok(())
+        }
+    });
+    let harness = harness_with(
+        vec![codemode.clone(), tools_factory(|| vec![echo_tool()]), hooks],
+        &["codemode"],
+    )
+    .await;
+    lean_repl(&harness);
+    let first = run_repl(
+        &harness,
+        r#"
+        const base = await Promise.resolve(2);
+        let count = 3;
+        var offset = 4;
+        function sum() { return base + count + offset; }
+        class Boxed { value() { return sum(); } }
+        globalThis.label = "saved";
+        store("key", label);
+        console.log(label);
+    "#,
+    )
+    .await;
+    assert!(!first.is_error, "{}", repl_text(&first));
+    assert_eq!(
+        repl_text(&first),
+        "<console_output>\nsaved\n</console_output>"
+    );
+    let second = run_repl(
+        &harness,
+        r#"
+        count++;
+        [new Boxed().value(), await tools.echo({text: label}), load("key")]
+    "#,
+    )
+    .await;
+    assert!(!second.is_error, "{}", repl_text(&second));
+    assert_eq!(repl_text(&second), r#"[10,"echo: saved","saved"]"#);
+    assert_eq!(*calls_seen.lock(), names(&["codemode", "codemode", "echo"]));
+
+    let other = harness_with(vec![codemode], &["codemode"]).await;
+    lean_repl(&other);
+    let isolated = run_repl(
+        &other,
+        r#"[typeof base, typeof sum, typeof label, load("key")]"#,
+    )
+    .await;
+    assert_eq!(
+        repl_text(&isolated),
+        r#"["undefined","undefined","undefined",null]"#
+    );
+    let rejected = run_repl(&harness, "return 24;").await;
+    assert!(rejected.is_error);
+    let subsequent = run_repl(&harness, "sum()").await;
+    assert_eq!(repl_text(&subsequent), "10");
+    let exited = run_repl(&harness, "text(label); exit(); text('unreachable');").await;
+    assert!(!exited.is_error);
+    assert_eq!(repl_text(&exited), "saved");
+}
+
+#[tokio::test]
+async fn codemode_repl_timeout_reports_lost_state_once() {
+    let harness = setup(Vec::new()).await;
+    lean_repl(&harness);
+    assert!(!run_repl(&harness, "let saved = 1").await.is_error);
+    let timed_out = run_repl(
+        &harness,
+        "// @options: {\"timeout_ms\": 100}\nwhile (true) {}",
+    )
+    .await;
+    assert!(timed_out.is_error);
+    assert!(repl_text(&timed_out).contains("Script timed out"));
+    let fresh = run_repl(&harness, "typeof saved").await;
+    assert_eq!(
+        repl_text(&fresh),
+        "Earlier JavaScript state was lost.\nundefined"
+    );
+    let next = run_repl(&harness, "let saved = 2; saved").await;
+    assert_eq!(repl_text(&next), "2");
+}
+
+#[tokio::test]
+async fn codemode_repl_discards_state_after_a_caught_memory_limit_error() {
+    let harness = plain_setup().await;
+    lean_repl(&harness);
+    assert!(!run_repl(&harness, "const saved = 42").await.is_error);
+    let exhausted = run_repl(
+        &harness,
+        "try { new ArrayBuffer(300 * 1024 * 1024) } catch {}",
+    )
+    .await;
+    assert!(exhausted.is_error);
+    assert!(repl_text(&exhausted).contains("JavaScript memory limit exceeded"));
+    let fresh = run_repl(&harness, "typeof saved").await;
+    assert_eq!(
+        repl_text(&fresh),
+        "Earlier JavaScript state was lost.\nundefined"
+    );
+}
+
+#[tokio::test]
+async fn codemode_repl_discards_state_after_an_in_flight_abort() {
+    let harness = setup(Vec::new()).await;
+    lean_repl(&harness);
+    assert!(!run_repl(&harness, "const saved = 42").await.is_error);
+    let repl = harness
+        .session
+        .state()
+        .tools
+        .iter()
+        .find(|tool| tool.declaration().name == "js_repl")
+        .cloned()
+        .unwrap();
+    let started = Arc::new(tokio::sync::Notify::new());
+    let signal = tokio_util::sync::CancellationToken::new();
+    let execution = (repl.execute)(ToolExecution {
+        tool_call_id: "aborted-repl".to_owned(),
+        args: json!({"code": "await tools.echo({text: 'started'}); while (true) {}"}),
+        signal: Some(signal.clone()),
+        on_update: Arc::new({
+            let started = started.clone();
+            move |update| {
+                if update
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.pointer("/calls/0"))
+                    .is_some()
+                {
+                    started.notify_one();
+                }
+            }
+        }),
+    });
+    let (outcome, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(execution, async {
+            started.notified().await;
+            signal.cancel();
+        })
+    })
+    .await
+    .unwrap();
+    let result = outcome.unwrap();
+    assert_eq!(result.is_error, Some(true));
+    let fresh = run_repl(&harness, "typeof saved").await;
+    assert_eq!(
+        repl_text(&fresh),
+        "Earlier JavaScript state was lost.\nundefined"
+    );
+}
+
+#[tokio::test]
+async fn codemode_repl_is_declared_on_the_first_request_and_starts_fresh_on_reload() {
+    let harness = create_harness(HarnessOptions {
+        initial_active_tool_names: Some(names(&["codemode"])),
+        extension_factories: vec![factory(create_codemode_extension(Default::default()))],
+        settings: Some(settings(
+            json!({"toolMode": "codemode", "experimental": {"codemode": {
+                "persistent": true, "description": "slim", "result": "lean",
+            }}}),
+        )),
+        ..Default::default()
+    })
+    .await;
+    harness
+        .session
+        .bind_extensions(ExtensionBindings::default())
+        .await;
+    let seen = Seen {
+        tools: Arc::default(),
+        prompts: Arc::default(),
+    };
+    harness.set_responses(vec![recording(&seen)]);
+    harness
+        .session
+        .prompt("inspect tools", PromptOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(seen.tools.lock()[0], names(&["js_repl"]));
+    let catalog = description(&harness, "js_repl");
+    assert!(catalog.contains("persist between calls"));
+    assert!(catalog.contains("completion value"));
+    assert!(!run_repl(&harness, "var saved = 42").await.is_error);
+    harness
+        .session
+        .reload(ReloadOptions::default())
+        .await
+        .unwrap();
+    let repl = harness
+        .session
+        .state()
+        .tools
+        .iter()
+        .find(|tool| tool.declaration().name == "js_repl")
+        .cloned()
+        .unwrap();
+    let fresh = (repl.execute)(ToolExecution {
+        tool_call_id: "fresh-repl".to_owned(),
+        args: json!({"code": "typeof saved"}),
+        signal: None,
+        on_update: Arc::new(|_| {}),
+    })
+    .await
+    .unwrap();
+    assert_eq!(fresh.is_error, None);
+    assert!(matches!(
+        fresh.content.as_deref(),
+        Some([InputContent::Text(text)]) if text.text == "undefined"
+    ));
+}
+
+#[tokio::test]
+async fn codemode_mixed_bash_is_direct_on_the_first_request_and_unavailable_inside_scripts() {
+    let harness = plain_setup().await;
+    apply_settings(
+        &harness,
+        json!({"experimental": {"codemode": {"direct": ["bash"]}}}),
+    );
+    harness
+        .session
+        .set_active_tools_by_name(&names(&["codemode", "bash", "read"]));
+    let seen = Seen {
+        tools: Arc::default(),
+        prompts: Arc::default(),
+    };
+    harness.set_responses(vec![recording(&seen)]);
+    harness
+        .session
+        .prompt("inspect tools", PromptOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(seen.tools.lock()[0], names(&["codemode", "bash"]));
+    let catalog = description(&harness, "codemode");
+    assert!(!catalog.contains("### `bash`"));
+    assert!(catalog.contains("### `read`"));
+    let result = run(&harness, "await tools.bash({command: 'echo unreachable'});").await;
+    assert!(result.is_error);
+    assert!(result_text(&result).contains("tools.bash does not exist."));
+    assert!(calls(&result).is_empty());
+}
+
+#[tokio::test]
+async fn codemode_default_retains_async_function_output_and_fresh_scope() {
+    let harness = plain_setup().await;
+    assert_eq!(
+        output(
+            &harness,
+            "const value = 42; return await Promise.resolve(value);"
+        )
+        .await,
+        "42"
+    );
+    assert_eq!(output(&harness, "return typeof value;").await, "undefined");
 }
 
 #[tokio::test]
@@ -1100,6 +1433,42 @@ async fn resolves_read_calls_to_text_for_text_files_and_to_image_blocks_that_ima
         panic!("an image block");
     };
     assert_eq!(image.data, TINY_PNG_BASE64);
+}
+
+#[tokio::test]
+async fn auto_output_shows_a_returned_read_image() {
+    for enabled in [false, true] {
+        let harness = harness_with(
+            vec![factory(create_codemode_extension(Default::default()))],
+            &["codemode", "read"],
+        )
+        .await;
+        apply_settings(
+            &harness,
+            json!({"experimental": {"codemode": {"autoOutput": enabled}}}),
+        );
+        std::fs::write(
+            harness.root.join("project").join("pixel.png"),
+            STANDARD.decode(TINY_PNG_BASE64).unwrap(),
+        )
+        .unwrap();
+        let result = run(
+            &harness,
+            "const shot = await tools.read({ path: \"pixel.png\" });\nreturn shot;",
+        )
+        .await;
+        assert!(!result.is_error, "{}", result_text(&result));
+        let images = result
+            .content
+            .iter()
+            .filter_map(|block| match block {
+                InputContent::Image(image) => Some(image.data.as_str()),
+                InputContent::Text(_) => None,
+            })
+            .collect::<Vec<_>>();
+        let expected: &[&str] = if enabled { &[TINY_PNG_BASE64] } else { &[] };
+        assert_eq!(images, expected, "{}", result_text(&result));
+    }
 }
 
 async fn direct_read(harness: &Harness, args: Value) -> Arc<ToolResultMessage> {

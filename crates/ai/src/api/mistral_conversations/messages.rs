@@ -45,7 +45,7 @@ pub(super) fn to_chat_messages(messages: &[Message], supports_images: bool) -> V
                     result.push(json!({ "role": "system", "content": text }));
                 }
             }
-            Message::User(message) => match &message.content {
+            Message::User(message) | Message::Developer(message) => match &message.content {
                 Content::Text(text) => result.push(json!({ "role": "user", "content": text })),
                 Content::Blocks(blocks) => {
                     let had_images = blocks

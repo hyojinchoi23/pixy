@@ -23,6 +23,7 @@ test('stages tracked and new documentation inputs and excludes build output', (t
     'docs/target/generated.md': '',
     'docs/build/generated.md': '',
     'docs/dist/generated.md': '',
+    'tests/pi-parity/app-cases/example.in/README.md': '',
     'packages/coding-agent/docs/rpc.md': 'pixy --mode rpc < example.json\n',
     'packages/coding-agent/docs/example.json': '{"type":"get_messages"}\n',
     [`${bundle}/bundle/cli.js`]: '',
@@ -37,7 +38,7 @@ test('stages tracked and new documentation inputs and excludes build output', (t
   for (const file of ['README.md', 'docs/example.json', 'packages/coding-agent/docs/rpc.md', 'packages/coding-agent/docs/example.json']) {
     assert.deepEqual(readFileSync(join(staged, file)), readFileSync(join(root, file)), file);
   }
-  for (const file of ['docs/ignored.json', 'docs/node_modules', 'docs/target', 'docs/build', 'docs/dist']) {
+  for (const file of ['docs/ignored.json', 'docs/node_modules', 'docs/target', 'docs/build', 'docs/dist', 'tests/pi-parity']) {
     assert.equal(existsSync(join(staged, file)), false, file);
   }
   assert.equal(lstatSync(join(staged, bundle)).isSymbolicLink(), true);
@@ -47,7 +48,7 @@ test('stages the same case IDs and derives only the changed copy', (t) => {
   const work = mkdtempSync(join(tmpdir(), 'pixy-app-replay-test-'));
   t.after(() => rmSync(work, { recursive: true }));
   const root = join(work, 'source');
-  const source = join(root, 'rust', 'app-cases');
+  const source = join(root, 'tests', 'pi-parity', 'app-cases');
   const benchmark = 'edge-print-benchmark';
   const cases = [benchmark, 'untouched'];
   const ledger = {
@@ -132,7 +133,10 @@ test('stages Pi tool settings only for Pixy replay', (t) => {
     ...recorded,
     toolMode: 'direct',
   });
-  assert.deepEqual(readFileSync(join(pixy, `${id}.stdout`)), readFileSync(join(original, `${id}.stdout`)));
+  const withoutApproved = readFileSync(join(pixy, `${id}.stdout`), 'utf8')
+    .replaceAll(',"environment":"<environment>\\nDate: [..]\\n</environment>"', '')
+    .replaceAll('\\nRuns on [..]"', '"');
+  assert.equal(withoutApproved, readFileSync(join(original, `${id}.stdout`), 'utf8'));
   const updateSettings = join('edge-update-extension-local.in', 'home', '.pixy', 'agent', 'settings.json');
   assert.deepEqual(readFileSync(join(pixy, updateSettings)), readFileSync(join(original, updateSettings)));
 });

@@ -50,7 +50,10 @@ impl AgentMessage {
     pub fn is_same_message(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Llm(Message::System(a)), Self::Llm(Message::System(b))) => Arc::ptr_eq(a, b),
-            (Self::Llm(Message::User(a)), Self::Llm(Message::User(b))) => Arc::ptr_eq(a, b),
+            (Self::Llm(Message::User(a)), Self::Llm(Message::User(b)))
+            | (Self::Llm(Message::Developer(a)), Self::Llm(Message::Developer(b))) => {
+                Arc::ptr_eq(a, b)
+            }
             (Self::Llm(Message::Assistant(a)), Self::Llm(Message::Assistant(b))) => {
                 Arc::ptr_eq(a, b)
             }
@@ -73,9 +76,11 @@ impl<'de> Deserialize<'de> for AgentMessage {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
         match value.get("role").and_then(Value::as_str) {
-            Some("system" | "user" | "assistant" | "toolResult") => serde_json::from_value(value)
-                .map(Self::Llm)
-                .map_err(serde::de::Error::custom),
+            Some("system" | "user" | "developer" | "assistant" | "toolResult") => {
+                serde_json::from_value(value)
+                    .map(Self::Llm)
+                    .map_err(serde::de::Error::custom)
+            }
             Some(_) => Ok(Self::Custom(Arc::new(value))),
             None => Err(serde::de::Error::missing_field("role")),
         }

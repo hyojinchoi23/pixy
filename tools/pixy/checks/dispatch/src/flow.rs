@@ -79,6 +79,15 @@ impl Functions<'_> {
             }
             if let Some((name, value)) = fixed::fixed_item(item) {
                 self.names.insert(name, value);
+            } else if let Item::Fn(item) = item
+                && let ReturnType::Type(_, ty) = &item.sig.output
+                && plain_text(ty)
+                && error_message_accessor(&item.sig.ident.to_string())
+            {
+                self.names.insert(
+                    item.sig.ident.to_string(),
+                    Value::Callable(Box::new(Value::Display)),
+                );
             } else if let Item::Const(item) = item {
                 self.names.insert(item.ident.to_string(), Value::Constant);
             } else if let Item::Static(item) = item {
@@ -136,6 +145,15 @@ impl Functions<'_> {
             returns: Vec::new(),
             hits: &mut self.hits,
         };
+        let has_stream_error_info = sig.inputs.iter().any(|input| {
+            let FnArg::Typed(arg) = input else {
+                return false;
+            };
+            let value = type_value(&arg.ty, flow.names, receiver);
+            [value.element(), value]
+                .iter()
+                .any(|value| matches!(value, Value::Record(name) if name == "StreamErrorInfo"))
+        });
         for input in &sig.inputs {
             match input {
                 FnArg::Receiver(arg) => {
@@ -143,7 +161,17 @@ impl Functions<'_> {
                     flow.define("self".to_owned(), value);
                 }
                 FnArg::Typed(arg) => {
-                    let value = type_value(&arg.ty, flow.names, receiver);
+                    let value = if plain_text(&arg.ty)
+                        && let Pat::Ident(binding) = arg.pat.as_ref()
+                        && (matches!(
+                            binding.ident.to_string().as_str(),
+                            "error" | "err" | "error_message" | "error_text"
+                        ) || (has_stream_error_info && binding.ident == "message"))
+                    {
+                        Value::Display
+                    } else {
+                        type_value(&arg.ty, flow.names, receiver)
+                    };
                     flow.bind(&arg.pat, &value);
                 }
             }
@@ -217,9 +245,28 @@ fn imported(path: &[String]) -> Value {
     match name {
         "Regex" | "RegexSet" => Value::Regex,
         "ModelsError" => Value::Record("AuthError".into()),
+        "StreamErrorInfo" => Value::Record(name.into()),
+        _ if error_message_accessor(name) => Value::Callable(Box::new(Value::Display)),
         _ if known_record(name) => Value::Record(name.to_owned()),
         _ if value::name_record_path(path) => Value::Record(name.to_owned()),
         _ => Value::Constant,
+    }
+}
+
+fn error_message_accessor(name: &str) -> bool {
+    name == "error_message" || name.ends_with("_error_message")
+}
+
+fn plain_text(ty: &Type) -> bool {
+    match ty {
+        Type::Path(ty) => {
+            ty.path.segments.last().is_some_and(|segment| {
+                matches!(segment.ident.to_string().as_str(), "String" | "str")
+            })
+        }
+        Type::Reference(ty) => plain_text(&ty.elem),
+        Type::Paren(ty) => plain_text(&ty.elem),
+        _ => false,
     }
 }
 
@@ -235,18 +282,33 @@ fn type_path(path: &syn::Path, names: &Bindings, receiver: &Value) -> Value {
     let name = segment.ident.to_string();
     let mut args = match &segment.arguments {
         PathArguments::AngleBracketed(args) => Some(args.args.iter().filter_map(|arg| match arg {
-            GenericArgument::Type(ty) => Some(type_value(ty, names, receiver)),
-            GenericArgument::AssocType(ty) => Some(type_value(&ty.ty, names, receiver)),
+            GenericArgument::Type(ty) => Some(ty),
+            GenericArgument::AssocType(ty) => Some(&ty.ty),
             _ => None,
         })),
         _ => None,
     };
-    let mut next = || args.as_mut().and_then(Iterator::next).unwrap_or_default();
+    let mut next = || args.as_mut().and_then(Iterator::next);
+    let value = |ty: Option<&Type>| {
+        ty.map(|ty| type_value(ty, names, receiver))
+            .unwrap_or_default()
+    };
     match name.as_str() {
-        "Result" => Value::result(next(), next()),
-        "Option" => Value::maybe(next()),
-        "Vec" | "VecDeque" | "BoxStream" => Value::Collection(Box::new(next())),
-        "Box" | "Arc" | "Rc" | "Pin" | "BoxFuture" | "LazyLock" | "OnceLock" => next(),
+        "Result" => {
+            let ok = value(next());
+            let error = next();
+            Value::result(
+                ok,
+                if error.is_some_and(plain_text) {
+                    Value::Display
+                } else {
+                    value(error)
+                },
+            )
+        }
+        "Option" => Value::maybe(value(next())),
+        "Vec" | "VecDeque" | "BoxStream" => Value::Collection(Box::new(value(next()))),
+        "Box" | "Arc" | "Rc" | "Pin" | "BoxFuture" | "LazyLock" | "OnceLock" => value(next()),
         "Self" => receiver.clone(),
         _ if path.segments.len() == 1 && names.contains_key(&name) => match &names[&name] {
             Value::Constant | Value::TextConstant | Value::FixedTexts => Value::Unknown,
@@ -823,7 +885,10 @@ impl Flow<'_> {
                 {
                     first
                 }
-                ("from", _) if string_owner && matches!(first, Value::FixedText | Value::Name) => {
+                ("from", _)
+                    if string_owner
+                        && matches!(first, Value::Display | Value::FixedText | Value::Name) =>
+                {
                     first
                 }
                 ("Chat" | "Image" | "Classifier", value @ Value::Record(_))
@@ -938,6 +1003,7 @@ impl Flow<'_> {
                 }
             }
             "to_string" if receiver.is_display_source() => Value::Display,
+            _ if error_message_accessor(&name) && receiver.is_display_source() => Value::Display,
             "message" | "name" if value::display_accessor(&receiver, &name) => Value::Display,
             "to_owned" | "to_string" | "as_str" | "as_bytes" | "trim" | "trim_start"
             | "trim_end" | "to_lowercase" | "to_ascii_lowercase" | "to_uppercase"

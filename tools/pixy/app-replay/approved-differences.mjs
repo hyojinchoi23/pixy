@@ -74,7 +74,12 @@ const localMessageLink = [
   "",
 ].join('\n');
 
+const liveSystemFile = /^json-(?:(?:openai-completions|openai-responses|anthropic-messages|openai-codex-responses)-(?:hello|tool-bash)|session-openai-completions-hello)\.stdout$/;
+const storedSystemFile = /^(?:json|print)-session-openai-completions-hello\.out\/home\/session\.jsonl$/;
+
 export function deriveApprovedDifference(file, source, active) {
+  if (liveSystemFile.test(file)) return addEnvironmentAndPlatformNote(source, 3, file);
+  if (storedSystemFile.test(file)) return addEnvironmentAndPlatformNote(source, 1, file);
   if (file === 'edge-version.stdout') {
     const recordedVersion = '1.8.0\n';
     if (source !== recordedVersion) {
@@ -122,4 +127,17 @@ export function deriveApprovedDifference(file, source, active) {
     `      const SIDEBAR_WIDTH_STORAGE_KEY = '${productName(sidebarWidth)}';\n`,
     file,
   );
+}
+
+const recordedCwd = '"cwd":"<cwd>\\n[CWD]\\n</cwd>"}';
+const shellDescriptionEnd = 'Optionally provide a timeout in seconds."';
+
+export function addEnvironmentAndPlatformNote(source, count, file) {
+  const cwds = source.split(recordedCwd).length - 1;
+  const shells = source.split(shellDescriptionEnd).length - 1;
+  if (cwds !== count) throw new Error(`${file}: ADR-096 expected ${count} recorded cwd sections, found ${cwds}`);
+  if (shells !== count) throw new Error(`${file}: ADR-097 expected ${count} recorded bash descriptions, found ${shells}`);
+  return source
+    .split(recordedCwd).join('"cwd":"<cwd>\\n[CWD]\\n</cwd>","environment":"<environment>\\nDate: [..]\\n</environment>"}')
+    .split(shellDescriptionEnd).join('Optionally provide a timeout in seconds.\\nRuns on [..]"');
 }

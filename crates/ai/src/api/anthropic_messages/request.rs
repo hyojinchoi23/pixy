@@ -518,3 +518,56 @@ fn header_removed(name: &str, model: &ProviderHeaders, options: &ProviderHeaders
         .rfind(|(key, _)| key.eq_ignore_ascii_case(name))
         .is_some_and(|(_, value)| value.is_none())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        api::ported_tests::{context, model},
+        utils::transcript::resolve_transcript,
+    };
+
+    #[test]
+    fn host_context_revisions_stay_in_messages_when_inline_system_is_unavailable() {
+        let model = model(json!({"api": "anthropic-messages", "provider": "anthropic"}));
+        let compat = Compat::new(&model);
+        assert!(!compat.mid_system);
+        let initial = context(json!({
+            "systemPrompt": "Static preamble",
+            "messages": [
+                {"role": "user", "content": "<host_context>Environment</host_context>", "timestamp": 1},
+                {"role": "developer", "content": "<host_context>Original catalog</host_context>", "timestamp": 2},
+                {"role": "user", "content": "First request", "timestamp": 3}
+            ]
+        }));
+        let mut updated = initial.clone();
+        updated.messages.extend(context(json!({"messages": [
+            {"role": "developer", "content": "<host_context>Supersedes original catalog</host_context>", "timestamp": 4}
+        ]})).messages);
+        let build = |context| {
+            let context = resolve_transcript(context, compat.mid_system);
+            let mut options = AnthropicOptions::default();
+            options.stream.cache_retention = Some(CacheRetention::None);
+            build_params(&model, &context, &options, &compat, false, false, false)
+                .unwrap()
+                .body
+        };
+        let first = build(initial);
+        let next = build(updated);
+        assert_eq!(next["system"], first["system"]);
+        let before = first["messages"].as_array().unwrap();
+        let after = next["messages"].as_array().unwrap();
+        assert_eq!(&after[..before.len()], before);
+        assert_eq!(after.len(), before.len() + 1);
+        assert_eq!(after[1]["role"], "user");
+        assert_eq!(
+            after[1]["content"],
+            "<host_context>Original catalog</host_context>"
+        );
+        assert_eq!(after[before.len()]["role"], "user");
+        assert_eq!(
+            after[before.len()]["content"],
+            "<host_context>Supersedes original catalog</host_context>"
+        );
+    }
+}

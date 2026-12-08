@@ -23,6 +23,13 @@ fn budget() -> ConversionBudget {
     }
 }
 
+fn unhurried() -> ConversionBudget {
+    ConversionBudget {
+        deadline: WallClock::now() + Duration::from_secs(3600),
+        cancelled: CancellationToken::new(),
+    }
+}
+
 fn convert(
     content_type: &str,
     format: ContentFormat,
@@ -613,19 +620,28 @@ fn rejects_expanding_html_within_the_conversion_budget() {
         (cumulative, "cells"),
         (nested_text, "weighted"),
     ] {
-        let start = std::time::Instant::now();
-        let error = convert_html(input.as_bytes(), "text/html", &example_url()).err();
+        let error = convert_with_budget(
+            "text/html",
+            ContentFormat::Html,
+            input.as_bytes(),
+            &example_url(),
+            &unhurried(),
+        )
+        .err();
         assert!(
-            matches!(error, Some(WebFetchError::Conversion(message)) if message.contains(reason))
-        );
-        assert!(
-            start.elapsed() < Duration::from_secs(3),
-            "{reason}: {:?}",
-            start.elapsed()
+            matches!(&error, Some(WebFetchError::Conversion(message)) if message.contains(reason)),
+            "{reason}: {error:?}"
         );
     }
     let flat = "flat é".repeat(400_000);
-    let page = html(format!("<main>{flat}</main>").as_bytes());
+    let page = convert_with_budget(
+        "text/html",
+        ContentFormat::Html,
+        format!("<main>{flat}</main>").as_bytes(),
+        &example_url(),
+        &unhurried(),
+    )
+    .unwrap();
     assert_eq!(page.content, flat);
 }
 

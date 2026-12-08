@@ -703,7 +703,7 @@ fn preserves_an_empty_tool_list() {
 #[test]
 fn keeps_default_tool_setting_order_with_a_no_op_modifier() {
     assert_eq!(
-        in_memory(json!({"defaultTools": ["+read"]}))
+        in_memory(json!({"toolMode": "codemode", "defaultTools": ["+read"]}))
             .get_default_tools()
             .unwrap(),
         [
@@ -715,7 +715,7 @@ fn keeps_default_tool_setting_order_with_a_no_op_modifier() {
 #[test]
 fn applies_tool_modifiers_to_the_default_selection() {
     assert_eq!(
-        in_memory(json!({"defaultTools": ["+ls", "-write"]}))
+        in_memory(json!({"toolMode": "codemode", "defaultTools": ["+ls", "-write"]}))
             .get_default_tools()
             .unwrap(),
         [
@@ -754,11 +754,8 @@ fn layers_project_tool_modifiers_on_top_of_the_global_selection() {
 #[test]
 fn applies_project_tool_modifiers_to_the_built_in_defaults_without_a_global_setting() {
     let fixture = Fixture::new();
-    fixture.set_project(json!({"defaultTools": ["-codemode"]}));
-    assert_eq!(
-        fixture.create().get_default_tools().unwrap(),
-        ["read", "bash", "edit", "write", "grep", "find", "webfetch"]
-    );
+    fixture.set_project(json!({"defaultTools": ["-bash", "-powershell", "+read"]}));
+    assert_eq!(fixture.create().get_default_tools().unwrap(), ["read"]);
 }
 
 #[test]

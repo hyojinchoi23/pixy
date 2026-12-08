@@ -339,7 +339,12 @@ async fn answers_unknown_commands_with_the_request_id() {
     let mut run = RpcRun::start(fixture(RuntimeSetup::default(), vec![]).await);
     run.started().await;
 
-    run.send(json!({"id": "test", "type": "foobar"})).await;
+    run.send(json!({
+        "id": "test",
+        "type": "foobar",
+        "arguments": {"type": "new_session"},
+    }))
+    .await;
 
     eventually("the unknown command response", || {
         run.response("test").is_some()
@@ -349,6 +354,7 @@ async fn answers_unknown_commands_with_the_request_id() {
         run.response("test").unwrap(),
         json!({"id": "test", "type": "response", "command": "foobar", "success": false, "error": "Unknown command: foobar"})
     );
+    assert_eq!(run.count_type("conversation_changed"), 0);
 }
 
 #[tokio::test]
@@ -1195,4 +1201,414 @@ async fn releases_a_dialog_waiting_for_an_answer_when_the_output_pipe_breaks_aft
     eventually("the dialog to give up", || !outcome.lock().is_empty()).await;
     assert_eq!(*outcome.lock(), [true]);
     task.abort();
+}
+
+#[tokio::test]
+async fn rejects_stale_prompts_without_changing_the_current_conversation() {
+    let fixture = fixture(RuntimeSetup::default(), vec![text_step("first")]).await;
+    fixture.runtime.set_require_expected_conversation(true);
+    let mut run = RpcRun::start(fixture);
+    run.started().await;
+    let state = run.data(json!({"type": "get_state"})).await;
+    let first = state["key"].clone();
+    let prompt = run
+        .request(json!({"type": "prompt", "message": "first", "expected": first}))
+        .await;
+    assert_eq!(prompt["success"], true, "{prompt}");
+    eventually("the first prompt to settle", || {
+        run.count_type("agent_settled") == 1
+    })
+    .await;
+    assert_eq!(
+        first,
+        json!({"conversationId": state["sessionId"], "generation": 1})
+    );
+
+    let switched = run
+        .request(json!({"type": "new_session", "expected": first}))
+        .await;
+    assert_eq!(switched["success"], true, "{switched}");
+    assert_eq!(switched["key"], first);
+    let second = switched["data"]["current"].clone();
+    assert_eq!(second["generation"], 2);
+    assert_ne!(second["conversationId"], first["conversationId"]);
+
+    let messages = run.data(json!({"type": "get_messages"})).await;
+    let calls = run.fixture.faux.state().call_count;
+    let stale = run
+        .request(json!({"type": "prompt", "message": "stale", "expected": first}))
+        .await;
+    assert_eq!(stale["code"], "stale_conversation");
+    assert_eq!(stale["data"]["current"], second);
+    assert_eq!(run.data(json!({"type": "get_messages"})).await, messages);
+    assert_eq!(
+        run.data(json!({"type": "get_state"})).await["pendingMessageCount"],
+        0
+    );
+    assert_eq!(run.fixture.faux.state().call_count, calls);
+
+    let returned = run
+        .request(json!({
+            "type": "switch_session", "sessionPath": state["sessionFile"], "expected": second
+        }))
+        .await;
+    assert_eq!(returned["success"], true, "{returned}");
+    assert_eq!(
+        returned["data"]["current"],
+        json!({"conversationId": first["conversationId"], "generation": 3})
+    );
+    let stale = run
+        .request(json!({"type": "steer", "message": "old A", "expected": first}))
+        .await;
+    assert_eq!(stale["code"], "stale_conversation");
+    assert_eq!(stale["data"]["current"], returned["data"]["current"]);
+    assert_eq!(run.count_type("conversation_changed"), 2);
+}
+
+#[tokio::test]
+async fn keys_tree_moves_and_preserves_the_key_for_a_no_op() {
+    let fixture = fixture(
+        RuntimeSetup::default(),
+        vec![text_step("first answer"), text_step("second answer")],
+    )
+    .await;
+    fixture.runtime.set_require_expected_conversation(true);
+    let mut run = RpcRun::start(fixture);
+    run.started().await;
+
+    let before = run.data(json!({"type": "get_state"})).await;
+    let first = before["key"].clone();
+    let missing = run
+        .request(json!({"type": "prompt", "message": "missing key"}))
+        .await;
+    assert!(missing["error"].is_string());
+    assert_eq!(missing["code"], "missing_expected");
+    assert_eq!(missing["data"]["current"], first);
+    for (index, message) in ["first question", "second question"]
+        .into_iter()
+        .enumerate()
+    {
+        let response = run
+            .request(json!({"type": "prompt", "message": message, "expected": first}))
+            .await;
+        assert_eq!(response["key"], first);
+        eventually("the keyed prompt to settle", || {
+            run.count_type("agent_settled") > index
+        })
+        .await;
+    }
+
+    let data = run.data(json!({"type": "get_entries"})).await;
+    let leaf = &data["leafId"];
+    let target = &data["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["message"]["role"] == "assistant")
+        .unwrap()["id"];
+
+    let same_file = run
+        .request(json!({
+            "type": "switch_session", "sessionPath": before["sessionFile"], "expected": first
+        }))
+        .await;
+    assert_eq!(same_file["success"], true, "{same_file}");
+    assert_eq!(same_file["data"]["current"], first);
+    let no_op = run
+        .request(json!({"type": "navigate_tree", "targetId": leaf, "expected": first}))
+        .await;
+    assert_eq!(no_op["success"], true, "{no_op}");
+    assert_eq!(no_op["data"]["current"], first);
+    assert_eq!(run.count_type("conversation_changed"), 0);
+
+    let queued = run
+        .request(json!({"type": "follow_up", "message": "old branch", "expected": first}))
+        .await;
+    assert_eq!(queued["success"], true, "{queued}");
+    let moved = run
+        .request(json!({"type": "navigate_tree", "targetId": target, "expected": first}))
+        .await;
+    assert_eq!(moved["success"], true, "{moved}");
+    assert_eq!(moved["key"], first);
+    let second = json!({"conversationId": first["conversationId"], "generation": 2});
+    assert_eq!(moved["data"]["current"], second);
+    let state = run.data(json!({"type": "get_state"})).await;
+    assert_eq!(state["sessionFile"], before["sessionFile"]);
+    assert_eq!(state["key"], second);
+    assert_eq!(state["pendingMessageCount"], 0);
+    assert!(run.records().contains(&json!({
+        "type": "conversation_changed", "previous": first, "current": second,
+        "sessionFile": before["sessionFile"], "reason": "navigate_tree",
+    })));
+    let rejected = run
+        .request(json!({"type": "clear_queue", "expected": first}))
+        .await;
+    assert_eq!(rejected["code"], "stale_conversation");
+    assert_eq!(rejected["data"]["current"], second);
+}
+
+#[tokio::test]
+async fn only_one_switch_can_confirm_from_a_key_and_cancellation_keeps_it() {
+    use pixy_core::core::extensions::{SessionBeforeSwitchEvent, SessionBeforeSwitchResult};
+
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let hook = factory({
+        let (entered, release, attempts) = (entered.clone(), release.clone(), attempts.clone());
+        move |api| {
+            let (entered, release, attempts) = (entered.clone(), release.clone(), attempts.clone());
+            api.on::<SessionBeforeSwitchEvent>(move |_, _| {
+                let (entered, release) = (entered.clone(), release.clone());
+                let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async move {
+                    if attempt == 0 {
+                        return Ok(Some(SessionBeforeSwitchResult { cancel: Some(true) }));
+                    }
+                    entered.notify_one();
+                    release.notified().await;
+                    Ok(None)
+                })
+            })?;
+            Ok(())
+        }
+    });
+    let fixture = fixture(with_extensions(vec![hook]), vec![]).await;
+    fixture.runtime.set_require_expected_conversation(true);
+    let mut run = RpcRun::start(fixture);
+    run.started().await;
+    let key = run.data(json!({"type": "get_state"})).await["key"].clone();
+
+    let cancelled = run
+        .request(json!({"type": "new_session", "expected": key}))
+        .await;
+    assert_eq!(cancelled["data"]["cancelled"], true);
+    assert_eq!(cancelled["data"]["current"], key);
+    assert_eq!(run.count_type("conversation_changed"), 0);
+
+    run.send(json!({"type": "new_session", "id": "first-switch", "expected": key}))
+        .await;
+    entered.notified().await;
+    let other = run
+        .request(json!({"type": "new_session", "expected": key}))
+        .await;
+    assert!(other["error"].is_string());
+    assert_eq!(other["code"], "stale_conversation");
+    assert_eq!(other["data"]["current"], key);
+    let prompt = run
+        .request(json!({"type": "prompt", "message": "during switch", "expected": key}))
+        .await;
+    assert_eq!(prompt["code"], "stale_conversation");
+    assert_eq!(run.fixture.faux.state().call_count, 0);
+    release.notify_one();
+    eventually("the first switch to finish", || {
+        run.response("first-switch").is_some()
+    })
+    .await;
+    let first = run.response("first-switch").unwrap();
+    assert_eq!(first["success"], true);
+    assert_eq!(first["data"]["current"]["generation"], 2);
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    assert_eq!(run.count_type("conversation_changed"), 1);
+}
+
+#[tokio::test]
+async fn extension_switch_and_post_replacement_failure_keep_the_origin_of_output() {
+    use pixy_core::core::extensions::{NewSessionOptions, SetupSession};
+
+    let failure = Arc::new(Mutex::new(None));
+    let recorded_failure = failure.clone();
+    let fixture = fixture(
+        RuntimeSetup {
+            in_memory: true,
+            ..with_extensions(vec![factory(move |api| {
+                let failure = recorded_failure.clone();
+                let fail: SetupSession =
+                    Arc::new(|_| Box::pin(async { Err("after replacement".into()) }));
+                api.register_command(
+                    "replace",
+                    CommandOptions {
+                        description: None,
+                        get_argument_completions: None,
+                        handler: Arc::new(move |(args, ctx)| {
+                            let fail = (args == "fail").then(|| fail.clone());
+                            let failure = failure.clone();
+                            Box::pin(async move {
+                                let result = ctx
+                                    .new_session(Some(NewSessionOptions {
+                                        setup: fail,
+                                        ..Default::default()
+                                    }))
+                                    .await;
+                                if args == "fail" {
+                                    *failure.lock() = result.as_ref().err().cloned();
+                                }
+                                result.map(|_| ())
+                            })
+                        }),
+                    },
+                )?;
+                Ok(())
+            })])
+        },
+        vec![],
+    )
+    .await;
+    fixture.runtime.set_require_expected_conversation(true);
+    let mut run = RpcRun::start(fixture);
+    run.started().await;
+    let before = run.data(json!({"type": "get_state"})).await;
+    assert!(before.get("sessionFile").is_none());
+    let first = before["key"].clone();
+
+    let response = run
+        .request(json!({"type": "prompt", "message": "/replace", "expected": first}))
+        .await;
+    assert_eq!(response["key"], first);
+    let second = run.data(json!({"type": "get_state"})).await["key"].clone();
+    assert_eq!(second["generation"], 2);
+    assert_ne!(second["conversationId"], first["conversationId"]);
+
+    let failed = run
+        .request(json!({"type": "prompt", "message": "/replace fail", "expected": second}))
+        .await;
+    assert_eq!(failed["key"], second);
+    assert_eq!(failure.lock().as_deref(), Some("after replacement"));
+    let error = run
+        .records()
+        .into_iter()
+        .find(|record| record["type"] == "extension_error")
+        .unwrap();
+    assert_eq!(error["key"], second);
+    assert_eq!(error["error"], "after replacement");
+    let third = run.data(json!({"type": "get_state"})).await["key"].clone();
+    assert_eq!(third["generation"], 3);
+    assert_ne!(third["conversationId"], second["conversationId"]);
+    let changes: Vec<_> = run
+        .records()
+        .into_iter()
+        .filter(|record| record["type"] == "conversation_changed")
+        .collect();
+    assert_eq!(changes.len(), 2);
+    assert_eq!(changes[1]["previous"], second);
+    assert_eq!(changes[1]["current"], third);
+    assert_eq!(changes[1]["reason"], "new_session");
+    assert_eq!(changes[1]["sessionFile"], Value::Null);
+    assert_eq!(run.fixture.faux.state().call_count, 0);
+}
+
+#[tokio::test]
+async fn stdio_rpc_keeps_hosted_conversation_fields_off_the_wire() {
+    let mut run = RpcRun::start(fixture(RuntimeSetup::default(), vec![]).await);
+    run.started().await;
+
+    let state = run.request(json!({"type": "get_state"})).await;
+    assert!(state["success"] == true, "{state}");
+    assert!(state.get("key").is_none(), "{state}");
+    assert!(state["data"].get("key").is_none(), "{state}");
+
+    let messages = run
+        .request(json!({"type": "get_messages", "expected": "unused extra field"}))
+        .await;
+    assert_eq!(messages["success"], true, "{messages}");
+    assert!(messages.get("key").is_none(), "{messages}");
+
+    let switched = run
+        .request(json!({"type": "new_session", "expected": {
+            "conversationId": state["data"]["sessionId"], "generation": 1
+        }}))
+        .await;
+    assert_eq!(switched["data"], json!({"cancelled": false}));
+    assert!(switched.get("key").is_none(), "{switched}");
+    assert_eq!(run.count_type("conversation_changed"), 0);
+}
+
+async fn replacement_failure_preserves_rpc_commands(kind: &str) {
+    use pixy_core::core::{
+        agent_session_runtime::{
+            CreateAgentSessionRuntimeFactory, CreateAgentSessionRuntimeOptions,
+            create_agent_session_runtime,
+        },
+        session_manager::{SessionManager, share_session},
+    };
+    use std::sync::atomic::AtomicBool;
+
+    let mut fixture = fixture(RuntimeSetup::default(), vec![text_step("first")]).await;
+    let create = crate::runtime_support::runtime_factory(
+        fixture.environment.clone(),
+        fixture.faux.clone(),
+        Vec::new(),
+        true,
+        false,
+        None,
+    );
+    let fail_next = Arc::new(AtomicBool::new(false));
+    let create: CreateAgentSessionRuntimeFactory = Arc::new({
+        let fail_next = fail_next.clone();
+        move |options| {
+            if fail_next.swap(false, Ordering::SeqCst) {
+                return Box::pin(async { Err("runtime creation failed".into()) });
+            }
+            create(options)
+        }
+    });
+    let manager = SessionManager::create(&fixture.environment, None, Default::default()).unwrap();
+    fixture.runtime = create_agent_session_runtime(
+        fixture.environment.clone(),
+        create,
+        CreateAgentSessionRuntimeOptions {
+            cwd: fixture.cwd.clone(),
+            agent_dir: fixture.root.join("agent"),
+            session_manager: share_session(manager),
+            session_start_event: None,
+            project_trust_context: None,
+        },
+    )
+    .await
+    .unwrap();
+    fixture.runtime.set_require_expected_conversation(true);
+    let key = fixture.runtime.conversation_key();
+    let mut run = RpcRun::start(fixture);
+    run.started().await;
+    let prompt = run
+        .request(json!({"type": "prompt", "message": "first", "expected": key}))
+        .await;
+    assert_eq!(prompt["success"], true, "{prompt}");
+    eventually("the first prompt to settle", || {
+        run.count_type("agent_settled") == 1
+    })
+    .await;
+    let choices = run.data(json!({"type": "get_fork_messages"})).await;
+    let messages = run.data(json!({"type": "get_messages"})).await;
+
+    fail_next.store(true, Ordering::SeqCst);
+    let failed = run
+        .request(
+            json!({"type": kind, "entryId": choices["messages"][0]["entryId"], "expected": key}),
+        )
+        .await;
+    assert_eq!(failed["success"], false, "{failed}");
+    assert!(
+        failed["error"]
+            .as_str()
+            .unwrap()
+            .contains("runtime creation failed"),
+        "{failed}"
+    );
+    assert_eq!(run.count_type("conversation_changed"), 0);
+    let renamed = run
+        .request(json!({"type": "set_session_name", "name": "still here", "expected": key}))
+        .await;
+    assert_eq!(renamed["success"], true, "{renamed}");
+    assert_eq!(run.data(json!({"type": "get_messages"})).await, messages);
+}
+
+#[tokio::test]
+async fn rpc_new_session_creation_failure_keeps_the_original_conversation_usable() {
+    replacement_failure_preserves_rpc_commands("new_session").await;
+}
+
+#[tokio::test]
+async fn rpc_fork_creation_failure_keeps_the_original_conversation_usable() {
+    replacement_failure_preserves_rpc_commands("fork").await;
 }

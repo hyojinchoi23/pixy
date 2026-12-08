@@ -12,7 +12,7 @@ use pixy_core::core::{
 
 #[tokio::test]
 async fn recorded_hello_cases_select_the_original_models_and_transport() {
-    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rust/app-cases");
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pi-parity/app-cases");
     for api in [
         "anthropic-messages",
         "openai-completions",

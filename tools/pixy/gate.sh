@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 묶음 검사. 사용법: tools/pixy/gate.sh [기준 커밋, 기본 HEAD] [crate 이름...]
-# crate를 주지 않으면 기준 커밋 이후(작업 트리 포함) 바뀐 crates/(workspace)와 rust/ crate를 고른다. workspace crate는 crate 이름(pixy-ai)이나 crates/ 폴더 이름(ai)으로 준다.
+# crate를 주지 않으면 기준 커밋 이후(작업 트리 포함) 바뀐 workspace crate를 고른다. crate는 crate 이름(pixy-ai)이나 crates/ 폴더 이름(ai)으로 준다.
 # 마지막 줄에 check=0(통과) 또는 check=1(실패)을 쓴다. 자세한 기록은 $PIXY_GATE_LOG(기본 /tmp/pixy-gate-<시각>).
 set -uo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
@@ -34,11 +34,9 @@ if [ "$#" -gt 0 ]; then
 	crates=("$@")
 else
 	crates=()
-	changed_files="$({ git diff --name-only "$base" -- rust/ crates/ Cargo.toml Cargo.lock clippy.toml; git ls-files -o --exclude-standard rust/ crates/; } | sort -u)"
+	changed_files="$({ git diff --name-only "$base" -- crates/ Cargo.toml Cargo.lock clippy.toml; git ls-files -o --exclude-standard crates/; } | sort -u)"
 	while IFS= read -r c; do [ -n "$c" ] && crates+=("$c"); done < <(
 		{
-			echo "$changed_files" | awk -F/ '$1 == "rust" && NF > 2 {print $2}' |
-				while read -r c; do [ -f "rust/$c/Cargo.toml" ] && echo "$c"; done
 			echo "$changed_files" | awk -F/ '$1 == "crates" && NF > 2 {print "crates/" $2}' |
 				while read -r d; do ws_crate_of_dir "$d"; done
 			if echo "$changed_files" | grep -qE '^(Cargo\.toml|Cargo\.lock|clippy\.toml)$'; then echo "$ws_table" | awk '{print $2}'; fi
@@ -48,12 +46,8 @@ else
 	[ "${#crates[@]}" -gt 0 ] && grown=1
 	while [ "$grown" = 1 ]; do
 		grown=0
-		for toml in crates/*/Cargo.toml rust/*/Cargo.toml; do
-			dep_dir="$(basename "$(dirname "$toml")")"
-			case "$toml" in
-				crates/*) dep="$(ws_crate_of_dir "crates/$dep_dir")" ;;
-				*) dep="$dep_dir" ;;
-			esac
+		for toml in crates/*/Cargo.toml; do
+			dep="$(ws_crate_of_dir "$(dirname "$toml")")"
 			[ -n "$dep" ] || continue
 			[[ " ${crates[*]} " == *" $dep "* ]] && continue
 			for c in "${crates[@]}"; do
@@ -90,17 +84,18 @@ for crate in ${crates[@]+"${crates[@]}"}; do
 		broken="$(grep -cE 'process didn.t exit successfully|panicked at|^error(\[|:)' "$log")"
 		[ "$status" = 0 ] || fail=1
 		report "$pkg: fmt·clippy·test exit=$status, $counts, 오류 표지 $broken"
+	else
+		report "$crate: 알 수 없는 crate"
+		fail=1
 		continue
 	fi
-	if grep -q '"rust-anything/front-door@' "rust/$crate/rust-anything.json" 2>/dev/null; then
-		bin="$root/rust/$crate/target/debug/pixy"
+	if [ "$pkg" = pixy ]; then
+		bin="$root/target/debug/pixy"
 		case "$OSTYPE" in
 			msys*|cygwin*|win32*) bin="$bin.exe" ;;
 		esac
 		package_dir="$(cd "$logdir" && pwd -P)/package"
-		(
-			cd "rust/$crate" && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo build
-		) > "$log" 2>&1 &&
+		cargo build -p pixy >> "$log" 2>&1 &&
 			PIXY_APP_REPORT_DIR="$logdir" node tools/pixy/app-replay/run.mjs "$bin" >> "$log" 2>&1
 		status=$?
 		packaged=0
@@ -116,32 +111,9 @@ for crate in ${crates[@]+"${crates[@]}"}; do
 		[[ "$cases" =~ ([0-9]+)/([0-9]+)\ cases\ passed ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ] || fail=1
 		fallback="$(grep -E '^Fallback rate' "$log" | tail -1)"
 		report "$crate: 원본 drift·Pixy replay exit=$status${cases:+, $cases}${fallback:+, $fallback}"
-		continue
 	fi
-	if [ -f "rust/$crate/rust-anything.json" ]; then
-		bash tools/pixy/unit/check.sh "$crate" > "$log" 2>&1
-		line="$(grep -E '^check=' "$log" | tail -1)"
-		[ "$line" = "check=0" ] || fail=1
-		report "$crate: unit check.sh ${line:-check=?}"
-		continue
-	fi
-	report "$crate: 알 수 없는 crate"
-	fail=1
 done
 
-changed=" ${crates[*]-} "
-if [[ "$changed" == *" pixy-ai "* ]]; then
-	node tools/pixy/diff/ai-stream/compare.mjs > "$logdir/ai-stream.log" 2>&1 || fail=1
-	report "ai-stream: $(tail -1 "$logdir/ai-stream.log")"
-fi
-if [[ "$changed" == *" pixy-ai "* || "$changed" == *" pixy-agent "* ]]; then
-	node tools/pixy/diff/agent-loop/compare.mjs > "$logdir/agent-loop.log" 2>&1 || fail=1
-	report "agent-loop: $(tail -1 "$logdir/agent-loop.log")"
-fi
-if [[ "$changed" == *" pixy-ai "* || "$changed" == *" pixy-core "* ]] && [ -f tools/pixy/diff/system-prompt/compare.mjs ]; then
-	node tools/pixy/diff/system-prompt/compare.mjs > "$logdir/system-prompt.log" 2>&1 || fail=1
-	report "system-prompt: $(tail -1 "$logdir/system-prompt.log")"
-fi
 map_args=()
 for c in ${crates[@]+"${crates[@]}"}; do
 	[ -n "$(ws_dir_of_arg "$c")" ] && map_args+=(--crate "$c")

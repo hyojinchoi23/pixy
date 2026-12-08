@@ -47,6 +47,7 @@ fn roles(context: &crate::types::TranscriptContext) -> Vec<String> {
         .map(|message| match message {
             Message::System(_) => "system",
             Message::User(_) => "user",
+            Message::Developer(_) => "developer",
             Message::Assistant(_) => "assistant",
             Message::ToolResult(_) => "toolResult",
         })

@@ -2496,7 +2496,7 @@
   },
   "test/suite/agent-session-tool-orchestration.test.ts": {
     "AgentSession tool orchestration > supports tools that call other tools under any name through the extension API": "tests/it/agent_session_tool_orchestration.rs::supports_tools_that_call_other_tools_under_any_name_through_the_extension_api",
-    "AgentSession tool orchestration > registers codemode and tool_search inactive until they are named": "tests/it/agent_session_tool_orchestration.rs::selects_codemode_by_default_and_tool_search_when_named",
+    "AgentSession tool orchestration > registers codemode and tool_search inactive until they are named": "tests/it/agent_session_tool_orchestration.rs::selects_shell_by_default_and_tool_search_when_named",
     "AgentSession tool orchestration > leaves results without nested calls unchanged": "tests/it/agent_session_tool_orchestration.rs::leaves_results_without_nested_calls_unchanged"
   },
   "test/agent-session-dynamic-tools.test.ts": {

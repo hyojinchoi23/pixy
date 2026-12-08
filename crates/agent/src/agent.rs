@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, VecDeque},
     ops::Bound::{Excluded, Unbounded},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, Weak},
 };
 
 use pixy_ai::{
@@ -64,6 +64,7 @@ impl WeakAgent {
 
 struct Inner {
     state: AgentState,
+    published: Weak<Mutex<PublishedMessages>>,
     model_selected: bool,
     options: AgentOptions,
     stream: StreamFn,
@@ -72,6 +73,126 @@ struct Inner {
     steering: Queue,
     follow_up: Queue,
     active: Option<ActiveRun>,
+}
+
+pub struct PublishedHistory {
+    agent: Agent,
+    published: Arc<Mutex<PublishedMessages>>,
+}
+
+enum PublishedMessages {
+    Live(usize),
+    Preserved(Vec<AgentMessage>),
+}
+
+impl PublishedMessages {
+    fn messages<'a>(&'a self, live: &'a [AgentMessage]) -> &'a [AgentMessage] {
+        match self {
+            Self::Live(len) => &live[..*len],
+            Self::Preserved(messages) => messages,
+        }
+    }
+}
+
+impl PublishedHistory {
+    pub fn capture(&self) -> Vec<AgentMessage> {
+        let inner = self.agent.inner();
+        lock_published(&self.published)
+            .messages(&inner.state.messages)
+            .to_vec()
+    }
+
+    pub fn append(&self, message: AgentMessage) {
+        let inner = self.agent.inner();
+        let mut published = lock_published(&self.published);
+        let live = &inner.state.messages;
+        match &mut *published {
+            PublishedMessages::Live(len)
+                if live
+                    .get(*len)
+                    .is_some_and(|next| same_message(next, &message)) =>
+            {
+                *len += 1;
+            }
+            PublishedMessages::Preserved(messages) => messages.push(message),
+            PublishedMessages::Live(len) => {
+                let mut messages = live[..*len].to_vec();
+                messages.push(message);
+                *published = PublishedMessages::Preserved(messages);
+            }
+        }
+    }
+
+    pub fn replace(&self, messages: Vec<AgentMessage>) {
+        let inner = self.agent.inner();
+        let mut published = lock_published(&self.published);
+        *published = if matches_prefix(&inner.state.messages, &messages) {
+            PublishedMessages::Live(messages.len())
+        } else {
+            PublishedMessages::Preserved(messages)
+        };
+    }
+
+    pub fn replacement(&self) -> Option<Vec<AgentMessage>> {
+        let inner = self.agent.inner();
+        if inner.active.is_some() {
+            return None;
+        }
+        let mut published = lock_published(&self.published);
+        let live = &inner.state.messages;
+        let previous = published.messages(live);
+        if previous.len() == live.len()
+            && (matches!(*published, PublishedMessages::Live(_)) || matches_prefix(live, previous))
+        {
+            *published = PublishedMessages::Live(live.len());
+            return None;
+        }
+        Some(live.to_vec())
+    }
+}
+
+fn lock_published(published: &Mutex<PublishedMessages>) -> MutexGuard<'_, PublishedMessages> {
+    published
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn same_message(left: &AgentMessage, right: &AgentMessage) -> bool {
+    left.is_same_message(right)
+        || serde_json::to_value(left)
+            .is_ok_and(|left| serde_json::to_value(right).is_ok_and(|right| left == right))
+}
+
+fn matches_prefix(live: &[AgentMessage], prefix: &[AgentMessage]) -> bool {
+    live.get(..prefix.len()).is_some_and(|head| {
+        head.iter()
+            .zip(prefix)
+            .all(|(live, published)| same_message(live, published))
+    })
+}
+
+fn freeze_message(message: &mut AgentMessage) {
+    if let AgentMessage::Partial(partial) = message {
+        *message = Message::Assistant(Arc::new(partial.read(Clone::clone))).into();
+    }
+}
+
+impl Inner {
+    fn set_messages(&mut self, mut messages: Vec<AgentMessage>) {
+        if let Some(published) = self.published.upgrade() {
+            let mut published = lock_published(&published);
+            messages.iter_mut().for_each(freeze_message);
+            let previous = published.messages(&self.state.messages);
+            if matches_prefix(&messages, previous) {
+                *published = PublishedMessages::Live(previous.len());
+            } else if let PublishedMessages::Live(len) = *published {
+                let mut previous = std::mem::take(&mut self.state.messages);
+                previous.truncate(len);
+                *published = PublishedMessages::Preserved(previous);
+            }
+        }
+        self.state.messages = messages;
+    }
 }
 
 #[derive(Default)]
@@ -187,6 +308,7 @@ impl Agent {
         };
         Ok(Self(Arc::new(Mutex::new(Inner {
             state,
+            published: Weak::new(),
             model_selected: initial.model.is_some(),
             stream,
             steering: Queue {
@@ -229,6 +351,15 @@ impl Agent {
         inner.model_selected = true;
     }
 
+    pub fn replace_selected_model(&self, expected: &Arc<Model>, model: Arc<Model>) -> bool {
+        let mut inner = self.inner();
+        if !inner.model_selected || !Arc::ptr_eq(&inner.state.model, expected) {
+            return false;
+        }
+        inner.state.model = model;
+        true
+    }
+
     pub fn set_thinking_level(&self, level: ThinkingLevel) {
         self.inner().state.thinking_level = level;
     }
@@ -237,25 +368,56 @@ impl Agent {
         self.inner().state.tools = tools;
     }
 
-    pub fn set_messages(&self, messages: Vec<AgentMessage>) {
-        self.inner().state.messages = messages;
+    pub fn message_count(&self) -> usize {
+        self.inner().state.messages.len()
     }
 
-    pub fn replace_message(&self, target: &AgentMessage, replacement: AgentMessage) -> bool {
+    pub fn messages(&self) -> Vec<AgentMessage> {
+        self.inner().state.messages.clone()
+    }
+
+    pub fn thinking_level(&self) -> ThinkingLevel {
+        self.inner().state.thinking_level
+    }
+
+    pub fn start_published_history(&self) -> PublishedHistory {
         let mut inner = self.inner();
-        match inner
+        inner.state.messages.iter_mut().for_each(freeze_message);
+        let published = Arc::new(Mutex::new(PublishedMessages::Live(
+            inner.state.messages.len(),
+        )));
+        inner.published = Arc::downgrade(&published);
+        PublishedHistory {
+            agent: self.clone(),
+            published,
+        }
+    }
+
+    pub fn set_messages(&self, messages: Vec<AgentMessage>) {
+        self.inner().set_messages(messages);
+    }
+
+    pub fn replace_message(&self, target: &AgentMessage, mut replacement: AgentMessage) -> bool {
+        let mut inner = self.inner();
+        let Some(index) = inner
             .state
             .messages
-            .iter_mut()
-            .rev()
-            .find(|message| message.is_same_message(target))
-        {
-            Some(slot) => {
-                *slot = replacement;
-                true
+            .iter()
+            .rposition(|message| message.is_same_message(target))
+        else {
+            return false;
+        };
+        if let Some(published) = inner.published.upgrade() {
+            let mut published = lock_published(&published);
+            if let PublishedMessages::Live(len) = *published
+                && index < len
+            {
+                *published = PublishedMessages::Preserved(inner.state.messages[..len].to_vec());
             }
-            None => false,
+            freeze_message(&mut replacement);
         }
+        inner.state.messages[index] = replacement;
+        true
     }
 
     pub fn stream_fn(&self) -> StreamFn {
@@ -385,10 +547,11 @@ impl Agent {
                 "Agent is already processing. Wait for completion before resetting.",
             ));
         }
-        inner.state.messages = replay_system(&inner.state.messages)
+        let messages = replay_system(&inner.state.messages)
             .into_iter()
             .map(|message| Message::System(message).into())
             .collect();
+        inner.set_messages(messages);
         inner.state.is_streaming = false;
         inner.state.streaming_message = None;
         inner.state.pending_tool_calls.clear();
@@ -600,17 +763,22 @@ impl Agent {
         .await
     }
 
-    async fn process(&self, event: AgentEvent) -> Result<(), StreamError> {
+    async fn process(&self, mut event: AgentEvent) -> Result<(), StreamError> {
         let signal = {
             let mut inner = self.inner();
-            let state = &mut inner.state;
-            match &event {
+            let Inner {
+                state, published, ..
+            } = &mut *inner;
+            match &mut event {
                 AgentEvent::MessageStart { message }
                 | AgentEvent::MessageUpdate { message, .. } => {
                     state.streaming_message = Some(message.clone());
                 }
                 AgentEvent::MessageEnd { message } => {
                     state.streaming_message = None;
+                    if published.strong_count() != 0 {
+                        freeze_message(message);
+                    }
                     state.messages.push(message.clone());
                 }
                 AgentEvent::ToolExecutionStart { tool_call_id, .. } => {
@@ -686,6 +854,7 @@ fn prompt_messages(input: PromptInput) -> Vec<AgentMessage> {
                 Message::User(Arc::new(UserMessage {
                     content: Content::Blocks(content),
                     timestamp: now_ms(),
+                    host_context: false,
                 }))
                 .into(),
             ]

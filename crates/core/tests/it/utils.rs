@@ -18,7 +18,7 @@ mod powershell_config;
 mod product_user_agent;
 mod shell_kill_process_tree;
 mod shell_path_exists;
-mod shell_support;
+pub(crate) mod shell_support;
 mod syntax_highlight;
 mod terminal_input;
 mod terminal_question;

@@ -245,13 +245,13 @@ fn load_skill_from_file(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FileReadTool {
+pub enum FileReadTool<'a> {
     Read,
-    Bash,
+    PosixShell(&'a str),
     Indirect,
 }
 
-pub fn format_skills_for_prompt(skills: &[Skill], file_read_tool: FileReadTool) -> String {
+pub fn format_skills_for_prompt(skills: &[Skill], file_read_tool: FileReadTool<'_>) -> String {
     let visible: Vec<_> = skills
         .iter()
         .filter(|skill| !skill.disable_model_invocation)
@@ -263,16 +263,15 @@ pub fn format_skills_for_prompt(skills: &[Skill], file_read_tool: FileReadTool) 
         "\n\nThe following skills provide specialized instructions for specific tasks.".to_owned(),
         match file_read_tool {
             FileReadTool::Read => {
-                "Use the read tool to load a skill's file when the task matches its description."
+                "Use the read tool to load a skill's file when the task matches its description.".to_owned()
             }
-            FileReadTool::Bash => {
-                "Use bash to load a skill's file when the task matches its description."
+            FileReadTool::PosixShell(name) => {
+                format!("Use {name} to load a skill's file when the task matches its description.")
             }
             FileReadTool::Indirect => {
-                "Load a skill's file when the task matches its description."
+                "Load a skill's file when the task matches its description.".to_owned()
             }
-        }
-        .to_owned(),
+        },
         "Resolve relative paths against the skill's directory (parent of SKILL.md). Use absolute paths in tool calls.".to_owned(),
         String::new(),
         "<available_skills>".to_owned(),

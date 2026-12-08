@@ -168,14 +168,7 @@ impl<'a> ModelRegistry<'a> {
             {
                 Err(format!("No API key found for \"{}\"", model.provider))
             }
-            Err(error) => {
-                let message = request_error_message(&error);
-                Err(if message == "authHeader requires a resolved API key" {
-                    format!("No API key found for \"{}\"", model.provider)
-                } else {
-                    message
-                })
-            }
+            Err(error) => Err(request_error_message(&error)),
         }
     }
 

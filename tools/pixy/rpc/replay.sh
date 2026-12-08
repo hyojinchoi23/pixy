@@ -3,7 +3,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
 driver=(node "$root/tools/pixy/rpc/driver.mjs")
-recordings="$root/rust/rpc-cases"
+recordings="$root/tests/pi-parity/rpc-cases"
 mode="${1:-}"
 
 case "$mode" in

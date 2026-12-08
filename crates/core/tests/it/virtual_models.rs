@@ -547,6 +547,7 @@ fn user_context(text: &str) -> TranscriptContext {
         messages: vec![Message::User(Arc::new(UserMessage {
             content: pixy_ai::types::Content::Text(text.into()),
             timestamp: 1,
+            host_context: false,
         }))],
     }
 }

@@ -639,7 +639,11 @@ async fn setup<'a>(exposure: impl Into<Option<&'a str>>, options: SetupOptions) 
         excluded_tool_names: options.excluded_tool_names.clone(),
         session_manager: options.session_manager.clone(),
         extension_factories,
-        settings: options.settings,
+        settings: Some(
+            options
+                .settings
+                .unwrap_or_else(|| settings(json!({"toolMode": "codemode"}))),
+        ),
         ..Default::default()
     })
     .await;
@@ -779,6 +783,117 @@ fn contains_all(actual: &[String], expected: &[&str]) {
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn mcp_servers_section_uses_bash_only_when_shell_mode_has_the_bridge() {
+    let script_section = concat!(
+        "MCP servers whose tools are not declared to you. ",
+        "Call the tools of `codemode` servers from codemode scripts.\n",
+        "- mcp__docs (codemode): Search the docs."
+    );
+    for (mode, tools, experimental, expected) in [
+        (
+            "shell",
+            &["bash"][..],
+            json!({}),
+            concat!(
+                "MCP servers whose tools are not declared to you. ",
+                "Call their tools from bash with the mcp command described in the bash tool.\n",
+                "- docs: Search the docs."
+            ),
+        ),
+        (
+            "shell",
+            &["powershell"],
+            json!({}),
+            concat!(
+                "MCP servers whose tools are not declared to you. ",
+                "Call their tools from powershell with the mcp command described in the powershell tool.\n",
+                "- docs: Search the docs."
+            ),
+        ),
+        ("shell", &["read"], json!({}), script_section),
+        (
+            "shell",
+            &["bash"],
+            json!({"bash": {"commands": false}}),
+            script_section,
+        ),
+        ("codemode", &["codemode"], json!({}), script_section),
+        (
+            "direct",
+            &["bash"],
+            json!({"bash": {"commands": true}}),
+            script_section,
+        ),
+    ] {
+        let mcp = setup(
+            "codemode",
+            SetupOptions {
+                allowed_tool_names: Some(strings(tools)),
+                settings: Some(settings(
+                    json!({"toolMode": mode, "experimental": experimental}),
+                )),
+                description: Some("Search the docs.\nSecond line.".to_owned()),
+                ..Default::default()
+            },
+        )
+        .await;
+        mcp.harness.set_responses(vec![text("done")]);
+        prompt(&mcp.harness, "go").await;
+        let expected = format!("<mcp_servers>\n{expected}\n</mcp_servers>");
+        assert_eq!(
+            servers_section(&mcp.harness).as_deref(),
+            Some(expected.as_str()),
+            "{mode} {tools:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn bash_commands_keep_tool_guidance_without_repeating_mcp_server_names() {
+    let mcp = setup(
+        "codemode",
+        SetupOptions {
+            allowed_tool_names: Some(strings(&["bash"])),
+            settings: Some(
+                serde_json::from_value(json!({
+                    "toolMode": "direct",
+                    "experimental": {"bash": {"commands": true}},
+                }))
+                .unwrap(),
+            ),
+            ..Default::default()
+        },
+    )
+    .await;
+    mcp.harness.set_responses(vec![text("done")]);
+    prompt(&mcp.harness, "go").await;
+    assert_eq!(declared_tool_names(&mcp.harness), ["bash"]);
+    let description = system_messages(&mcp.harness)
+        .into_iter()
+        .flat_map(|message| {
+            message["toolsAdded"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .find(|tool| tool["name"] == "bash")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(description.contains("pixy tool --list"));
+    assert!(!description.contains("MCP servers:"));
+    assert!(
+        !mcp.notifications
+            .lock()
+            .iter()
+            .any(|message| message.contains("neither is active"))
+    );
+}
+
 #[tokio::test]
 async fn keeps_mcp_tools_when_tools_names_no_mcp_tool() {
     for exposure in ["codemode", "deferred"] {
@@ -867,7 +982,11 @@ async fn mcp_auto_enables_codemode_unless_an_explicit_tools_list_excludes_it() {
     let environment = SessionEnvironment::new("/", "/", |_| None);
     for (args, config, declared) in [
         (&[][..], json!({"toolMode": "codemode"}), &["codemode"][..]),
-        (&[][..], json!({"defaultTools": direct}), &["codemode"][..]),
+        (
+            &[][..],
+            json!({"toolMode": "codemode", "defaultTools": direct}),
+            &["codemode"][..],
+        ),
         (
             &[],
             json!({"toolMode": "direct"}),
@@ -957,6 +1076,29 @@ async fn mcp_auto_enables_codemode_unless_an_explicit_tools_list_excludes_it() {
             assert!(!results[1].is_error, "{}", result_text(&results[1]));
             assert_eq!(*mcp.calls.lock(), [r#"search:{"query":"pixy"}"#]);
         }
+    }
+}
+
+#[tokio::test]
+async fn shell_tool_mode_keeps_mcp_tools_out_of_the_model_loadout() {
+    for config in [
+        json!({"toolMode": "shell"}),
+        json!({"toolMode": "shell", "experimental": {"bash": {"commands": false}}}),
+    ] {
+        let mcp = setup(
+            "codemode",
+            SetupOptions {
+                built_in_tools: Some(strings(&["bash"])),
+                settings: Some(settings(config)),
+                tool_exposure: Some(json!({"fail": "direct", "shot": "deferred"})),
+                ..Default::default()
+            },
+        )
+        .await;
+        mcp.harness.set_responses(vec![text("done")]);
+        prompt(&mcp.harness, "go").await;
+        assert_eq!(mcp.harness.session.get_active_tool_names(), ["bash"]);
+        assert_eq!(mcp.harness.session.get_callable_tool_names(), ["bash"]);
     }
 }
 
@@ -1700,6 +1842,7 @@ async fn setup_slow(config: SlowConfig, delay: Delay, startup_wait_ms: Option<u6
     let harness = create_harness(HarnessOptions {
         initial_active_tool_names: Some(Vec::new()),
         extension_factories: vec![factory(codemode), factory(search), factory(mcp)],
+        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;
@@ -2173,6 +2316,7 @@ async fn setup_plugins(
     let harness = create_harness(HarnessOptions {
         initial_active_tool_names: Some(Vec::new()),
         extension_factories,
+        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;
@@ -2360,6 +2504,7 @@ async fn setup_resumable(
         session_manager,
         extension_factories,
         uses_default_tools: true,
+        settings: Some(settings(json!({"toolMode": "codemode"}))),
         ..Default::default()
     })
     .await;

@@ -235,6 +235,7 @@ async fn keeps_explicit_and_extension_activated_tools_across_mode_reload() {
 #[tokio::test]
 async fn activates_only_tools_newly_added_to_default_tools() {
     let setup = setup();
+    write_settings(&setup, json!({"toolMode": "codemode"}));
     let session = file_session(&setup, ToolOptions::default()).await;
     assert_eq!(
         session.get_active_tool_names(),
@@ -244,7 +245,10 @@ async fn activates_only_tools_newly_added_to_default_tools() {
         "read", "edit", "write", "grep", "find", "webfetch",
     ]));
 
-    write_settings(&setup, json!({"defaultTools": ["+inactive_tool", "+ls"]}));
+    write_settings(
+        &setup,
+        json!({"toolMode": "codemode", "defaultTools": ["+inactive_tool", "+ls"]}),
+    );
     session.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(session.get_active_tool_names()),
@@ -260,7 +264,10 @@ async fn activates_only_tools_newly_added_to_default_tools() {
         ])
     );
 
-    write_settings(&setup, json!({"defaultTools": ["-read"]}));
+    write_settings(
+        &setup,
+        json!({"toolMode": "codemode", "defaultTools": ["-read"]}),
+    );
     session.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(session.get_active_tool_names()),
@@ -334,7 +341,7 @@ async fn keeps_explicit_tool_options_on_reload() {
     assert!(builtinless.get_active_tool_names().is_empty());
     builtinless.dispose();
 
-    write_settings(&setup, json!({}));
+    write_settings(&setup, json!({"toolMode": "codemode"}));
     let excluded = file_session(
         &setup,
         ToolOptions {
@@ -343,7 +350,10 @@ async fn keeps_explicit_tool_options_on_reload() {
         },
     )
     .await;
-    write_settings(&setup, json!({"defaultTools": ["+grep", "+inactive_tool"]}));
+    write_settings(
+        &setup,
+        json!({"toolMode": "codemode", "defaultTools": ["+grep", "+inactive_tool"]}),
+    );
     excluded.reload(ReloadOptions::default()).await.unwrap();
     assert_eq!(
         sorted(excluded.get_active_tool_names()),
@@ -593,18 +603,11 @@ async fn uses_the_default_tools_when_the_transcript_records_no_loadout() {
     let manager = new_manager(&setup);
     append_user(&manager, "hi");
     let session = resume(&setup, manager, ToolOptions::default()).await;
-    assert_eq!(
-        sorted(session.get_active_tool_names()),
-        strings(&[
-            "active_tool",
-            "bash",
-            "edit",
-            "find",
-            "grep",
-            "read",
-            "webfetch",
-            "write"
-        ])
+    let tools = sorted(session.get_active_tool_names());
+    assert!(
+        matches!(tools.as_slice(), [extension, shell]
+        if extension == "active_tool" && (shell == "bash" || cfg!(windows) && shell == "powershell")),
+        "{tools:?}"
     );
     session.dispose();
 }
@@ -617,7 +620,7 @@ async fn default_tools_session(
 ) -> AgentSession {
     let settings = Arc::new(Mutex::new(SettingsManager::in_memory(
         &setup.environment,
-        json!({"defaultTools": default_tools})
+        json!({"toolMode": "codemode", "defaultTools": default_tools})
             .as_object()
             .unwrap()
             .clone(),

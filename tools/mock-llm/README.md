@@ -55,6 +55,6 @@ tools/pixy/with-mock.sh tools/pixy/rpc/replay.sh record
 tools/pixy/with-mock.sh tools/pixy/rpc/replay.sh check -- /path/to/pixy
 ```
 
-`record`는 원본 번들로 사례를 두 번씩 실행하고, 두 기록이 모두 일치하면 `rust/rpc-cases`에 쓴다. `check`는 빌드의 기록을 저장본과 바이트 단위로 대조한다.
+`record`는 원본 번들로 사례를 두 번씩 실행하고, 두 기록이 모두 일치하면 `tests/pi-parity/rpc-cases`에 쓴다. `check`는 빌드의 기록을 저장본과 바이트 단위로 대조한다.
 
 개별 사례는 `node tools/pixy/rpc/driver.mjs --scenario <파일> --out <파일> -- <실행 명령...>`으로 실행한다. `files` 경로는 임시 사례 폴더를 기준으로 하며 자식 프로세스는 그 안의 `work`에서 실행한다. `waitFor`는 이전 `waitFor`가 소비한 줄 이후에서 조건에 맞는 다음 줄을 찾는다. `match`와 `saveAs`에는 `data.messages.0.entryId`처럼 배열 인덱스를 포함한 점 경로를 쓴다. 전체 실행의 `timeoutMs`는 기본 60초이며 각 단계는 남은 시간 안에 끝나야 한다.

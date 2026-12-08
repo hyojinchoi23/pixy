@@ -1,15 +1,18 @@
 mod bash;
+pub(crate) mod bash_commands;
 mod bind;
 mod compaction;
 mod convert;
 mod events;
 mod hooks;
+mod meter;
 mod model;
 mod nested;
 mod reload;
 mod retry;
 mod run;
 mod session;
+pub(crate) mod shell_tasks;
 mod tools;
 mod tree;
 mod types;

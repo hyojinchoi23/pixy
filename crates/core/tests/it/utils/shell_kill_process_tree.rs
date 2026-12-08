@@ -34,7 +34,7 @@ fn still_kills_the_group_when_stopping_fails() {
 }
 
 #[test]
-fn falls_back_to_killing_the_shell_when_the_group_kill_fails() {
+fn never_signals_the_bare_pid_when_the_group_kill_fails() {
     let control = FakeControl::new(|call| matches!(call, Call::Group(_, KillSignal::Kill)));
     kill_process_tree(1234, HostPlatform::Darwin, &environment(&[]), &control);
     assert_eq!(
@@ -42,13 +42,12 @@ fn falls_back_to_killing_the_shell_when_the_group_kill_fails() {
         [
             Call::Group(1234, KillSignal::Stop),
             Call::Group(1234, KillSignal::Kill),
-            Call::Process(1234, KillSignal::Kill),
         ]
     );
 }
 
 #[test]
-fn tolerates_failure_of_both_group_signals_and_the_fallback() {
+fn tolerates_failure_of_both_group_signals() {
     let control = FakeControl::new(|_| true);
     kill_process_tree(1234, HostPlatform::Darwin, &environment(&[]), &control);
     assert_eq!(
@@ -56,7 +55,6 @@ fn tolerates_failure_of_both_group_signals_and_the_fallback() {
         [
             Call::Group(1234, KillSignal::Stop),
             Call::Group(1234, KillSignal::Kill),
-            Call::Process(1234, KillSignal::Kill),
         ]
     );
 }

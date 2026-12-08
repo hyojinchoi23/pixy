@@ -28,9 +28,10 @@ impl TuiMode {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToolMode {
-    #[default]
     Codemode,
     Direct,
+    #[default]
+    Shell,
 }
 
 impl ToolMode {
@@ -38,6 +39,7 @@ impl ToolMode {
         match value.as_str()? {
             "codemode" => Some(Self::Codemode),
             "direct" => Some(Self::Direct),
+            "shell" => Some(Self::Shell),
             _ => None,
         }
     }
@@ -48,6 +50,31 @@ impl ToolMode {
             .and_then(Self::parse)
             .unwrap_or(super::settings_defaults::TOOL_MODE)
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BashOutputShape {
+    #[default]
+    Tail,
+    HeadTail,
+    Middle,
+}
+
+impl BashOutputShape {
+    pub(crate) fn from_settings(settings: &Value) -> Self {
+        match settings.get("outputShape").and_then(Value::as_str) {
+            Some("headTail") => Self::HeadTail,
+            Some("middle") => Self::Middle,
+            _ => Self::Tail,
+        }
+    }
+}
+
+pub(crate) fn bash_commands_note(settings: &Value) -> Option<&str> {
+    settings
+        .get("commandsNote")
+        .and_then(Value::as_str)
+        .filter(|note| !note.is_empty())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1,3 +1,9 @@
+#[cfg(windows)]
+use std::{
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    ptr::{null, null_mut},
+};
+
 use std::{
     io,
     path::{Path, PathBuf},
@@ -9,6 +15,26 @@ use std::{
 use pixy_identity::{
     ENV_BASH_COMMAND, EnvKey, SHELL_COMMAND_ERROR_PREFIX,
     product_env::{ChildMetadata, serialize_child_env},
+};
+
+#[cfg(windows)]
+use windows_sys::Win32::{
+    Foundation::{ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE},
+    System::{
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+        },
+        JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+            JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+            TerminateJobObject,
+        },
+        Threading::{
+            CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
+        },
+    },
 };
 
 use super::{platform::HostPlatform, win32_path};
@@ -216,6 +242,17 @@ fn find_executable_on_path(context: &ShellContext<'_>, executable: &str) -> Opti
         if result.status == Some(0)
             && let Some(stdout) = result.stdout.as_deref().filter(|stdout| !stdout.is_empty())
         {
+            if executable == "bash.exe" {
+                return stdout
+                    .lines()
+                    .map(super::text::trim_js)
+                    .find(|path| {
+                        !path.is_empty()
+                            && !is_legacy_wsl_bash_path(context, path)
+                            && context.probe.path_exists(path)
+                    })
+                    .map(str::to_owned);
+            }
             let first_match = first_line(stdout);
             if !first_match.is_empty() && context.probe.path_exists(first_match) {
                 return Some(first_match.to_owned());
@@ -396,6 +433,28 @@ pub fn get_shell_env(context: &ShellContext<'_>) -> io::Result<Vec<(String, Stri
     Ok(vec![(path_key, updated)])
 }
 
+#[cfg(windows)]
+pub(crate) fn oem_output_encoding() -> Option<&'static encoding_rs::Encoding> {
+    use windows_sys::Win32::Globalization::GetOEMCP;
+
+    // SAFETY: GetOEMCP takes no arguments and has no caller preconditions.
+    let code_page = unsafe { GetOEMCP() };
+    match code_page {
+        866 => Some(encoding_rs::IBM866),
+        874 => Some(encoding_rs::WINDOWS_874),
+        932 => Some(encoding_rs::SHIFT_JIS),
+        936 => Some(encoding_rs::GBK),
+        949 => Some(encoding_rs::EUC_KR),
+        950 => Some(encoding_rs::BIG5),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn oem_output_encoding() -> Option<&'static encoding_rs::Encoding> {
+    None
+}
+
 /// Sanitize binary output for display/storage.
 ///
 /// Removes control characters (except tab, newline, carriage return) and the Unicode interlinear
@@ -413,6 +472,7 @@ pub fn sanitize_binary_output(text: &str) -> String {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KillSignal {
+    Probe,
     Stop,
     Terminate,
     Kill,
@@ -433,6 +493,7 @@ pub struct SystemProcessControl;
 #[cfg(unix)]
 fn send_signal(target: i32, signal: KillSignal) -> io::Result<()> {
     let signal = match signal {
+        KillSignal::Probe => 0,
         KillSignal::Stop => libc::SIGSTOP,
         KillSignal::Terminate => libc::SIGTERM,
         KillSignal::Kill => libc::SIGKILL,
@@ -536,16 +597,16 @@ impl DetachedChildTracker {
         environment: &SessionEnvironment,
         control: &dyn ProcessControl,
     ) {
-        let pids: Vec<u32> = std::mem::take(
-            &mut *self
-                .pids
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
+        let mut tracked = self
+            .pids
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let pids = std::mem::take(&mut *tracked);
         if pids.is_empty() {
             return;
         }
         if platform.is_windows() {
+            drop(tracked);
             let mut args = vec!["/F".to_owned(), "/T".to_owned()];
             for pid in &pids {
                 args.push("/PID".into());
@@ -560,6 +621,7 @@ impl DetachedChildTracker {
             for pid in pids {
                 kill_process_tree(pid, platform, environment, control);
             }
+            drop(tracked);
         }
     }
 }
@@ -593,7 +655,409 @@ pub fn kill_process_tree(
     if platform == HostPlatform::Darwin {
         let _ = control.signal_group(pid, KillSignal::Stop);
     }
+    let _ = control.signal_group(pid, KillSignal::Kill);
+}
+
+#[cfg(unix)]
+pub(crate) async fn wait_for_unreaped_child(pid: u32) -> io::Result<()> {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut exits = signal(SignalKind::child())?;
+    loop {
+        match child_has_exited(pid) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {
+                exits.recv().await;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn child_has_exited(pid: u32) -> io::Result<bool> {
+    let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
+    // SAFETY: waitid(2) writes one siginfo_t into `info`, read only after it succeeds.
+    unsafe {
+        let result = libc::waitid(
+            libc::P_PID,
+            pid,
+            info.as_mut_ptr(),
+            libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+        );
+        if result == 0 {
+            Ok(info.assume_init().si_pid() != 0)
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+}
+
+#[cfg(unix)]
+pub(crate) async fn wait_for_shell_group(pid: u32) -> io::Result<()> {
+    wait_for_group_members(move || query_shell_group(pid)).await
+}
+
+#[cfg(unix)]
+async fn wait_for_group_members<F>(mut query: impl FnMut() -> F) -> io::Result<()>
+where
+    F: Future<Output = io::Result<usize>>,
+{
+    const GROUP_POLL_INTERVAL: Duration = Duration::from_millis(100);
+    loop {
+        if query().await? == 0 && query().await? == 0 {
+            return Ok(());
+        }
+        tokio::time::sleep(GROUP_POLL_INTERVAL).await;
+    }
+}
+
+#[cfg(all(test, unix))]
+#[tokio::test(start_paused = true)]
+async fn shell_group_wait_confirms_a_transient_empty_count() {
+    let mut counts = [0, 1, 0, 0].into_iter();
+    wait_for_group_members(|| std::future::ready(Ok(counts.next().unwrap())))
+        .await
+        .unwrap();
+    assert_eq!(counts.next(), None);
+}
+
+#[cfg(unix)]
+pub(crate) async fn stop_shell_leftovers(pid: u32, control: &dyn ProcessControl) -> Option<usize> {
+    tokio::time::sleep(super::child_process::EXIT_STDIO_GRACE).await;
+    let _ = control.signal_group(pid, KillSignal::Stop);
+    let count = query_shell_group(pid).await.ok();
     if control.signal_group(pid, KillSignal::Kill).is_err() {
-        let _ = control.signal_process(pid, KillSignal::Kill);
+        return Some(0);
+    }
+    count
+}
+
+#[cfg(unix)]
+async fn query_shell_group(pid: u32) -> io::Result<usize> {
+    tokio::task::spawn_blocking(move || shell_group_members(pid)).await?
+}
+
+#[cfg(target_os = "macos")]
+fn shell_group_members(pid: u32) -> io::Result<usize> {
+    let group = signalable_pid(pid)?;
+    let mut pids = vec![0; 32];
+    loop {
+        let size =
+            i32::try_from(pids.len() * size_of::<libc::pid_t>()).map_err(io::Error::other)?;
+        // SAFETY: the pointer and `size` describe the same live `pids` buffer.
+        let count = unsafe { libc::proc_listpgrppids(group, pids.as_mut_ptr().cast(), size) };
+        let count = usize::try_from(count).map_err(|_| io::Error::last_os_error())?;
+        if count < pids.len() {
+            pids.truncate(count);
+            break;
+        }
+        pids.resize(pids.len() * 2, 0);
+    }
+    Ok(pids
+        .into_iter()
+        .filter(|&member| {
+            if member == group {
+                return false;
+            }
+            let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+            let size = size_of::<libc::proc_bsdinfo>() as i32;
+            // SAFETY: `info` holds `size` bytes and is read only after a full write.
+            unsafe {
+                let read = libc::proc_pidinfo(
+                    member,
+                    libc::PROC_PIDTBSDINFO,
+                    0,
+                    info.as_mut_ptr().cast(),
+                    size,
+                );
+                if read != size {
+                    return false;
+                }
+                let info = info.assume_init();
+                info.pbi_pgid == pid && info.pbi_status != libc::SZOMB
+            }
+        })
+        .count())
+}
+
+#[cfg(target_os = "linux")]
+fn shell_group_members(pid: u32) -> io::Result<usize> {
+    let group = pid.to_string();
+    let mut count = 0;
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.as_encoded_bytes();
+        if !name.iter().all(u8::is_ascii_digit) || name == group.as_bytes() {
+            continue;
+        }
+        let stat = match std::fs::read(entry.path().join("stat")) {
+            Ok(stat) => stat,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                continue;
+            }
+            Err(error) if error.raw_os_error() == Some(libc::ESRCH) => continue,
+            Err(error) => return Err(error),
+        };
+        let Some(comm_end) = stat.iter().rposition(|&byte| byte == b')') else {
+            continue;
+        };
+        let mut fields = stat[comm_end + 1..]
+            .split(|byte| byte.is_ascii_whitespace())
+            .filter(|field| !field.is_empty());
+        if let Some(state) = fields.next()
+            && state != b"Z"
+            && state != b"X"
+            && fields.nth(1) == Some(group.as_bytes())
+        {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+fn shell_group_members(_pid: u32) -> io::Result<usize> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(windows)]
+pub(crate) struct ShellJob(OwnedHandle);
+
+#[cfg(windows)]
+impl ShellJob {
+    pub(crate) fn spawn(
+        command: &mut tokio::process::Command,
+    ) -> io::Result<(tokio::process::Child, Self)> {
+        let job = Self::new()?;
+        let mut child = command
+            .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
+            .kill_on_drop(true)
+            .spawn()?;
+        if let Err(error) = job.assign_and_resume(&child) {
+            let _ = child.start_kill();
+            return Err(error);
+        }
+        Ok((child, job))
+    }
+
+    fn assign_and_resume(&self, child: &tokio::process::Child) -> io::Result<()> {
+        let (process, pid) = child
+            .raw_handle()
+            .zip(child.id())
+            .ok_or_else(|| io::Error::other("Shell process handle is unavailable"))?;
+        // SAFETY: The job and child own these handles for the duration of the call.
+        if unsafe { AssignProcessToJobObject(self.0.as_raw_handle(), process) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        for thread in open_shell_threads(pid)? {
+            // SAFETY: The owned thread handle is live and was opened with THREAD_SUSPEND_RESUME.
+            match unsafe { ResumeThread(thread.as_raw_handle()) } {
+                0 | 1 => (),
+                u32::MAX => return Err(io::Error::last_os_error()),
+                _ => return Err(io::Error::other("Shell thread remains suspended")),
+            }
+        }
+        Ok(())
+    }
+
+    fn new() -> io::Result<Self> {
+        // SAFETY: Null pointers request an unnamed job with a non-inheritable handle.
+        let handle = unsafe { CreateJobObjectW(null(), null()) };
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: CreateJobObjectW returned a new handle owned by this caller.
+        let job = Self(unsafe { OwnedHandle::from_raw_handle(handle) });
+        job.set_limits(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK)?;
+        Ok(job)
+    }
+
+    pub(crate) fn preserve_leftovers(self) -> io::Result<()> {
+        self.set_limits(JOB_OBJECT_LIMIT_BREAKAWAY_OK)
+    }
+
+    fn set_limits(&self, flags: u32) -> io::Result<()> {
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = flags;
+        // SAFETY: The job handle is live and the buffer matches the information class.
+        let ok = unsafe {
+            SetInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn active_processes(&self) -> io::Result<usize> {
+        let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: The job handle is live and the writable buffer matches the information class.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&raw mut accounting).cast(),
+                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(accounting.ActiveProcesses as usize)
+    }
+
+    fn terminate(&self) -> io::Result<()> {
+        // SAFETY: The job handle is live and the exit code is passed by value.
+        if unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn open_shell_threads(pid: u32) -> io::Result<Vec<OwnedHandle>> {
+    const ENTRY_SIZE: u32 = size_of::<THREADENTRY32>() as u32;
+    const OWNER_PID_END: u32 =
+        (std::mem::offset_of!(THREADENTRY32, th32OwnerProcessID) + size_of::<u32>()) as u32;
+
+    // SAFETY: TH32CS_SNAPTHREAD requests a system-wide thread snapshot and ignores the PID.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: The successful snapshot call returned a new handle owned by this caller.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
+    let mut entry = THREADENTRY32 {
+        dwSize: ENTRY_SIZE,
+        ..Default::default()
+    };
+    // SAFETY: The snapshot is live and entry is writable with its size initialized.
+    if unsafe { Thread32First(snapshot.as_raw_handle(), &raw mut entry) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let mut threads = Vec::new();
+    loop {
+        if entry.dwSize >= OWNER_PID_END && entry.th32OwnerProcessID == pid {
+            // SAFETY: The thread ID is passed by value and the handle will not be inherited.
+            let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+            if thread.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: OpenThread returned a new handle owned by this caller.
+            threads.push(unsafe { OwnedHandle::from_raw_handle(thread) });
+        }
+        entry.dwSize = ENTRY_SIZE;
+        // SAFETY: The snapshot is live and entry is writable with its size initialized.
+        if unsafe { Thread32Next(snapshot.as_raw_handle(), &raw mut entry) } == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_NO_MORE_FILES as i32) {
+                return Err(error);
+            }
+            break;
+        }
+    }
+    if threads.is_empty() {
+        return Err(io::Error::other("Shell thread was not found"));
+    }
+    Ok(threads)
+}
+
+#[cfg(windows)]
+pub(crate) fn stop_shell_leftovers(job: &ShellJob) -> Option<usize> {
+    let active = job.active_processes().ok()?;
+    if active > 0 {
+        job.terminate().ok()?;
+    }
+    Some(active)
+}
+
+#[cfg(all(test, windows))]
+mod job_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn shell_job_contains_the_child_started_at_shell_startup() {
+        let mut command = tokio::process::Command::new("cmd.exe");
+        command.args([
+            "/D",
+            "/C",
+            "start",
+            "/B",
+            "ping.exe",
+            "-n",
+            "3",
+            "127.0.0.1",
+        ]);
+        let (mut child, job) = ShellJob::spawn(&mut command).unwrap();
+        assert!(child.wait().await.unwrap().success());
+        assert_eq!(job.active_processes().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn shell_job_permits_explicit_breakaway() {
+        use std::os::windows::process::CommandExt;
+        use tokio::io::AsyncWriteExt;
+        use windows_sys::Win32::System::Threading::CREATE_BREAKAWAY_FROM_JOB;
+
+        const PROBE: &str = "pixy-breakaway-child-probe";
+        const STARTED: &str = "breakaway process started";
+        if std::env::args().any(|argument| argument == PROBE) {
+            let mut ready = String::new();
+            std::io::stdin().read_line(&mut ready).unwrap();
+            assert_eq!(ready, "go\n");
+            let status = Command::new("cmd.exe")
+                .args(["/D", "/C", "exit", "0"])
+                .creation_flags(CREATE_BREAKAWAY_FROM_JOB)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            println!("{STARTED}");
+            return;
+        }
+
+        let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
+        let (_, module) = module_path!().split_once("::").unwrap();
+        command
+            .args([
+                "--exact",
+                &format!("{module}::shell_job_permits_explicit_breakaway"),
+                "--nocapture",
+                "--skip",
+                PROBE,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let (mut child, _job) = ShellJob::spawn(&mut command).unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"go\n")
+            .await
+            .unwrap();
+        let output = child.wait_with_output().await.unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains(STARTED));
     }
 }

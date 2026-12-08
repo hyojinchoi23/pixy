@@ -51,6 +51,13 @@ fn trim_js_end(text: &str) -> &str {
 }
 
 pub fn render_servers_section(servers: &[McpServerListing]) -> Option<String> {
+    render_servers_section_with_shell(servers, None)
+}
+
+pub(super) fn render_servers_section_with_shell(
+    servers: &[McpServerListing],
+    via_shell: Option<&str>,
+) -> Option<String> {
     let mut listed: Vec<&McpServerListing> = servers
         .iter()
         .filter(|server| {
@@ -72,11 +79,19 @@ pub fn render_servers_section(servers: &[McpServerListing]) -> Option<String> {
             }
         })
         .collect();
-    let intro = serves_intro(&reaches);
+    let intro = match via_shell {
+        Some(shell) => format!(
+            "MCP servers whose tools are not declared to you. Call their tools from {shell} with the mcp command described in the {shell} tool."
+        ),
+        None => serves_intro(&reaches),
+    };
     let heads: Vec<String> = listed
         .iter()
         .zip(&reaches)
         .map(|(server, reach)| {
+            if via_shell.is_some() {
+                return format!("- {}", server.entry.name);
+            }
             let reach = match reach {
                 ServerReach::Codemode => "codemode",
                 ServerReach::ToolSearch => "tool_search",
@@ -87,8 +102,13 @@ pub fn render_servers_section(servers: &[McpServerListing]) -> Option<String> {
     let omitted = |count: usize| -> Vec<String> {
         if count > 0 {
             vec![format!(
-                "- … {count} more server{}; find their tools with searchTools()",
-                if count == 1 { "" } else { "s" }
+                "- … {count} more server{}; find their tools with {}",
+                if count == 1 { "" } else { "s" },
+                if via_shell.is_some() {
+                    "mcp list"
+                } else {
+                    "searchTools()"
+                },
             )]
         } else {
             Vec::new()

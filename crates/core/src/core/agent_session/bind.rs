@@ -15,8 +15,9 @@ use crate::core::{
         RegisteredTool, ResourcesDiscoverEvent, SendMessageOptions, SendUserMessageOptions,
         SessionStartEvent, SlashCommandInfo, UnregisterProvider, UnregisterVirtualModel,
     },
+    model_config::ConfiguredModel,
     model_registry::ModelRegistry,
-    model_runtime::{SharedRefreshOptions, VirtualRoute, refresh_shared},
+    model_runtime::{SharedRefreshOptions, VirtualRoute, refresh_shared_with_notification},
     package_manager::PathMetadata,
     resource_loader::ResourceExtensionPaths,
     source_info::{SourceOrigin, SourceScope, is_synthetic_path},
@@ -50,12 +51,25 @@ fn check_provisional_providers(inner: &Arc<Inner>) {
         return;
     }
     let runtime = inner.model_runtime.clone();
+    let session = Arc::downgrade(inner);
     spawn_detached(async move {
-        refresh_shared(
+        refresh_shared_with_notification(
             &runtime,
             SharedRefreshOptions {
                 providers: Some(providers),
                 ..Default::default()
+            },
+            move |runtime| {
+                let previous = session.upgrade().and_then(|inner| {
+                    let current = inner.current_model()?;
+                    runtime.get_model(&current.provider, &current.id)
+                });
+                let session = session.clone();
+                move || {
+                    if let Some(inner) = session.upgrade() {
+                        inner.apply_registry_model_update(previous.as_ref());
+                    }
+                }
             },
         )
         .await;
@@ -63,7 +77,19 @@ fn check_provisional_providers(inner: &Arc<Inner>) {
 }
 
 impl Inner {
+    pub(super) fn publish_model_change(self: &Arc<Self>) {
+        let listener = self.state.lock().model_change_listener.clone();
+        if let Some(listener) = listener {
+            listener(&AgentSession::from_inner(self.clone()));
+        }
+    }
+
     pub(super) async fn bind_extensions(self: &Arc<Self>, bindings: ExtensionBindings) {
+        self.install_extension_bindings(bindings);
+        self.start_bound_extensions().await;
+    }
+
+    pub(super) fn install_extension_bindings(self: &Arc<Self>, bindings: ExtensionBindings) {
         {
             let mut state = self.state.lock();
             if let Some(ui) = bindings.ui_context {
@@ -84,9 +110,15 @@ impl Inner {
             if let Some(listener) = bindings.on_error {
                 state.extension_error_listener = Some(listener);
             }
+            if let Some(listener) = bindings.on_model_changed {
+                state.model_change_listener = Some(listener);
+            }
             state.extensions_bound = true;
         }
         self.apply_extension_bindings();
+    }
+
+    pub(super) async fn start_bound_extensions(self: &Arc<Self>) {
         let (reason, previous) = {
             let state = self.state.lock();
             (
@@ -157,21 +189,45 @@ impl Inner {
         self.rebuild_system_prompt(&names);
     }
 
-    pub(super) fn refresh_current_model_from_registry(&self) {
-        let Some(current) = self.current_model() else {
-            return;
+    pub(super) fn refresh_current_model_from_registry(self: &Arc<Self>) {
+        self.apply_registry_model_update(None);
+    }
+
+    fn apply_registry_model_update(self: &Arc<Self>, previous: Option<&Arc<ConfiguredModel>>) {
+        let (current, refreshed, replaced) = loop {
+            let Some(current) = self.current_model() else {
+                return;
+            };
+            let refreshed = self
+                .model_runtime
+                .lock()
+                .get_model(&current.provider, &current.id);
+            let Some(refreshed) = refreshed else {
+                return;
+            };
+            if Arc::ptr_eq(&refreshed.model, &current) {
+                break (current, refreshed, false);
+            }
+            if self
+                .agent
+                .replace_selected_model(&current, refreshed.model.clone())
+            {
+                break (current, refreshed, true);
+            }
         };
-        let refreshed = self
-            .model_runtime
-            .lock()
-            .get_model(&current.provider, &current.id);
-        let Some(refreshed) = refreshed else {
-            return;
+        let changed = match previous.filter(|previous| Arc::ptr_eq(&previous.model, &current)) {
+            Some(previous) => {
+                !Arc::ptr_eq(previous, &refreshed)
+                    && !serde_json::to_value(&**previous).is_ok_and(|previous| {
+                        serde_json::to_value(&*refreshed)
+                            .is_ok_and(|refreshed| previous == refreshed)
+                    })
+            }
+            None => replaced,
         };
-        if Arc::ptr_eq(&refreshed.model, &current) {
-            return;
+        if changed {
+            self.publish_model_change();
         }
-        self.agent.set_model(refreshed.model.clone());
     }
 
     pub(super) fn apply_extension_bindings(&self) {
@@ -511,6 +567,7 @@ impl Inner {
                                 &request.name,
                                 request.args,
                                 request.options,
+                                None,
                             )
                             .await
                     }

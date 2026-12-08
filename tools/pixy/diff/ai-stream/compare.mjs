@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { originalName, productName } from "../../identity/names.mjs";
 import { normalizeRun } from "./normalize.mjs";
 import { isMain } from "../../is-main.mjs";
+import { compareWithReference } from "../reference.mjs";
+import { buildRustRunner } from "../rust-runner.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..", "..", "..");
 const scenarioDir = join(here, "scenarios");
-const expectedDir = join(root, "rust", "diff-cases", "ai-stream");
+const expectedDir = join(root, "tests", "pi-parity", "diff-cases", "ai-stream");
 const manifest = join(root, "crates", "ai", "Cargo.toml");
 
 function hasOriginator(headers) {
@@ -54,22 +55,19 @@ function differences(expected, actual, path = "$", out = []) {
 	return out;
 }
 
-function main(filter) {
+function main(filter, referenceDir) {
 	let passed = 0;
 	let total = 0;
+	let run;
 	for (const file of readdirSync(scenarioDir).filter((f) => f.endsWith(".json")).sort()) {
 		const scenario = JSON.parse(readFileSync(join(scenarioDir, file), "utf8"));
 		if (filter && !scenario.name.startsWith(filter)) continue;
+		run ??= buildRustRunner(root, manifest, "diff_ai_stream");
 		total++;
-		const expected = JSON.parse(readFileSync(join(expectedDir, `${scenario.name}.json`), "utf8"));
+		const expected = JSON.parse(readFileSync(join(referenceDir, `${scenario.name}.json`), "utf8"));
 		let diff;
 		try {
-			const raw = execFileSync("cargo", ["run", "--quiet", "--manifest-path", manifest, "--example", "diff_ai_stream", "--", join(scenarioDir, file)], {
-				encoding: "utf8",
-				stdio: ["ignore", "pipe", "inherit"],
-				maxBuffer: 64 * 1024 * 1024,
-			});
-			diff = compareRun(expected, JSON.parse(raw), scenario);
+			diff = compareRun(expected, run(join(scenarioDir, file)), scenario);
 		} catch (error) {
 			console.log(`FAIL ${scenario.name}: Rust runner failed: ${error.message.split("\n")[0]}`);
 			continue;
@@ -86,5 +84,5 @@ function main(filter) {
 }
 
 if (isMain(import.meta.url)) {
-	main(process.argv[2]);
+	compareWithReference(here, expectedDir, main);
 }

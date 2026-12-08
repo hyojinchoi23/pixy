@@ -203,6 +203,12 @@ impl Ext {
     }
 
     pub(crate) fn emit_change(&self) {
+        let _ = self.extension_api.set_mcp_server_names(
+            self.servers()
+                .iter()
+                .map(|server| server.name.clone())
+                .collect(),
+        );
         let listeners: Vec<Listener> = self
             .listeners
             .lock()

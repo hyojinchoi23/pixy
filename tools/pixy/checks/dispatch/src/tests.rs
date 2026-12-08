@@ -1,6 +1,52 @@
 use super::{NAME_RULE, RULE, scan_source};
 
 #[test]
+fn tracks_plain_text_with_error_provenance() {
+    let hits = scan_source(
+        r#"
+        use crate::runtime::request_error_message as display_request_error;
+
+        fn stream_failure(info: Option<&StreamErrorInfo>, message: String) -> bool {
+            let text = message.as_str();
+            text.contains("missing key") || text.starts_with("unknown provider")
+        }
+
+        fn auth_failure(error: &AuthError) -> bool {
+            let message: String = display_request_error(error);
+            message == "missing key"
+        }
+
+        fn string_error(result: Result<(), String>) -> bool {
+            result.is_err_and(|detail| detail == "missing key")
+        }
+
+        fn incoming_message(message: &str) -> bool {
+            message.starts_with("stream")
+        }
+
+        fn text_error(error_message: &str) -> bool {
+            error_message.starts_with("stream")
+        }
+        "#,
+    )
+    .unwrap();
+    let reported: Vec<_> = hits
+        .iter()
+        .map(|hit| (hit.symbol.as_str(), hit.rule))
+        .collect();
+    assert_eq!(
+        reported,
+        [
+            ("auth_failure", RULE),
+            ("stream_failure", RULE),
+            ("stream_failure", RULE),
+            ("string_error", RULE),
+            ("text_error", RULE),
+        ],
+    );
+}
+
+#[test]
 fn tracks_err_bindings_aliases_and_references() {
     let hits = scan_source(
         r#"
