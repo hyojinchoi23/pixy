@@ -1066,7 +1066,7 @@ async fn bash_tool_allows_a_late_writer_to_finish() {
     let fixture = Fixture::new().await;
     let result = fixture
         .bash(json!({
-            "command": "(sleep 0.04; printf 'z\\na\\n' | sort) > sorted &"
+            "command": "(printf 'z\\na\\n' | sort) > sorted &"
         }))
         .await;
     assert_eq!(

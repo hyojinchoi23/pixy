@@ -770,6 +770,10 @@ async fn bash_tool_applies_the_experimental_output_shape() {
         .nth(1)
         .and_then(|rest| rest.split(". Read part").next())
         .unwrap();
+    let path = path
+        .strip_prefix('\'')
+        .and_then(|path| path.strip_suffix('\''))
+        .unwrap_or(path);
     assert_eq!(std::fs::read_to_string(path).unwrap(), stdout);
     std::fs::remove_file(path).unwrap();
     assert!(text.len() < 16384 + 1024, "{}", text.len());

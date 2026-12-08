@@ -1,0 +1,32 @@
+{
+  "events": [
+    "agent_settled",
+    "agent_start",
+    "compaction_end",
+    "extension_ui_request",
+    "extension_ui_resolved",
+    "host.conversation_changed",
+    "host.session_closed",
+    "message_end",
+    "message_start",
+    "message_update",
+    "queue_update",
+    "session_state_changed",
+    "thinking_level_changed",
+    "tool_execution_end",
+    "tool_execution_start",
+    "tool_execution_update"
+  ],
+  "assistantUpdates": [
+    "text_delta",
+    "text_end",
+    "text_start",
+    "thinking_delta",
+    "thinking_end",
+    "thinking_start",
+    "toolcall_delta",
+    "toolcall_end",
+    "toolcall_start"
+  ],
+  "uiMethods": ["confirm", "editor", "input", "select"]
+}

@@ -19,15 +19,16 @@ use pixy_identity::{
 
 #[cfg(windows)]
 use windows_sys::Win32::{
-    Foundation::{ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE},
+    Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE},
     System::{
         Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
         },
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList,
             JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
             TerminateJobObject,
         },
@@ -903,21 +904,47 @@ impl ShellJob {
     }
 
     pub(crate) fn active_processes(&self) -> io::Result<usize> {
-        let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
-        // SAFETY: The job handle is live and the writable buffer matches the information class.
-        let ok = unsafe {
-            QueryInformationJobObject(
-                self.0.as_raw_handle(),
-                JobObjectBasicAccountingInformation,
-                (&raw mut accounting).cast(),
-                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
-                null_mut(),
-            )
-        };
-        if ok == 0 {
-            return Err(io::Error::last_os_error());
+        let ids = self.process_ids()?;
+        if ids.is_empty() {
+            return Ok(0);
         }
-        Ok(accounting.ActiveProcesses as usize)
+        let hosts = console_host_ids()?;
+        Ok(ids.iter().filter(|id| !hosts.contains(id)).count())
+    }
+
+    fn process_ids(&self) -> io::Result<Vec<usize>> {
+        const HEADER: usize = std::mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList)
+            .div_ceil(size_of::<usize>());
+        let mut capacity = 16;
+        loop {
+            let mut buffer = vec![0usize; HEADER + capacity];
+            let bytes =
+                u32::try_from(buffer.len() * size_of::<usize>()).map_err(io::Error::other)?;
+            // SAFETY: The job handle is live and `buffer` is a writable, aligned block of `bytes`.
+            let ok = unsafe {
+                QueryInformationJobObject(
+                    self.0.as_raw_handle(),
+                    JobObjectBasicProcessIdList,
+                    buffer.as_mut_ptr().cast(),
+                    bytes,
+                    null_mut(),
+                )
+            };
+            if ok == 0 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() != Some(ERROR_MORE_DATA as i32) {
+                    return Err(error);
+                }
+            }
+            // SAFETY: The buffer starts with a JOBOBJECT_BASIC_PROCESS_ID_LIST header the call filled.
+            let list = unsafe { &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+            let assigned = list.NumberOfAssignedProcesses as usize;
+            let listed = list.NumberOfProcessIdsInList as usize;
+            if ok != 0 && listed >= assigned {
+                return Ok(buffer[HEADER..HEADER + listed.min(capacity)].to_vec());
+            }
+            capacity = assigned.max(capacity * 2);
+        }
     }
 
     fn terminate(&self) -> io::Result<()> {
@@ -926,6 +953,45 @@ impl ShellJob {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn console_host_ids() -> io::Result<Vec<usize>> {
+    const ENTRY_SIZE: u32 = size_of::<PROCESSENTRY32W>() as u32;
+    // SAFETY: TH32CS_SNAPPROCESS requests a system-wide process snapshot and ignores the PID.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: The successful snapshot call returned a new handle owned by this caller.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: ENTRY_SIZE,
+        ..Default::default()
+    };
+    // SAFETY: The snapshot is live and entry is writable with its size initialized.
+    if unsafe { Process32FirstW(snapshot.as_raw_handle(), &raw mut entry) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut hosts = Vec::new();
+    loop {
+        let name = &entry.szExeFile;
+        let name = String::from_utf16_lossy(
+            &name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())],
+        );
+        if name.eq_ignore_ascii_case("conhost.exe") {
+            hosts.push(entry.th32ProcessID as usize);
+        }
+        entry.dwSize = ENTRY_SIZE;
+        // SAFETY: The snapshot is live and entry is writable with its size initialized.
+        if unsafe { Process32NextW(snapshot.as_raw_handle(), &raw mut entry) } == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(ERROR_NO_MORE_FILES as i32) {
+                return Err(error);
+            }
+            return Ok(hosts);
+        }
     }
 }
 

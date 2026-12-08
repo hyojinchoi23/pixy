@@ -493,7 +493,7 @@ async fn timing_log(trace: bool) -> (String, String) {
     write_models(&agent, mock_llm(Duration::ZERO));
     let log = dir.path().join("serve.stderr");
     let args: &[&str] = if trace { &["--trace-timing"] } else { &[] };
-    let _host = Host::start_with(
+    let host = Host::start_with(
         &home,
         &agent,
         args,
@@ -509,7 +509,12 @@ async fn timing_log(trace: bool) -> (String, String) {
         .await
         .unwrap();
     run_prompt(&session, &mut events, "alpha-prompt").await;
-    client.shutdown();
+    tokio::time::timeout(WAIT, async {
+        client.shutdown_host().await.unwrap();
+        host.exit().await.unwrap().unwrap()
+    })
+    .await
+    .unwrap();
     (session.id().to_owned(), fs::read_to_string(&log).unwrap())
 }
 
