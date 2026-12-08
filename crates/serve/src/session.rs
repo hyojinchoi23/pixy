@@ -939,6 +939,9 @@ impl HostedRpc for Session {
     fn ui_request(&self, question: Arc<RpcUiQuestion>) {
         let mut wire = question.request_wire();
         wire.insert("key".into(), json!(question.key));
+        if let Some(requested_at) = question.requested_at {
+            wire.insert("requestedAt".into(), json!(requested_at));
+        }
         let event = self.encode_event(wire);
         let mut state = self.state.lock();
         if let Some(conversation) = &mut state.conversation
@@ -1389,6 +1392,7 @@ mod tests {
                     request_id: "question".into(),
                     kind: RpcUiQuestionKind::Input,
                     payload: Map::new(),
+                    requested_at: None,
                     expires_at: None,
                 }));
             }

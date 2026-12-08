@@ -2228,7 +2228,7 @@ fn assert_snapshot_replay(initial: &Value, events: &[Value], checkpoint: &Value)
                     .unwrap()
                     .push(json!({
                         "key": event["key"], "requestId": event["id"], "method": "input",
-                        "payload": {"title": event["title"]},
+                        "requestedAt": event["requestedAt"], "payload": {"title": event["title"]},
                     }));
             }
             "extension_ui_resolved" => replay["pendingUiRequests"]
@@ -2494,8 +2494,9 @@ export default function (pixy) {
     assert_eq!(completed_assistant["content"][0]["text"], replayed_text);
     assert_eq!(replayed_text, "first second");
 
+    assert!(question["requestedAt"].as_u64().is_some());
     let pending = json!([{
-        "key": key, "requestId": question["id"], "method": "input",
+        "key": key, "requestId": question["id"], "method": "input", "requestedAt": question["requestedAt"],
         "payload": {"title": "Finish tool"},
     }]);
     assert_eq!(tool["pendingUiRequests"], pending);
@@ -2768,8 +2769,17 @@ async fn extension_questions_resolve_on_timeout_cancel_generation_change_and_clo
         assert_eq!(notice["message"], "Starting question");
         let question = receive_until(&mut one, |wire| wire["method"] == "input").await;
         assert_eq!(question["key"], key);
+        assert!(question["requestedAt"].as_u64().is_some());
         if reason != "expired" {
             let mut snapshot = snapshot(&mut two, &session).await;
+            assert_eq!(
+                snapshot["pendingUiRequests"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("requestedAt")
+                    .unwrap(),
+                question["requestedAt"]
+            );
             let mut expected = json!({
                 "key": key, "requestId": question["id"], "method": "input",
                 "payload": {"title": "Standalone question"},

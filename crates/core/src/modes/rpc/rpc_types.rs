@@ -239,6 +239,7 @@ pub struct RpcUiQuestion {
     pub request_id: String,
     pub kind: RpcUiQuestionKind,
     pub payload: Map<String, Value>,
+    pub requested_at: Option<u64>,
     pub expires_at: Option<u64>,
 }
 
@@ -261,6 +262,9 @@ impl RpcUiQuestion {
         let mut snapshot = json!({
             "key": self.key, "requestId": self.request_id, "method": self.kind, "payload": payload,
         });
+        if let Some(requested_at) = self.requested_at {
+            snapshot["requestedAt"] = json!(requested_at);
+        }
         if let Some(expires_at) = self.expires_at {
             snapshot["expiresAt"] = json!(expires_at);
         }

@@ -724,14 +724,17 @@ impl RpcUi {
             if state.output.host().is_some() && state.shutting_down.load(Ordering::SeqCst) {
                 return;
             }
-            let expires_at = state.output.host().and_then(|_| {
-                deadline.and(timeout).and_then(|timeout| {
-                    let now = (self.questions.sources.wall_now)()
-                        .duration_since(UNIX_EPOCH)
-                        .ok()?;
-                    u64::try_from(now.checked_add(timeout)?.as_millis()).ok()
-                })
+            let requested = state.output.host().and_then(|_| {
+                (self.questions.sources.wall_now)()
+                    .duration_since(UNIX_EPOCH)
+                    .ok()
             });
+            let expires_at = requested
+                .zip(deadline.and(timeout))
+                .and_then(|(now, timeout)| {
+                    u64::try_from(now.checked_add(timeout)?.as_millis()).ok()
+                });
+            let requested_at = requested.and_then(|now| u64::try_from(now.as_millis()).ok());
             let question = Arc::new(RpcUiQuestion {
                 key: key.clone(),
                 request_id: id.clone(),
@@ -740,6 +743,7 @@ impl RpcUi {
                     .into_iter()
                     .filter_map(|(key, value)| Some((key.to_owned(), value?)))
                     .collect(),
+                requested_at,
                 expires_at,
             });
             pending.insert(

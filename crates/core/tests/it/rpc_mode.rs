@@ -1046,6 +1046,7 @@ async fn emits_extension_ui_requests_and_resolves_them_from_responses() {
     assert_eq!(request["type"], "extension_ui_request");
     assert_eq!(request["title"], "Pick");
     assert_eq!(request["options"], json!(["a", "b"]));
+    assert!(request.get("requestedAt").is_none());
     run.send(json!({"type": "extension_ui_response", "id": request["id"], "value": "b"}))
         .await;
 
@@ -1057,6 +1058,7 @@ async fn emits_extension_ui_requests_and_resolves_them_from_responses() {
         .find(|record| record["method"] == "confirm")
         .unwrap();
     assert_eq!(confirm["timeout"], 50);
+    assert!(confirm.get("requestedAt").is_none());
 }
 
 enum QuestionEvent {
@@ -1187,6 +1189,7 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
     let start = Instant::now();
     let registration_time = start - Duration::from_millis(40);
     let injected_now = Arc::new(Mutex::new(registration_time));
+    let wall_reads = Arc::new(AtomicUsize::new(0));
     let ids = Mutex::new(
         [
             "00000000-0000-4000-8000-000000000001",
@@ -1201,7 +1204,13 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
             let now = injected_now.clone();
             move || *now.lock()
         },
-        || UNIX_EPOCH + Duration::from_micros(1_700_000_000_123_456),
+        {
+            let reads = wall_reads.clone();
+            move || {
+                reads.fetch_add(1, Ordering::SeqCst);
+                UNIX_EPOCH + Duration::from_micros(1_700_000_000_123_456)
+            }
+        },
     );
     let (input, receiver) = mpsc::unbounded_channel();
     let (output, mut events) = mpsc::unbounded_channel();
@@ -1221,6 +1230,8 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
         panic!("expected first question")
     };
     assert_eq!(first["requestId"], "00000000-0000-4000-8000-000000000001");
+    assert_eq!(first["requestedAt"], 1_700_000_000_123u64);
+    assert_eq!(wall_reads.load(Ordering::SeqCst), 1);
     assert_eq!(first["expiresAt"], 1_700_000_000_223u64);
     assert!(first["payload"].get("expiresAt").is_none());
     time::advance(Duration::from_millis(59)).await;
@@ -1273,6 +1284,8 @@ async fn hosted_questions_use_injected_ids_and_clocks_and_expiry_wins_at_the_dea
         panic!("expected zero-timeout question")
     };
     assert_eq!(zero["requestId"], "00000000-0000-4000-8000-000000000003");
+    assert_eq!(zero["requestedAt"], 1_700_000_000_123u64);
+    assert_eq!(wall_reads.load(Ordering::SeqCst), 3);
     assert!(zero.get("expiresAt").is_none());
     send_answer(&zero);
     let Some(QuestionEvent::Resolved(answered)) = events.recv().await else {
