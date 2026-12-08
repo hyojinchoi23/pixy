@@ -27,8 +27,9 @@ use windows_sys::Win32::{
         },
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_PROCESS_ID_LIST,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+            JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
             JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
             TerminateJobObject,
         },
@@ -904,12 +905,28 @@ impl ShellJob {
     }
 
     pub(crate) fn active_processes(&self) -> io::Result<usize> {
-        let ids = self.process_ids()?;
-        if ids.is_empty() {
+        let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        // SAFETY: The job handle is live and the writable buffer matches the information class.
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&raw mut accounting).cast(),
+                size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let active = accounting.ActiveProcesses as usize;
+        if active == 0 {
             return Ok(0);
         }
+        let ids = self.process_ids()?;
         let hosts = console_host_ids()?;
-        Ok(ids.iter().filter(|id| !hosts.contains(id)).count())
+        let console_hosts = ids.iter().filter(|id| hosts.contains(id)).count();
+        Ok(active.saturating_sub(console_hosts))
     }
 
     fn process_ids(&self) -> io::Result<Vec<usize>> {
